@@ -19,6 +19,7 @@ function backupDbPut(key, value){
       const tx = backupDb.transaction(BACKUP_STORE, 'readwrite');
       tx.objectStore(BACKUP_STORE).put(value, key);
       tx.oncomplete = ()=> resolve(true);
+      tx.onabort = ()=> resolve(false);
       tx.onerror = ()=> resolve(false);
     }catch(e){ resolve(false); }
   });
@@ -41,6 +42,7 @@ function backupDbDelete(key){
       const tx = backupDb.transaction(BACKUP_STORE, 'readwrite');
       tx.objectStore(BACKUP_STORE).delete(key);
       tx.oncomplete = ()=> resolve(true);
+      tx.onabort = ()=> resolve(false);
       tx.onerror = ()=> resolve(false);
     }catch(e){ resolve(false); }
   });

@@ -1,6 +1,6 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-170';
+globalThis.MTTicketRendererRevision='runtime-9171';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
@@ -72,7 +72,7 @@ function ticketDiagnosticHistoryHtml(ticket){
 }
 
 function ticketMaterialPresentation(ticket,content){
-  const elements=[...(ticket.equipment||[]).filter(e=>e.checked!==false).map(e=>({label:String(e.label||''),qty:Number(e.consumption_qty??e.qty??1),unit:'шт.',cost:Number(e.price)})),...(ticket.cables||[]).map(c=>({label:String(c.label||''),qty:Number(c.meters),unit:'м',cost:Number(c.meters)*Number(c.pricePerMeter)}))];
+  const elements=[...(ticket.equipment||[]).filter(e=>e.checked!==false).map(e=>({label:String(e.label||''),qty:Number(e.consumption_qty??e.qty??1),unit:'шт.',cost:typeof ticketEquipmentPrice==='function'?ticketEquipmentPrice(ticket,e):Number(e.price)})),...(ticket.cables||[]).map(c=>({label:String(c.label||''),qty:Number(c.meters),unit:'м',cost:Number(c.meters)*Number(c.pricePerMeter)}))];
   const lines=String(content||'').split('\n').filter(line=>!elements.some(e=>e.label&&new RegExp('^[\\s🛠️🔌]*'+e.label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*:','u').test(line)));
   const visible=elements.filter(e=>Number.isFinite(e.qty)&&e.qty>0);
   return {content:lines.filter(line=>!/^\s*(?:[-—–]\s*){3,}$/.test(line)).join('\n').trim(),html:visible.length?'<div class="tc-materials"><strong>Матеріали</strong>'+visible.map(e=>'<div>'+escapeHtml(e.label)+' — '+escapeHtml(e.qty)+' '+e.unit+(Number.isFinite(e.cost)&&e.cost>0?' — '+escapeHtml(fmtMoney(e.cost)):'')+'</div>').join('')+'</div>':''};

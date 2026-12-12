@@ -57,29 +57,38 @@ function ticketSignalMatchesQuery(ticket,query){
   return !!signal && signal.toLowerCase().includes(String(query||'').trim().toLowerCase());
 }
 
-function mergeEquipmentWithCatalog(saved, catalog){
-  const savedMap = new Map((saved||[]).map(e=>[e.id, e]));
-  return catalog.map(e=>{
-    const s = savedMap.get(e.id);
-    const savedPrice = s ? Number(s.price) : NaN;
-    return{id:e.id,label:e.label,price:(s&&Number.isFinite(savedPrice))?safeNonNegativeNumber(savedPrice):safeNonNegativeNumber(e.price),checked:s?(s.checked!==false):false};
+// A saved row belongs to its original transaction. Consume catalog matches
+// once and keep retired rows and repeated IDs (including price variants).
+function mergeTicketRows(saved,catalog,project){
+  const remaining=(saved||[]).slice();
+  const rows=catalog.map(item=>{
+    const index=remaining.findIndex(old=>old.id!=null && old.id===item.id);
+    const old=index<0?null:remaining.splice(index,1)[0];
+    return project(item,old);
   });
+  return rows.concat(remaining.map(old=>project(old,old)));
+}
+
+function mergeEquipmentWithCatalog(saved, catalog){
+  return mergeTicketRows(saved,catalog,(item,old)=>({
+    id:item.id,label:old?.label??item.label,
+    price:safeNonNegativeNumber(old?.price??item.price),
+    checked:!!old && old.checked!==false,
+    ...(old?.qty!=null?{qty:old.qty}:{}),
+    ...(old?.consumption_qty!=null?{consumption_qty:old.consumption_qty}:{})
+  }));
 }
 
 function mergeCablesWithCatalog(saved, catalog){
-  const savedMap = new Map((saved||[]).map(c=>[c.id, c]));
-  return catalog.map(c=>{
-    const s = savedMap.get(c.id);
-    const savedPrice = s ? Number(s.pricePerMeter) : NaN;
-    return{id:c.id,label:c.label,meters:s?safeNonNegativeNumber(s.meters):0,pricePerMeter:(s&&Number.isFinite(savedPrice))?safeNonNegativeNumber(savedPrice):safeNonNegativeNumber(c.pricePerMeter)};
-  });
+  return mergeTicketRows(saved,catalog,(item,old)=>({
+    id:item.id,label:old?.label??item.label,meters:safeNonNegativeNumber(old?.meters??0),
+    pricePerMeter:safeNonNegativeNumber(old?.pricePerMeter??item.pricePerMeter)
+  }));
 }
 
 function mergePresetWorksWithCatalog(saved, catalog){
-  const savedMap = new Map((saved||[]).map(w=>[w.id, w]));
-  return catalog.map(w=>{
-    const s = savedMap.get(w.id);
-    const savedPrice = s ? Number(s.price) : NaN;
-    return{id:w.id,label:w.label,price:(s&&Number.isFinite(savedPrice))?safeNonNegativeNumber(savedPrice):safeNonNegativeNumber(w.price),qty:s?safeWorkQuantity(s.qty):1,checked:s?(s.checked!==false):false};
-  });
+  return mergeTicketRows(saved,catalog,(item,old)=>({
+    id:item.id,label:old?.label??item.label,price:safeNonNegativeNumber(old?.price??item.price),
+    qty:safeWorkQuantity(old?.qty??1),checked:!!old && old.checked!==false
+  }));
 }

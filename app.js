@@ -12,7 +12,7 @@
 const APP_VERSION = 'v92.23 · 2026-10-14';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-170';
+globalThis.MTAppRuntimeRevision = 'runtime-9171';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -151,9 +151,10 @@ async function migrateLegacySyncState(){
   if(hadLegacyDeletes) saveDeletedTickets();
 }
 function isEntitySynced(entity,id){
-  if(!syncEngine) return true;
+  if(!syncEngine) return false;
+  if(entity==='ticket' && tickets.some(t=>String(t.id)===String(id)&&t.localJournalMissing)) return false;
   const record=syncEngine.state.records[MTSyncEngineCore.key(entity,id)];
-  return !record || (!record.head && !record.tail);
+  return !!record && record.committedRevision>0 && !record.tombstone && !record.conflict && !record.head && !record.tail;
 }
 function getEntityConflict(entity,id){
   return syncEngine && typeof syncEngine.conflictFor==='function' ? syncEngine.conflictFor(entity,id) : null;
@@ -325,13 +326,6 @@ async function init(){
   }catch(secretsVaultError){
     globalThis.MTSafeError?.reportError?.(secretsVaultError,{scope:'settings-secrets-vault'});
   }
-  bindTabBar();
-  bindTicketsScreen();
-  bindCalculatorScreen();
-  bindShiftsScreen();
-  bindToolsScreen();
-  bindSettingsScreen();
-
   /* Фікс аудиту (P0 сталість): кожен етап ініціалізації сховищ ізоляється.
      Раніше один необроблений reject (журнал синхронізації в приватному режимі
      Firefox, заблокований IndexedDB) вбивав init() цілком — білий екран замість
@@ -343,6 +337,21 @@ async function init(){
     ticketsDb = null;
     globalThis.MTSafeError?.reportError?.(dbOpenError,{scope:'tickets-db-open',userMessage:'Локальна база заявок недоступна.'});
   }
+  if(typeof mtRecoverLocalWrite==='function' && ticketsDb){
+    try{await mtRecoverLocalWrite();}
+    catch(error){
+      globalThis.MTSafeError?.reportError?.(error,{scope:'local-recovery'});
+      document.body.textContent='Не вдалося перевірити незавершений запис. Дані збережено. Звільніть місце та відкрийте застосунок знову.';
+      return;
+    }
+  }
+  bindTabBar();
+  bindTicketsScreen();
+  bindCalculatorScreen();
+  bindShiftsScreen();
+  bindToolsScreen();
+  bindSettingsScreen();
+
   try{
     await loadTicketsFromIdb(); // підвантажує заявки з IndexedDB (з одноразовою міграцією зі старого localStorage) — має відбутись ДО міграції фото
   }catch(loadError){

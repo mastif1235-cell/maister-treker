@@ -11,15 +11,15 @@
   class Engine{
     constructor(options){this.core=options.core||root.MTSyncEngineCore;this.storage=options.storage||root.MTSyncJournalStorage;this.transport=options.transport;this.payload=options.payload||entityPayload;this.state={records:{}};this.write=Promise.resolve();this.loop=null;this.online=options.online;this.onChange=options.onChange||function(){};this.retryDelays=options.retryDelays||[2000,5000,15000,30000];this.retryStep=0;this.retryTimer=null;this.retryPolicy=typeof options.retryPolicy==='function'?options.retryPolicy:null;this.concurrency=Math.max(1,Math.min(6,Number(options.concurrency)||1));this.setTimer=options.setTimeout||((fn,delay)=>root.setTimeout(fn,delay));this.clearTimer=options.clearTimeout||(id=>root.clearTimeout(id));}
     async init(){this.state=await this.storage.load();this.core.assertInvariants(this.state);if(this.online())this.flush();return this;}
-    persistTransition(change){
-      this.write=this.write.catch(()=>{}).then(async()=>{const next=change(this.state);this.core.assertInvariants(next);await this.storage.save(next);this.state=next;this.onChange(this.pendingCount());return this.state;});
+    persistTransition(change,options){
+      this.write=this.write.catch(()=>{}).then(async()=>{const next=change(this.state);this.core.assertInvariants(next);await this.storage.save(next,options);this.state=next;this.onChange(this.pendingCount());return this.state;});
       return this.write;
     }
-    recordDiff(entity,before,after){const old=mapById(before),next=mapById(after),jobs=[];
+    recordDiff(entity,before,after,intent){const old=mapById(before),next=mapById(after),jobs=[];
       for(const [id,item] of next){const prior=old.get(id);if(!prior||JSON.stringify(this.payload(entity,prior))!==JSON.stringify(this.payload(entity,item))) jobs.push({entity,id,payload:this.payload(entity,item)});}
       for(const id of old.keys()) if(!next.has(id)) jobs.push({entity,id,payload:{},delete:true});
       if(!jobs.length)return this.write;
-      return this.persistTransition(state=>jobs.reduce((s,job)=>this.core.enqueue(s,job,uuid),state)).then(()=>{if(this.online())this.flush();});
+      return this.persistTransition(state=>jobs.reduce((s,job)=>this.core.enqueue(s,job,uuid),state),{intent}).then(()=>{if(this.online())this.flush();});
     }
     pendingCount(){return this.core.pending(this.state).length;}
     conflictFor(entity,id){return this.core.conflictFor(this.state,entity,id);}
@@ -32,9 +32,13 @@
       if(typeof this.core.seedBaselines==='function')return this.persistTransition(s=>this.core.seedBaselines(s,list));
       return this.persistTransition(s=>list.reduce((next,item)=>this.core.seedBaseline(next,item.entity,item.id,{revision:Number(item&&item.revision)||0,tombstone:!!(item&&item.tombstone)}),s));
     }
-    replaceState(state){
+    replaceState(state,expected,options){
       const snapshot=JSON.parse(JSON.stringify(state && typeof state==='object' ? state : {records:{}}));
-      return this.persistTransition(()=>snapshot);
+      return this.persistTransition(current=>{
+        // Compare inside the serialized write, after any already queued edits.
+        if(expected && (current!==expected || this.loop)) throw new Error('SYNC_CHANGED');
+        return snapshot;
+      },options);
     }
     cancelRetryTimer(){if(this.retryTimer!==null){this.clearTimer(this.retryTimer);this.retryTimer=null;}}
     resetBackoff(){this.cancelRetryTimer();this.retryStep=0;}

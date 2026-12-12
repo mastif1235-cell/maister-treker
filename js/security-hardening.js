@@ -11,6 +11,7 @@ const SECURITY_SENSITIVE_SETTING_KEYS = new Set([
   'syncSecret',
   'syncHmacSecret',
   'dispatcherHmacSecret',
+  'aiBearerToken',
   'tgBackupChatId',
   'tgDispatcherChatId',
   'tgDispatchers',
@@ -53,7 +54,7 @@ function securityStripSystemSecrets(value,depth=0){
   if(Array.isArray(value))return value.map(item=>securityStripSystemSecrets(item,depth+1));
   if(!value||typeof value!=='object')return value;
   const clean={};
-  const secretName=/^(?:offlineMapAccessToken|syncHmacSecret|syncSecret|dispatcherHmacSecret|tgBotToken|tgBackupChatId|tgDispatcherChatId|tgDispatchers|tgMyChatId|tgShiftsMsgId|mapTiler(?:Api)?Key|authorization(?:Header)?|accessToken|refreshToken|apiToken|callbackUrl)$/i;
+  const secretName=/^(?:offlineMapAccessToken|syncHmacSecret|syncSecret|dispatcherHmacSecret|aiBearerToken|tgBotToken|tgBackupChatId|tgDispatcherChatId|tgDispatchers|tgMyChatId|tgShiftsMsgId|mapTiler(?:Api)?Key|authorization(?:Header)?|accessToken|refreshToken|apiToken|callbackUrl)$/i;
   Object.keys(value).forEach(key=>{if(!secretName.test(key))clean[key]=securityStripSystemSecrets(value[key],depth+1);});
   return clean;
 }

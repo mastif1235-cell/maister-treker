@@ -820,7 +820,11 @@ async function saveTicketFromForm(e){
   // далі повністю розгортає каталог при відкритті (loadTicketIntoForm /
   // blankCalcState) — тут лише те, що потрапляє у збережений об'єкт.
   calcState.additionalWork=(calcState.additionalWork||[]).map(w=>({...w,sum:safeNonNegativeNumber(w.sum)}));
-  calcState.equipment=(calcState.equipment||[]).filter(e=>e.checked).map(e=>({id:e.id,label:e.label,price:safeNonNegativeNumber(e.price)}));
+  calcState.equipment=(calcState.equipment||[]).filter(e=>e.checked).map(e=>({
+    id:e.id,label:e.label,price:safeNonNegativeNumber(e.price),
+    ...(e.qty!=null?{qty:e.qty}:{}),
+    ...(e.consumption_qty!=null?{consumption_qty:e.consumption_qty}:{})
+  }));
   calcState.cables=(calcState.cables||[]).filter(c=>safeNonNegativeNumber(c.meters)>0).map(c=>({id:c.id,label:c.label,meters:safeNonNegativeNumber(c.meters),pricePerMeter:safeNonNegativeNumber(c.pricePerMeter)}));
   calcState.presetWorks=(calcState.presetWorks||[]).filter(w=>w.checked).map(w=>({id:w.id,label:w.label,price:safeNonNegativeNumber(w.price),qty:safeWorkQuantity(w.qty)}));
 
@@ -848,9 +852,7 @@ async function saveTicketFromForm(e){
   }
   calcState.photos = newPhotoKeys;
   calcState.photo = newPhotoKeys[0] || null; // NEW: перше фото дублюється у старе поле — для коду, який ще читає лише його
-  for(const key of prevPhotoKeys){
-    if(!newPhotoKeys.includes(key)) await deletePhotoKey(key);
-  }
+  // Retain old bytes until the primary ticket write commits.
 
 
   // Захист від дублів: якщо за останні 3 години вже є заявка з такою ж
@@ -893,7 +895,7 @@ async function saveTicketFromForm(e){
   try{
     // Чекаємо лише durable local path: sync-journal + IndexedDB або аварійний
     // localStorage fallback. Google flush запускається recordDiff у фоні.
-    localSaved = await saveTickets();
+    localSaved = await saveTickets(savedTicketRef?.id);
   }catch(e){
     console.error('Local ticket persistence failed');
   }
@@ -901,6 +903,11 @@ async function saveTicketFromForm(e){
     showToast('⚠️ Заявку не вдалося надійно зберегти. Форма й чернетка залишені — спробуйте ще раз.');
     document.getElementById('saveTicketBtn').textContent = editingTicketId ? 'Оновити заявку' : saveBtnOriginalText;
     return;
+  }
+  if(prevPhotoKeys.length && typeof deleteUnreferencedTicketPhotos==='function' &&
+      typeof loadPendingTicketsFallback==='function' && !loadPendingTicketsFallback()){
+    const owners=typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[];
+    await deleteUnreferencedTicketPhotos([{photos:prevPhotoKeys}],deletedTickets.concat(owners));
   }
   showToast(successMessage);
   // Independent report outbox starts only AFTER durable local persistence.
@@ -915,7 +922,9 @@ async function saveTicketFromForm(e){
       if(!globalThis.MTDispatcherReport){
         globalThis.MTDispatcherTelemetry?.record?.('enqueue_result',{code:'REPORT_MODULE_UNAVAILABLE',module_present:false});
       }else if(typeof globalThis.MTDispatcherReport.enqueueUpsert==='function'){
-        globalThis.MTDispatcherReport.enqueueUpsert(savedTicketRef);
+        if(globalThis.MTDispatcherReport.enqueueUpsert(savedTicketRef)===false){
+          showToast('Заявка збережена локально. Запис у чергу Таблиці Д не підтверджено.');
+        }
       }else{
         globalThis.MTDispatcherTelemetry?.record?.('enqueue_result',{code:'REPORT_MODULE_UNAVAILABLE',module_present:false});
       }

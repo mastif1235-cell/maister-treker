@@ -74,5 +74,5 @@ assert.ok(domain.includes('visible.map(t=>MTTicketCompactView.renderItem(t,rende
 assert.ok(bindings.includes("document.getElementById('showVizitkaBtn').addEventListener('click', showVizitka)"),'existing Vizitka action remains bound');
 assert.ok(!read('js/tickets-compact-view.js').includes('function renderTicketCard('),'full renderer is not duplicated');
 assert.ok(read('app.js').includes("APP_VERSION = 'v92.23 · 2026-10-14'"));
-assert.ok(sw.includes("CACHE_NAME = 'maister-treker-v100-runtime-170'"));
+assert.ok(sw.includes("CACHE_NAME = 'maister-treker-v9101-runtime-9171'"));
 console.log('PASS compact ticket mode state, safe markup, renderer reuse, wiring and release pins');

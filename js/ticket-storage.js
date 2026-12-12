@@ -92,6 +92,7 @@ function ticketsDbPut(value){
       const tx = ticketsDb.transaction(TICKETS_STORE, 'readwrite');
       tx.objectStore(TICKETS_STORE).put(value, TICKETS_KEY);
       tx.oncomplete = ()=> resolve(true);
+      tx.onabort = ()=> resolve(false);
       tx.onerror = ()=>{ console.error('IndexedDB заявок: помилка запису', tx.error); resolve(false); };
     }catch(e){ console.error(e); resolve(false); }
   });

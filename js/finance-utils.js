@@ -88,7 +88,7 @@ function buildWorkSummaryLines(t){
   if(t.macAddress) lines.push(`🔧 MAC ONU: ${t.macAddress}`);
   if(callFee>0) lines.push(`💎 ${callFeeLabelFor(t.type)}: ${isFree ? '0 грн' : fmtMoney(callFee)}`);
   if(Number(t.tariff)>0) lines.push(`💎 Тариф: ${isFree ? '0 грн' : fmtMoney(t.tariff)}`);
-  (t.equipment||[]).filter(e=>e.checked!==false).forEach(e=> lines.push(`🛠️ ${e.label}: 1 шт. х ${isFree ? '0' : Math.round(ticketEquipmentPrice(t,e))} грн`));
+  (t.equipment||[]).filter(e=>e.checked!==false).forEach(e=> lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. х ${isFree ? '0' : Math.round(ticketEquipmentPrice(t,e))} грн`));
   (t.cables||[]).forEach(c=>{ const m=safeNonNegativeNumber(c.meters),price=safeNonNegativeNumber(c.pricePerMeter); if(m>0) lines.push(`🔌 ${c.label}: ${m}м х ${isFree ? '0' : price}грн = ${isFree ? '0' : Math.round(m*price)}грн`); });
   (t.presetWorks||[]).filter(w=>w.checked!==false).forEach(w=> lines.push(`🔧 ${w.label}: ${w.qty||1} шт. х ${isFree ? '0' : Math.round(w.price)} грн = ${isFree ? '0' : Math.round((w.price||0)*(w.qty||1))}грн`));
   (t.additionalWork||[]).forEach(w=>{ if(w.desc || w.sum) lines.push(`✏️ ${w.desc||'Робота'}: ${isFree ? '0 грн' : fmtMoney(w.sum)}`); });
@@ -126,7 +126,7 @@ function buildTicketContent(s, total){
   if(callFee>0) lines.push(`💎 ${callFeeLabelFor(s.type)}: ${isFree ? '0 грн' : fmtMoney(callFee)}`);
   if(s.tariff>0) lines.push(`💎 Тариф: ${isFree ? '0 грн' : fmtMoney(s.tariff)}`);
   (s.equipment||[]).filter(e=>e.checked!==false).forEach(e=>{
-    lines.push(`🛠️ ${e.label}: 1 шт. х ${isFree ? '0' : Math.round(ticketEquipmentPrice(s,e))} грн`);
+    lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. х ${isFree ? '0' : Math.round(ticketEquipmentPrice(s,e))} грн`);
   });
   (s.cables||[]).forEach(c=>{
     const meters=safeNonNegativeNumber(c.meters),price=safeNonNegativeNumber(c.pricePerMeter);

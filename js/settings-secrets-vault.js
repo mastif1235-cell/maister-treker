@@ -21,7 +21,7 @@
    Міграція повторюється при кожному наступному старті.
    ===================================================================== */
 
-const MT_SETTINGS_SECRET_KEYS = ['tgBotToken', 'syncHmacSecret', 'aiBearerToken'];
+const MT_SETTINGS_SECRET_KEYS = ['tgBotToken', 'syncHmacSecret', 'aiBearerToken', 'dispatcherHmacSecret'];
 const MT_SETTINGS_SECRETS_KEY_RECORD = '__settingsSecretsKeyV1';
 const MT_SETTINGS_SECRETS_RECORD = '__settingsSecretsV1';
 const MT_SETTINGS_SECRETS_DEBOUNCE_MS = 300;
@@ -116,7 +116,15 @@ function mtSettingsSecretsPreparePersist(source){
     mtSettingsSecretsScheduleVaultWrite(mtSettingsSecretsExtract(source));
     return mtSettingsSecretsSanitize(source);
   }
-  return source;
+  // Keep existing migration inputs but never add new cleartext credentials.
+  const persisted=Object.assign({},source);
+  let old;
+  try{ old=JSON.parse(localStorage.getItem('settings')||'{}'); }
+  catch(_error){ throw new Error('SETTINGS_READ_FAILED'); }
+  for(const key of ['dispatcherHmacSecret','aiBearerToken']){
+    if(key in persisted) persisted[key]=old?.[key]||'';
+  }
+  return persisted;
 }
 
 /* Автоматична міграція + відновлення в пам'ять. Викликається один раз в
@@ -140,7 +148,14 @@ async function mtSettingsSecretsRestoreIntoSettings(){
     mtSettingsSecretsPending = null;
     return true;
   }
-  const ok = await mtSettingsSecretsVaultWrite(current);
+  // Do not replace an unreadable existing vault with incomplete defaults.
+  if(!vault && mtSettingsSecretsVaultAvailable()){
+    try{ if(await backupDbGet(MT_SETTINGS_SECRETS_RECORD)) return false; }
+    catch(_error){ return false; }
+  }
+  const written = await mtSettingsSecretsVaultWrite(current);
+  const verified = written && await mtSettingsSecretsVaultRead();
+  const ok = verified && MT_SETTINGS_SECRET_KEYS.every(key=>verified[key]===current[key]);
   if(!ok){
     // Vault недоступний/зламався — лишаємось у legacy-режимі: saveSettings()
     // продовжує писати plaintext, токен не втрачається, міграція повториться

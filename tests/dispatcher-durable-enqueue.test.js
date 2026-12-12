@@ -157,9 +157,9 @@ function harness(opts={}){
     assert.ok(editor.includes("'REPORT_MODULE_UNAVAILABLE'"),'missing module is a first-class diagnostic');
     assert.ok(editor.includes('enqueue_result'),'enqueue_result telemetry is wired');
     // локальне збереження і legacy-синхронізація не зламані
-    assert.ok(editor.includes('await saveTickets()'),'durable local save stays first');
+    assert.ok(editor.includes('await saveTickets(savedTicketRef?.id)'),'durable local save stays first');
     assert.ok(editor.includes('recordDiff'),'legacy Google flush trigger remains in the save path');
-    assert.ok(editor.indexOf('await saveTickets()')<editor.indexOf('enqueueUpsert(savedTicketRef)'),'enqueue happens only AFTER durable local save');
+    assert.ok(editor.indexOf('await saveTickets(savedTicketRef?.id)')<editor.indexOf('enqueueUpsert(savedTicketRef)'),'enqueue happens only AFTER durable local save');
     assert.ok(editor.indexOf('if(!localSaved)')<editor.indexOf('enqueueUpsert(savedTicketRef)'),'failed local save never reaches the enqueue block');
   }
   console.log('PASS durable enqueue (disabled/no-connection/reload), store-ready gate, missing lookup after ready, GAS v7 upgrade detection, telemetry privacy');

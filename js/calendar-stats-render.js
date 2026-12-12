@@ -21,7 +21,7 @@ function buildMonthlyEquipmentLines(list,onuStats){
   let onuRepair=0,onuConnection=0;
   list.forEach(t=>{
     const selected=(t.equipment||[]).filter(e=>e.checked!==false);
-    selected.forEach(e=>{ if(isTicketOnuEquipment(e)){const quantity=Number(e.consumption_qty??e.qty??1);if(t.type==='Підключення')onuConnection+=quantity;else if(t.type==='Ремонт')onuRepair+=quantity;}else eqCounts[e.label] = (eqCounts[e.label]||0) + 1; });
+    selected.forEach(e=>{ if(isTicketOnuEquipment(e)){const quantity=Number(e.consumption_qty??e.qty??1);if(t.type==='Підключення')onuConnection+=quantity;else if(t.type==='Ремонт')onuRepair+=quantity;}else eqCounts[e.label] = (eqCounts[e.label]||0) + safeNonNegativeNumber(e.consumption_qty??e.qty??1); });
     (t.cables||[]).forEach(c=>{ const m = Number(c.meters)||0; if(m>0) cableMeters[c.label] = (cableMeters[c.label]||0) + m; });
     (t.presetWorks||[]).forEach(w=>{ if(w.checked!==false) workCounts[w.label] = (workCounts[w.label]||0) + (Number(w.qty)||1); });
   });

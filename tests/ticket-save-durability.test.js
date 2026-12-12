@@ -54,7 +54,7 @@ function createStorageContext({dbPut,setItem,recordDiff}={}){
 
   const saveStart=editorSource.indexOf('async function saveTicketFromForm');
   const saveBody=editorSource.slice(saveStart);
-  const awaitPosition=saveBody.indexOf('localSaved = await saveTickets()');
+  const awaitPosition=saveBody.indexOf('localSaved = await saveTickets(savedTicketRef?.id)');
   const successPosition=saveBody.indexOf('showToast(successMessage)');
   const backupPosition=saveBody.indexOf('backupTicketToTelegram(savedTicketRef)');
   const clearDraftPosition=saveBody.indexOf('clearDraft()');

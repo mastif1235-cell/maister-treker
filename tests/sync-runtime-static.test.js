@@ -12,7 +12,7 @@ assert.match(app,/postTimeoutMs:8000[\s\S]*verifyTimeoutMs:4000[\s\S]*verifyDela
 assert.match(app,/shiftsMigrationKey='mtSyncV3ShiftsMigrated'[\s\S]*syncEngine\.recordDiff\('shift',\[\],shifts\)[\s\S]*localStorage\.setItem\(shiftsMigrationKey,'1'\)/,'legacy shifts are journaled once before their migration marker');
 const ticketStorage=fs.readFileSync('js/ticket-state-storage.js','utf8');
 assert.match(ticketStorage,/syncEngine\.recordDiff\('ticket'/);assert.match(storage,/syncEngine\.recordDiff\('shift'/);
-const saveTicketsSource=ticketStorage.slice(ticketStorage.indexOf('function saveTickets()'));
+const saveTicketsSource=ticketStorage.slice(ticketStorage.indexOf('function saveTickets(reportId)'));
 const saveShiftsSource=storage.slice(storage.indexOf('function saveShifts()'));
 assert.ok(saveTicketsSource.indexOf("syncEngine.recordDiff('ticket'")<saveTicketsSource.indexOf('ticketsDbPut(tickets)'),'ticket journal is persisted before ticket storage');
 assert.ok(saveShiftsSource.indexOf("syncEngine.recordDiff('shift'")<saveShiftsSource.indexOf("localStorage.setItem('shifts'"),'shift journal is persisted before shift storage');

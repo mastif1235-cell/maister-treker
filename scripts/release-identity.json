@@ -168,5 +168,15 @@
     "runtime": "runtime-170",
     "fingerprint": "2dfb02b0244c6aeb42bc2fff54ebbbc873de15ac47023b90d58f08ecbc54b20b",
     "assets": 8
+  },
+  "maister-treker-v9100-runtime-9170": {
+    "runtime": "runtime-9170",
+    "fingerprint": "9ba1bff563904356db45a95df6a4d5d0673f6fa45aff6bf3028da4936dfe2772",
+    "assets": 8
+  },
+  "maister-treker-v9101-runtime-9171": {
+    "runtime": "runtime-9171",
+    "fingerprint": "b001219edb9a1d549bf054dbc8643876077957820d7b32a44447bc6765cb4dff",
+    "assets": 8
   }
 }

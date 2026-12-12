@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181C">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://api.maptiler.com; connect-src 'self' https://tile.openstreetmap.org https://api.maptiler.com https://api.telegram.org https://script.google.com https://script.googleusercontent.com https://api.ipify.org https://api6.ipify.org https://api64.ipify.org https://speed.cloudflare.com https://api.globalping.org https://1.1.1.1 https://1.0.0.1 https://8.8.8.8 https://8.8.4.4 https://google.com https://dns.google https://maister-tracker-mcp.mastif1235.workers.dev https://maister-tracker-mcp-dev.mastif1235.workers.dev https://a1e94c2f68447a4f7874830c42a513e8.r2.cloudflarestorage.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
@@ -162,7 +162,7 @@
             <div id="calcNetworkPointLinks" style="margin-top:8px;"></div>
           </div>
           <div class="field">
-            <label>ПІБ клієнта</label>
+            <label for="f_client">ПІБ клієнта</label>
             <input type="text" id="f_client" autocomplete="off">
           </div>
           <div class="field">
@@ -256,8 +256,8 @@
         <div id="calcPricingBlocks">
         <div class="card">
           <div class="field-row">
-            <div class="field"><label id="callFeeLabel">Виклик, грн</label><input type="number" id="f_callFee" min="0" value="0"></div>
-            <div class="field"><label>Тариф, грн</label><input type="number" id="f_tariff" min="0" value="0"></div>
+            <div class="field"><label for="f_callFee" id="callFeeLabel">Виклик, грн</label><input type="number" id="f_callFee" min="0" value="0"></div>
+            <div class="field"><label for="f_tariff">Тариф, грн</label><input type="number" id="f_tariff" min="0" value="0"></div>
           </div>
         </div>
 
@@ -292,7 +292,7 @@
 
         <div class="card">
           <div class="field">
-            <label class="req">Оплата</label>
+            <label class="req" for="f_payment">Оплата</label>
             <select id="f_payment" required>
               <option value="">— оберіть —</option>
               <option value="Готівка">Готівка</option>
@@ -583,7 +583,7 @@
           <p>Прямий підписаний канал (як у старої синхронізації): заявки йдуть автоматично без Google-підключення. Секрет окремий від legacy HMAC. Не замінює стару синхронізацію.</p>
           <div class="btn-row" style="flex-wrap:wrap;">
             <button type="button" class="btn" data-dispatcher-action="save">Зберегти</button>
-            <button type="button" class="btn" data-dispatcher-action="authorize">Відкрити Google-підключення (legacy fallback)</button>
+            <button type="button" class="btn" data-dispatcher-action="authorize">Google-підключення лише для діагностики</button>
             <button type="button" class="btn" data-dispatcher-action="check">Перевірити підключення</button>
             <button type="button" class="btn" data-dispatcher-action="sync">Повна синхронізація</button>
             <button type="button" class="btn" data-dispatcher-action="rebuild">Перебудувати звіт</button>
@@ -827,7 +827,7 @@
 </div>
 
 <div id="modalRoot"></div>
-<div id="toastRoot"></div>
+<div id="toastRoot" role="status" aria-live="polite"></div>
 <div id="cleanupReminderRoot"></div>
 <div id="externalDailyBackupRoot"></div>
 <div id="appUpdateRoot"></div>

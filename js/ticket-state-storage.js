@@ -1,5 +1,7 @@
 /* ---- Адаптер збереження масиву заявок і legacy-міграція ---- */
 const PENDING_TICKETS_FALLBACK_KEY = 'pendingTicketsFallback';
+// Never discard an unresolved snapshot after reloading a different primary.
+let pendingTicketsConflict = false;
 let pendingTicketsFallbackWarningShown = false;
 
 function loadPendingTicketsFallback(){
@@ -14,6 +16,7 @@ function showPendingTicketsFallbackWarning(message){
   showToast(message);
 }
 function savePendingTicketsFallback(){
+  if(pendingTicketsConflict) return false;
   try{
     localStorage.setItem(PENDING_TICKETS_FALLBACK_KEY, JSON.stringify(tickets));
     showPendingTicketsFallbackWarning('⚠️ Локальна база не записалася в IndexedDB. Дані тимчасово збережено в аварійній копії.');
@@ -34,6 +37,7 @@ async function loadTicketsFromIdb(){
     ? await ticketsDbRead()
     : {status:'ok', value:(typeof ticketsDbGet==='function' ? await ticketsDbGet() : undefined)};
   if(read && read.status==='error'){
+    pendingTicketsConflict = Array.isArray(loadPendingTicketsFallback());
     ticketsStorageDegraded = true;
     globalThis.MTSafeError?.reportError?.(new Error(read.message||'TICKETS_DB_READ_FAILED'),{scope:'tickets-idb-read',userMessage:'Не вдалося прочитати локальну базу заявок.'});
     showPendingTicketsFallbackWarning('⚠️ Не вдалося прочитати локальну базу заявок. Дані НЕ перезаписувались. Перезавантажте застосунок; доки читання недоступне, зміни йтимуть в аварійну копію.');
@@ -41,7 +45,9 @@ async function loadTicketsFromIdb(){
   }
   const stored = read && read.status==='ok' ? read.value : undefined;
   const pendingFallback = loadPendingTicketsFallback();
-  const hasPendingFallbackTickets = Array.isArray(pendingFallback) && pendingFallback.length > 0;
+  const hasPendingFallbackTickets = Array.isArray(pendingFallback);
+  pendingTicketsConflict = hasPendingFallbackTickets && !!stored?.length &&
+    JSON.stringify(stored)!==JSON.stringify(pendingFallback);
   if(Array.isArray(stored) && stored.length > 0){
     tickets = stored;
     if(hasPendingFallbackTickets) showPendingTicketsFallbackWarning('⚠️ Є аварійна копія заявок, але основна база також містить дані. Автоматичне відновлення не виконано, щоб не перезаписати новіші зміни.');
@@ -62,6 +68,7 @@ async function loadTicketsFromIdb(){
   // позначки часу останнього редагування. Старий сценарій міграції лишається
   // пріоритетним, а аварійна копія зберігається для ручного розбору конфлікту.
   if(hasPendingFallbackTickets && Array.isArray(legacy) && legacy.length){
+    pendingTicketsConflict = true;
     tickets = legacy;
     if(await ticketsDbPut(tickets)) localStorage.removeItem('tickets');
     showPendingTicketsFallbackWarning('⚠️ Є аварійна копія і legacy-база заявок. Автоматичне об’єднання не виконано, щоб не втратити новіші зміни.');
@@ -92,7 +99,7 @@ async function loadTicketsFromIdb(){
     else showPendingTicketsFallbackWarning('⚠️ Знайдено пошкоджений legacy-запис «tickets» (не розбирається як JSON). Його збережено для ручного відновлення; поточний стан — з основної бази.');
   }
 }
-function saveTickets(){
+function saveTickets(reportId){
   /* Гарантія контракту: saveTickets() викликають без await (~12 місць), тому
      він ніколи не кидає синхронно і ніколи не повертає відхилений проміс.
      Синхронний збій (наприклад, MTSingleWriterLock у приватному режимі) іде
@@ -102,7 +109,18 @@ function saveTickets(){
   ticketsRevision++;
   const before=syncTicketsSnapshot;
   const after=JSON.parse(JSON.stringify(tickets));
-  const journalPersist=syncEngine ? syncEngine.recordDiff('ticket',before,after) : Promise.resolve();
+  const prior = new Map(before.map(t=>[String(t.id),t]));
+  const changed = new Set(after.filter(t=>JSON.stringify(prior.get(String(t.id)))!==JSON.stringify(t))
+    .map(t=>String(t.id)));
+  function markUnconfirmed(){
+    for(const t of tickets) if(changed.has(String(t.id))) t.localJournalMissing=true;
+  }
+  if(!syncEngine) markUnconfirmed();
+  const storage=syncEngine?.storage;
+  const intent=storage?.finishRecovery && !pendingTicketsConflict && !loadPendingTicketsFallback() &&
+    !(typeof isTicketsStorageDegraded==='function' && isTicketsStorageDegraded())
+    ? {kind:'save',id:MTSyncEngineRuntime.uuid(),reportId,before,after} : null;
+  const journalPersist=syncEngine ? syncEngine.recordDiff('ticket',before,after,intent) : Promise.resolve();
   // Журнал не записався: локальні дані все одно зберігаємо, але знімок
   // синхронізації НЕ рухаємо — інакше різниця загубилась би назавжди.
   // Семантика ідентична saveShifts(); наступний diff повторно покладе ці ж
@@ -110,14 +128,21 @@ function saveTickets(){
   // Обидва обробники в одному .then — щоб не зсувати глибину ланцюжка
   // (таймінг «журнал → потім IndexedDB» закріплено регресійним тестом).
   return journalPersist.then(()=>{
+    if(syncEngine) for(const t of tickets){
+      const row=syncEngine.state?.records?.['ticket:'+t.id];
+      if(row?.head && changed.has(String(t.id))) delete t.localJournalMissing;
+    }
     syncTicketsSnapshot=after;
     return ticketsStorePersistSafely();
   },error=>{
+    markUnconfirmed();
     try{ globalThis.MTSafeError?.reportError?.(error,{scope:'tickets-journal'}); }catch(_reportError){}
     return ticketsStorePersistSafely();
-  }).then(ok=>{
-    if(!ok) return savePendingTicketsFallback();
-    localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
+  }).then(async ok=>{
+    const saved=ok || savePendingTicketsFallback();
+    if(intent && saved)await storage.finishRecovery(intent.id);
+    if(!ok)return saved;
+    if(!pendingTicketsConflict) localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
     pendingTicketsFallbackWarningShown = false;
     return true;
   }).catch(error=>{
@@ -141,7 +166,7 @@ function saveTicketsLocalOnly(){
   const persist=ticketsStorePersistSafely();
   return persist.then(ok=>{
     if(!ok) return savePendingTicketsFallback();
-    localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
+    if(!pendingTicketsConflict) localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
     pendingTicketsFallbackWarningShown = false;
     return true;
   }).catch(error=>{

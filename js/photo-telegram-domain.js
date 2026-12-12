@@ -119,7 +119,7 @@ function clearAllPhotos(){
    localStorage (dailyBackupIndex), щоб швидко малювати список у Налаштуваннях
    без походу в IndexedDB. ---- */
 
-async function migrateLegacyPhotosToIdb(){
+async function migrateLegacyPhotosToIdb(localImport=false){
   if(!photoDb) return;
   let changed = false;
   for(const t of tickets){
@@ -138,7 +138,7 @@ async function migrateLegacyPhotosToIdb(){
     t.photos = migratedPhotos;
     t.photo = migratedPhotos[0] || null;
   }
-  if(changed) saveTickets();
+  if(changed && !localImport) saveTickets();
 }
 
 function telegramMessageLink(msgId){
