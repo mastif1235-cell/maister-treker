@@ -9,9 +9,9 @@ const source = read('js/ticket-editor-financial.js');
 const editor = read('js/ticket-editor-domain.js');
 const html = read('index.html');
 const sw = read('sw.js');
-// Pin the original block, including comments: extraction must not rewrite behavior.
+// Pin the published financial block after raw edit support was shared with imports.
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function computeTotal(){')).trim()).digest('hex'),
-  '2dc89a44c5df65c1062bf0615cd8bdd9a3c2d33d4c3fee237dcf6cb55b56020c');
+  'ac4de9e724135ffde78c5f473c3dfb4f7b963c2b2cc944298c307c9010bc8e60');
 for (const name of ['computeTotal','buildMixedPaymentItems','renderMixedPaymentItems','updateMixedPaymentVisibility']) {
   assert.equal((source.match(new RegExp('function '+name+'\\(', 'g')) || []).length, 1);
   assert.doesNotMatch(editor, new RegExp('function '+name+'\\('));
@@ -28,6 +28,7 @@ const context = {document:{getElementById:id=>elements[id]}, calcState:{baseCall
   settings:{freeRepairCallThreshold:0}, fmtMoney:value=>String(value), escapeHtml:value=>String(value), getEffectiveType:()=> 'Ремонт'};
 vm.createContext(context);
 vm.runInContext(read('js/finance-utils.js'), context);
+vm.runInContext(editor.slice(editor.indexOf('function ticketUsesRawEditor'),editor.indexOf('function readRawTicketText')), context);
 vm.runInContext(source, context);
 assert.equal(elements.calcTotal.textContent, '', 'loading declarations has no initialization effects');
 elements.f_callFee.value='150';

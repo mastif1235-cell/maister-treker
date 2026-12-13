@@ -34,7 +34,7 @@ function buildMonthlyEquipmentLines(list,onuStats){
   return lines;
 }
 
-function buildTicketReportText({list, title, full, totals, formatMoney, onuStats}){
+function buildTicketReportText({list, title, full, totals, formatMoney, onuStats, unknownLimit=Infinity}){
   const {count, total, cashTotal, cardTotal} = totals;
   let text = `ЗВІТ ${title.toUpperCase()}\nЗаявок: ${count}\n💵 Готівка: ${formatMoney(cashTotal)}\n💳 Безготівка: ${formatMoney(cardTotal)}\n💰 Загалом: ${formatMoney(total)}\n`;
   if(totals.unallocated){
@@ -47,11 +47,7 @@ function buildTicketReportText({list, title, full, totals, formatMoney, onuStats
     materialLines.forEach(l=> text += `   • ${l}\n`);
   }
   if(onuStats?.unknown.length){
-    text+='\nПотребують перевірки — не включені в підтверджений облік:\n';
-    for(const item of onuStats.unknown){
-      const reason=item.reason==='UNKNOWN_TYPE'?'невизначений тип заявки':item.reason==='UNKNOWN_ONU_CONSUMPTION'?'непідтверджений фізичний розхід':'суперечливі дані обліку';
-      text+=`   • ${item.date} ${item.time} · ID ${item.ticket_id} — ${reason}\n`;
-    }
+    text+=buildOnuReviewText(onuStats.unknown,unknownLimit);
   }
   text += `\n`;
   if(full){
@@ -59,5 +55,15 @@ function buildTicketReportText({list, title, full, totals, formatMoney, onuStats
   } else {
     list.forEach(t=> text += `${t.date} ${t.time} — ${t.type} — ${formatMoney(t.sum)}\n`);
   }
+  return text;
+}
+
+function buildOnuReviewText(unknown,limit=Infinity){
+  let text='\nПотребують перевірки ('+unknown.length+') — не включені в підтверджений облік:\n';
+  for(const item of unknown.slice(0,limit)){
+    const reason=item.reason==='UNKNOWN_TYPE'?'невизначений тип заявки':item.reason==='UNKNOWN_ONU_CONSUMPTION'?'непідтверджений фізичний розхід':'суперечливі дані обліку';
+    text+='   • '+item.date+' '+item.time+' · ID '+item.ticket_id+' — '+reason+'\n';
+  }
+  if(unknown.length>limit)text+='   Показано '+limit+' із '+unknown.length+' позицій.\n';
   return text;
 }

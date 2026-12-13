@@ -11,6 +11,62 @@ function readRawTicketText(){
   return value === original.replace(/\r\n?/g, '\n') ? original : value;
 }
 
+function importMarkedAmount(content){
+  const lines=String(content??'').split(/(\r\n?|\n)/);
+  const labelled=lines.map((line,index)=>({line,index})).filter(({line})=>/^\s*(?:всього|сума)(?:\s*:|\s+[0-9])/iu.test(line));
+  if(labelled.length!==1)return null;
+  const {line,index}=labelled[0];
+  const match=line.match(/^(\s*(?:всього|сума)\s*:?\s*)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d{1,2})?(\s*(?:грн\.?|₴)?\s*)$/iu);
+  if(!match)return null;
+  const cents=importAmountCents(Number(match[2].replace(/[ \u00a0\u202f]/g,'')+(match[3]||'').replace(',','.')));
+  if(cents===null)return null;
+  return {cents,replace(value){
+    const raw=(value/100).toFixed(2).replace(/\.00$/,'');
+    const amount=match[3]?.startsWith('.')?raw:raw.replace('.',',');
+    lines[index]=match[1]+amount+match[4];
+    return lines.join('');
+  }};
+}
+
+function importAmountCents(value){
+  const units=Number(value),scaled=units*100,cents=Math.round(scaled);
+  return units>=0&&Number.isSafeInteger(cents)&&Math.abs(cents-scaled)<1e-5?cents:null;
+}
+
+async function reconcileImportedTicketAmount(){
+  if(calcState.type!=='Імпорт')return true;
+  const marked=importMarkedAmount(calcState.content);
+  const entered=importAmountCents(calcState.sum);
+  const previous=importMarkedAmount(calcState._origContent);
+  if(!marked||entered===null||entered===marked.cents||
+     (entered===importAmountCents(calcState._origSum)&&marked.cents===previous?.cents))return true;
+  const money=cents=>new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(cents/100)+' грн';
+  const choice=await new Promise(resolve=>{
+    const finish=value=>{resolve(value);closeModal();};
+    openModal('Узгодити суму імпортованої заявки',
+      '<p>Сума в тексті та в полі «Сума» різні. Виберіть, яку залишити.</p>'+
+      '<div class="row wrap"><button type="button" class="btn" data-import-text>Взяти з тексту ('+money(marked.cents)+')</button>'+
+      '<button type="button" class="btn" data-import-number>Взяти з поля й оновити текст ('+money(entered)+')</button>'+
+      '<button type="button" class="btn" data-modal-cancel>Скасувати збереження</button></div>',{
+      onClose:()=>finish('cancel'),
+      onOpen:body=>{
+        body.querySelector('[data-import-text]').onclick=()=>finish('text');
+        body.querySelector('[data-import-number]').onclick=()=>finish('number');
+        body.querySelector('[data-modal-cancel]').onclick=()=>finish('cancel');
+      }
+    });
+  });
+  if(choice==='cancel')return false;
+  if(choice==='text'){
+    calcState.sum=marked.cents/100;
+    document.getElementById('f_rawSum').value=calcState.sum;
+  }else{
+    calcState.content=marked.replace(entered);
+    document.getElementById('f_rawContent').value=calcState.content;
+  }
+  return true;
+}
+
 function hasUnsavedChanges(){
   if(!formTouchedByUser) return false;
   const s = calcState;
@@ -771,6 +827,7 @@ async function saveTicketFromForm(e){
   saveBtn.textContent = '⏳ Збереження...';
   try{
   syncFormToState();
+  if(!await reconcileImportedTicketAmount())return;
   // прибираємо порожні рядки додаткових робіт (незаповнений рядок за
   // замовчуванням не повинен потрапляти у збережену заявку)
   calcState.additionalWork = (calcState.additionalWork||[]).filter(w => w.desc || w.sum);
@@ -935,6 +992,10 @@ async function saveTicketFromForm(e){
       globalThis.MTDispatcherTelemetry?.record?.('enqueue_attempt',{module_present:!!globalThis.MTDispatcherReport,connected:false,verified:false});
       if(!globalThis.MTDispatcherReport){
         globalThis.MTDispatcherTelemetry?.record?.('enqueue_result',{code:'REPORT_MODULE_UNAVAILABLE',module_present:false});
+      }else if(typeof globalThis.MTDispatcherReport.submit==='function'){
+        const report=globalThis.MTDispatcherReport;
+        const notice=report.queueNotice(await report.submit(savedTicketRef.id,'upsert'));
+        if(notice)showToast('Заявка збережена локально. '+notice);
       }else if(typeof globalThis.MTDispatcherReport.enqueueUpsert==='function'){
         if(globalThis.MTDispatcherReport.enqueueUpsert(savedTicketRef)===false){
           const code=globalThis.MTDispatcherReport.status?.().lastError;

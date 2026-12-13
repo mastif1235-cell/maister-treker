@@ -226,7 +226,7 @@ const baseSettings = () => ({defaultRepairCallFee:300, defaultTariff:400, defaul
   const source = fs.readFileSync(path.join(root, 'js', 'ticket-editor-domain.js'), 'utf8');
   const start = source.indexOf('function applyDefaultCallFee()');
   const end = source.indexOf('function syncFormToState()');
-  const block = source.slice(start, end);
+  const block = source.slice(source.indexOf('function ticketUsesRawEditor'), source.indexOf('function readRawTicketText')) + source.slice(start, end);
   assert.match(block, /function applyCityPricing\(\)/, 'є єдина точка застосування цін міста');
 
   function makeForm(settings, type, city){
@@ -369,7 +369,7 @@ const baseSettings = () => ({defaultRepairCallFee:300, defaultTariff:400, defaul
   const start = source.indexOf('function applyDefaultCallFee()');
   const end = source.indexOf('function syncFormToState()');
   assert.ok(start > 0 && end > start);
-  const block = source.slice(start, end);
+  const block = source.slice(source.indexOf('function ticketUsesRawEditor'), source.indexOf('function readRawTicketText')) + source.slice(start, end);
 
   const fields = {f_callFee:{value:'0'}, f_tariff:{value:'0'}, f_city:{value:'Таромське'}, f_type:{value:'Підключення'}};
   const settings = baseSettings();

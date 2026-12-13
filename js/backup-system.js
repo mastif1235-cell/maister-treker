@@ -199,7 +199,7 @@ if(typeof window!=='undefined'){
     if(!storage?.recovery || !MTSingleWriterLock.canWrite())return;
     const entry=await storage.recovery();
     if(!entry)return;
-    let reportFailed=false;
+    let reportNotice='';
     if(entry.kind==='save'){
       const read=await ticketsDbRead();
       if(read.status!=='ok')throw new Error('RECOVERY_READ_FAILED');
@@ -210,8 +210,11 @@ if(typeof window!=='undefined'){
       }
       if(entry.reportId!=null){
         const ticket=entry.after.find(t=>String(t.id)===String(entry.reportId));
-        try{reportFailed=!ticket || !globalThis.MTDispatcherReport?.enqueueUpsert?.(ticket);}
-        catch(_error){reportFailed=true;}
+        try{
+          const report=globalThis.MTDispatcherReport;
+          if(ticket&&report?.submit)reportNotice=report.queueNotice(await report.submit(ticket.id,'upsert'));
+          else if(!ticket||!report?.enqueueUpsert?.(ticket))reportNotice='Чергу Таблиці Д не підтверджено.';
+        }catch(_error){reportNotice='Чергу Таблиці Д не підтверджено.';}
       }
     }else if(entry.kind==='restore'){
       const old=entry.previous;
@@ -222,7 +225,7 @@ if(typeof window!=='undefined'){
       if((await mtBackupRollbackRestore(old)).length)throw new Error('RECOVERY_ROLLBACK_FAILED');
     }else throw new Error('UNKNOWN_RECOVERY');
     await storage.finishRecovery(entry.id);
-    if(reportFailed){showToast('Заявку відновлено. Чергу Таблиці Д не підтверджено.');return;}
+    if(reportNotice){showToast('Заявку відновлено локально. '+reportNotice);return;}
     showToast(entry.kind==='restore'?'Перерване відновлення скасовано':'Перерване збереження завершено');
   };
   async function mtBackupRestore(data){

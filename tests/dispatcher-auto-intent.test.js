@@ -26,7 +26,8 @@ function harness(){
   // Actual browser lifecycle callbacks with OFF, not just a mocked resume().
   const events={},docEvents={},store=new Map();let sends=0;
   const ctx={URL,AbortController,crypto:require('node:crypto').webcrypto,navigator:{onLine:true},settings:{dispatcherReportEndpoint:'https://script.google.com/macros/s/synthetic/exec',dispatcherReportEnabled:false,dispatcherHmacSecret:'synthetic-only-secret-0123456789012345'},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},sessionStorage:{getItem:()=>null},setTimeout:()=>1,clearTimeout:()=>{},fetch:async()=>{sends++;throw Error('unexpected AUTO send');},document:{visibilityState:'visible',getElementById:()=>null,querySelectorAll:()=>[],addEventListener:(n,fn)=>{docEvents[n]=fn;}},addEventListener:(n,fn)=>{events[n]=fn;},__mtTicketsStoreReady:true,MTSyncTransport:{signedEnvelope:async r=>r}};
-  ctx.window=ctx;ctx.document.querySelector=()=>null;vm.runInNewContext(source,ctx);ctx.MTDispatcherReport.enqueueDelete('pending');
+  ctx.window=ctx;ctx.document.querySelector=()=>null;
+  ctx.MTSyncJournalStorage={loadReportIntents:async()=>[],changeReportIntent:async()=>true};vm.runInNewContext(source,ctx);ctx.MTDispatcherReport.enqueueDelete('pending');
   for(const event of ['focus','pageshow','online']){await events[event]();assert.equal(sends,0,event+' respects OFF');}
   ctx.document.visibilityState='hidden';await docEvents.visibilitychange();ctx.document.visibilityState='visible';await docEvents.visibilitychange();await docEvents.DOMContentLoaded();
   ctx.MTDispatcherReport.connectionReady();await ctx.MTDispatcherReport.flush({reason:'auto'});assert.equal(sends,0);assert.equal(ctx.MTDispatcherReport.status().pending,1);

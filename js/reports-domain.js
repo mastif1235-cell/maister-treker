@@ -315,17 +315,37 @@ async function renderReport(range){
   list = list.sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
   const totals = calculateTicketReportTotals(list);
   const full = document.getElementById('reportFullToggle')?.checked;
-  let text = buildTicketReportText({list, title, full, totals, formatMoney:fmtMoney,onuStats});
-  text = dispatcherForwardText(appendTicketReportComment(text,document.getElementById('reportCommentInput')?.value));
-  // NEW: матеріали за період одразу зверху звіту — щоб бачити, скільки саме
-  // обладнання/кабелю пішло за день/тиждень/місяць, не гортаючи кожну заявку.
-  const out = document.getElementById('reportOutput');
-  out.innerHTML = `<div class="report-text">${escapeHtml(text)}</div>`;
-  document.getElementById('copyReportBtn').onclick = async ()=>{
+  const unknownLimit=8;
+  const shortened=onuStats.unknown.length>unknownLimit;
+  const reportText=limit=>dispatcherForwardText(appendTicketReportComment(
+    buildTicketReportText({list,title,full,totals,formatMoney:fmtMoney,onuStats,unknownLimit:limit}),
+    document.getElementById('reportCommentInput')?.value));
+  const text=reportText(unknownLimit);
+  const out=document.getElementById('reportOutput');
+  out.innerHTML='<div class="report-text">'+escapeHtml(text)+'</div>';
+  if(shortened){
+    const details=document.createElement('details');
+    details.innerHTML='<summary>Усі позиції для перевірки ONU ('+onuStats.unknown.length+')</summary>'+
+      '<div class="report-text"></div><button type="button" class="btn">Копіювати звіт з усім переліком ONU</button>';
+    const entries=details.querySelector('.report-text');
+    details.addEventListener('toggle',()=>{
+      if(details.open&&!entries.textContent)entries.textContent=buildOnuReviewText(onuStats.unknown).trim();
+    });
+    details.querySelector('button').onclick=async()=>{
+      try{await navigator.clipboard.writeText(reportText(Infinity));showToast('Звіт з усім переліком ONU скопійовано');}
+      catch(_){showToast('Не вдалося скопіювати');}
+    };
+    out.appendChild(details);
+  }
+  const copy=document.getElementById('copyReportBtn');
+  const share=document.getElementById('shareReportBtn');
+  copy.textContent=shortened?'📄 Копіювати стислий звіт':'📄 Копіювати';
+  share.textContent=shortened?'📤 Надіслати стислий звіт':'📤 Надіслати';
+  copy.onclick = async ()=>{
     try{ await navigator.clipboard.writeText(text); showToast('Звіт скопійовано'); }
     catch(e){ showToast('Не вдалося скопіювати'); }
   };
-  document.getElementById('shareReportBtn').onclick = async ()=>{
+  share.onclick = async ()=>{
     try{
       if(navigator.share){ await navigator.share({title:'Звіт', text}); }
       else { await navigator.clipboard.writeText(text); showToast('Поділитися недоступне — текст скопійовано'); }

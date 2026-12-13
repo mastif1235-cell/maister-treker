@@ -1,7 +1,7 @@
 'use strict';
 const {test,expect,gotoApp,waitServiceWorkerCacheReady}=require('./app-test');
 
-test('runtime-9176 reports real cached asset hashes and executed UI revisions',async({page,appEnv})=>{
+test('runtime-9177 reports real cached asset hashes and executed UI revisions',async({page,appEnv})=>{
   const errors=await gotoApp(page,appEnv.url);
   await waitServiceWorkerCacheReady(page);
   const proof=await page.evaluate(async()=>{
@@ -15,7 +15,7 @@ test('runtime-9176 reports real cached asset hashes and executed UI revisions',a
   });
   expect(proof.runtime).toEqual(proof.published);
   expect(Object.keys(proof.runtime.assets)).toHaveLength(8);
-  expect(proof.revisions).toEqual(['runtime-9176','runtime-9176','runtime-9176']);
+  expect(proof.revisions).toEqual(['runtime-9177','runtime-9177','runtime-9177']);
   expect(errors).toEqual([]);
 });
 
@@ -28,6 +28,6 @@ test('settings displays the candidate version and date offline',async({page,appE
   await page.waitForFunction(()=>window.__mtAppInitDone===true);
   await page.click('.tab-btn[data-tab="settings"]');
   await expect(page.locator('#appVersionLabel')).toBeVisible();
-  await expect(page.locator('#appVersionLabel')).toHaveText('Версія застосунку: v92.26 · 2026-12-13');
-  expect(await page.evaluate(()=>window.MTAppRuntimeRevision)).toBe('runtime-9176');
+  await expect(page.locator('#appVersionLabel')).toHaveText('Версія застосунку: v92.27 · 2026-12-13');
+  expect(await page.evaluate(()=>window.MTAppRuntimeRevision)).toBe('runtime-9177');
 });

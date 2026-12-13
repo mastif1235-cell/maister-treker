@@ -37,5 +37,29 @@
     });
     return state;
   }
-  root.MTSyncJournalStorage={DB_NAME,DB_VERSION,STORE,KEY,load,save,recovery,beginRestore,finishRecovery};
+  // Separate from the backup journal. Store only dispatcher operation metadata.
+  const REPORT_INTENTS='dispatcher-intents-v1';
+  async function loadReportIntents(){
+    const request=await transaction('readonly',store=>store.get(REPORT_INTENTS));
+    return request.result||[];
+  }
+  async function changeReportIntent(intent,remove){
+    let accepted=false;
+    await transaction('readwrite',store=>{
+      const request=store.get(REPORT_INTENTS);
+      request.onsuccess=()=>{
+        const rows=request.result||[];
+        const current=rows.find(row=>row.id===intent.id);
+        if(current && current.version>intent.version)return;
+        if(!remove && !current && rows.length>=10000)return;
+        if(remove && !current){accepted=true;return;}
+        const next=rows.filter(row=>row.id!==intent.id);
+        if(!remove)next.push(intent);
+        store.put(next,REPORT_INTENTS);
+        accepted=true;
+      };
+    });
+    return accepted;
+  }
+  root.MTSyncJournalStorage={DB_NAME,DB_VERSION,STORE,KEY,load,save,recovery,beginRestore,finishRecovery,loadReportIntents,changeReportIntent};
 })(typeof globalThis!=='undefined'?globalThis:this);

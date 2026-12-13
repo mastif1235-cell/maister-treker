@@ -320,10 +320,21 @@ async function deleteTicket(id){
     renderTicketsScreen();
     return false;
   }
+  const notice=await recordDispatcherTicketChange(ticket,'delete');
   renderTicketsScreen();
-  globalThis.MTDispatcherReport?.enqueueDelete?.(ticket.id);
-  showToast('Заявку видалено — відновити можна в Налаштуваннях → Кошик');
+  showToast(notice?'Заявку видалено локально. '+notice:'Заявку видалено — відновити можна в Налаштуваннях → Кошик');
   return true;
+}
+
+async function recordDispatcherTicketChange(ticket,action){
+  const report=globalThis.MTDispatcherReport;
+  if(!report)return '';
+  try{
+    if(report.submit)return report.queueNotice(await report.submit(ticket.id,action));
+    const added=action==='delete'?report.enqueueDelete?.(ticket.id):report.enqueueUpsert?.(ticket);
+    if(added!==false)return '';
+  }catch(_){}
+  return 'Запис зміни до черги Таблиці Д не підтверджено.';
 }
 
 /* ---- Кошик видалених заявок ------------------------------------------------
@@ -456,14 +467,14 @@ async function restoreDeletedTicket(deletedAt){
         return false;
       }
     }
-    globalThis.MTDispatcherReport?.enqueueUpsert?.(restored);
+    const reportNotice=await recordDispatcherTicketChange(restored,'upsert');
     const next=deletedTickets.filter((_,itemIndex)=>itemIndex!==index);
     if(!saveDeletedTickets(next)){
       // Жива заявка durably збережена (маркер усередині неї), запис кошика
       // лишається: повторний «Відновити» безпечно повторить лише cleanup.
-      showToast(pending
+      showToast(reportNotice|| (pending
         ?'⚠️ Цю заявку вже відновлено, але запис у кошику не вдалося оновити. Натисніть «Відновити» ще раз — дубліката не буде.'
-        :'⚠️ Заявку відновлено у списку, але запис у кошику не вдалося оновити. Натисніть «Відновити» ще раз — дубліката не буде.');
+        :'⚠️ Заявку відновлено у списку, але запис у кошику не вдалося оновити. Натисніть «Відновити» ще раз — дубліката не буде.'));
       renderTicketsScreen();
       return false;
     }
@@ -471,7 +482,7 @@ async function restoreDeletedTicket(deletedAt){
     currentTicketDate=restored.date||currentTicketDate;
     renderTicketsScreen();
     renderDeletedTicketsList();
-    showToast(pending?'Заявку вже було відновлено раніше — повторне відновлення не створило дублікат':'Заявку відновлено');
+    showToast(reportNotice?'Заявку відновлено локально. '+reportNotice:pending?'Заявку вже було відновлено раніше — повторне відновлення не створило дублікат':'Заявку відновлено');
     return true;
   }finally{
     MT_RESTORE_IN_FLIGHT.delete(restoreKey);

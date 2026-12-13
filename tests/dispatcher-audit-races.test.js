@@ -54,7 +54,7 @@ function harness(){
   }
   // Durable queue failure prohibits a network mutation; recovery preserves ID.
   {
-    const h=harness();h.deps.storage.setItem=()=>{throw Error('quota');};h.q.enqueueDelete('a');await h.q.flush();assert.equal(h.calls.length,0);assert.equal(h.q.status().unresolved,1);
+    const h=harness();h.deps.storage.setItem=()=>{throw Error('quota');};assert.equal((await h.q.submit('a','delete')).state,'failed');await h.q.flush();assert.equal(h.calls.length,0);assert.equal(h.q.status().unresolved,0);assert.equal(h.q.status().deferred,1);
   }
   console.log('PASS audit races: signing/OFF/config/supersession, fresh-ID fallback, concurrent intents, scoped render, strict ACK, durable-before-send');
 })().catch(e=>{console.error(e);process.exitCode=1;});
