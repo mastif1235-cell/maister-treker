@@ -71,7 +71,9 @@ function openModal(title, bodyHtml, opts={}){
   document.getElementById('modalCloseBtn').onclick = doClose;
   document.getElementById('modalOverlay').addEventListener('click', e=>{ if(e.target.id==='modalOverlay') doClose(); });
   if(opts.onOpen) opts.onOpen(document.getElementById('modalBody'));
-  requestAnimationFrame(()=>{const preferred=document.querySelector('#modalBody [data-modal-cancel]')||document.getElementById('modalCloseBtn');preferred?.focus?.();});
+  const initialFocus=opts.initialFocus&&root.querySelector(opts.initialFocus);
+  if(initialFocus)initialFocus.focus();
+  else requestAnimationFrame(()=>{const preferred=document.querySelector('#modalBody [data-modal-cancel]')||document.getElementById('modalCloseBtn');preferred?.focus?.();});
 }
 
 function openConfirmModal({title,message,confirmLabel='Підтвердити',cancelLabel='Скасувати',danger=false}={}){

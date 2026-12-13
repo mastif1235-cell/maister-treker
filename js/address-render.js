@@ -30,22 +30,6 @@ function getApartmentGroupsForHouse(city, street, house){
   return groups;
 }
 
-function ticketMatchesSearchQuery(t, q){
-  const ql = q.trim().toLowerCase();
-  if(!ql) return false;
-  const qDigits = ql.replace(/\D/g,'');
-  if(qDigits.length>=3){
-    const tDigits = String(t.phone||'').replace(/\D/g,'');
-    if(tDigits.includes(qDigits)) return true;
-    // NEW: шукаємо і серед додаткових телефонів абонента
-    if((t.extraPhones||[]).some(p=>String(p||'').replace(/\D/g,'').includes(qDigits))) return true;
-  }
-  if((t.clientName||'').toLowerCase().includes(ql)) return true;
-  const addr = [t.city, t.street, t.house, t.address].filter(Boolean).join(' ').toLowerCase();
-  if(addr.includes(ql)) return true;
-  return false;
-}
-
 function addrNavBreadcrumbHtml(){
   const crumbs = [`<span class="chip addr-nav-crumb" data-crumb="city" style="cursor:pointer;">🧭 Усі міста</span>`];
   if(addrNavState.city) crumbs.push(`<span class="chip addr-nav-crumb" data-crumb="street" style="cursor:pointer;">${escapeHtml(addrNavState.city)}</span>`);
@@ -54,52 +38,11 @@ function addrNavBreadcrumbHtml(){
   return `<div class="row wrap" style="gap:6px; margin-bottom:12px;">${crumbs.join('')}</div>`;
 }
 
-function addrNavSearchResultsHtml(query){
-  // Адресні профілі впорядковуються за фактичним порядком додавання заявок:
-  // нова адреса одразу з'являється зверху навіть із датою роботи заднім числом.
-  const list = tickets.filter(t=>ticketMatchesSearchQuery(t, query))
-    .sort((a,b)=> ticketInsertionKey(b) - ticketInsertionKey(a));
-  const header = `<div style="font-size:12.5px; color:var(--text-dim); margin-bottom:8px;">Знайдено профілів:</div>`;
-  if(!list.length) return `<div style="font-size:12.5px; color:var(--text-dim); margin-bottom:8px;">Знайдено: 0</div><div class="empty-state" style="padding:24px 10px;">Нічого не знайдено</div>`;
-
-  // NEW: результати пошуку — це список ПРОФІЛІВ (адреса + ім'я + телефон),
-  // а не одразу картки заявок. Групуємо за місто+вулиця+будинок+КВАРТИРА
-  // (не просто будинком — в одному будинку можуть жити різні абоненти по
-  // різних квартирах). Тап на профіль веде всередину — там уже шапка
-  // профілю й картки. Заявки без структурованої адреси (місто+вулиця)
-  // показуємо окремо як прості картки — для них профіль зібрати нема з чого.
-  const groups = new Map(); // "місто||вулиця||будинок||кв" -> {city,street,house,apartment,list:[]}
-  const loose = [];
-  list.forEach(t=>{
-    const city = (t.city||'').trim(), street = (t.street||'').trim();
-    if(!city || !street){ loose.push(t); return; }
-    const house = (t.house||'').trim() || '(без номера)';
-    const apartment = ticketApartmentKey(t);
-    const key = `${city}||${street}||${house}||${apartment}`;
-    if(!groups.has(key)) groups.set(key, {city, street, house, apartment, list:[]});
-    groups.get(key).list.push(t);
-  });
-
-  const groupsHtml = [...groups.values()]
-    .sort((a,b)=>{
-      return newestTicketInsertion(b.list)-newestTicketInsertion(a.list);
-    })
-    .map(g=>{
-      const sorted = g.list.slice().sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
-      const addrLabel = [g.city, g.street, g.house!=='(без номера)' ? `буд. ${g.house}` : '', g.apartment!=='(без кв.)' ? `кв. ${g.apartment}` : ''].filter(Boolean).join(', ');
-      return addrProfileSummaryButtonHtml(sorted, addrLabel, `data-city="${escapeHtml(g.city)}" data-street="${escapeHtml(g.street)}" data-house="${escapeHtml(g.house)}" data-apartment="${escapeHtml(g.apartment)}"`);
-    }).join('');
-
-  const looseHtml = loose.length ? `<div style="font-size:12px; color:var(--text-dim); margin:14px 0 4px;">Без структурованої адреси:</div><div class="ticket-list">${loose.map(renderTicketCard).join('')}</div>` : '';
-  return header + groupsHtml + looseHtml;
-}
-
 function ticketInsertionKey(ticket){return tickets.indexOf(ticket);}
 function newestTicketInsertion(list=[]){return list.reduce((latest,ticket)=>Math.max(latest,ticketInsertionKey(ticket)),-1);}
 function newestAddressPartIndex(match){for(let index=tickets.length-1;index>=0;index--)if(match(tickets[index]))return index;return-1;}
 
 function addrNavTitle(){
-  if(addrNavSearchQuery.trim()) return `Пошук: «${addrNavSearchQuery.trim()}»`;
   const tree = buildAddressTree();
   if(addrNavState.level==='city') return `Місто (${tree.size})`;
   if(addrNavState.level==='street') return addrNavState.city;
@@ -260,26 +203,27 @@ function addrAbonentProfileHtml(list, keySuffix=''){
 }
 
 function addrNavResultsAreaHtml(){
-  if(addrNavSearchQuery.trim()) return addrNavSearchResultsHtml(addrNavSearchQuery);
+  const query = addrNavSearchQuery.trim().toLocaleLowerCase('uk');
+  const matches = value => !query || value.toLocaleLowerCase('uk').includes(query);
   const tree = buildAddressTree();
   let bodyHtml = addrNavBreadcrumbHtml();
 
   if(addrNavState.level==='city'){
-    const cities = [...tree.keys()].sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===b)-newestAddressPartIndex(t=>(t.city||'').trim()===a));
+    const cities = [...tree.keys()].filter(matches).sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===b)-newestAddressPartIndex(t=>(t.city||'').trim()===a));
     bodyHtml += cities.length ? cities.map(city=>`
       <button type="button" class="btn btn-block addr-nav-city-btn" data-city="${escapeHtml(city)}" style="justify-content:space-between; margin-bottom:6px;">
         <span>${escapeHtml(city)}</span><span style="opacity:.6; font-weight:400;">${tree.get(city).size} вул. ›</span>
-      </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;"><div class="es-icon">🗺️</div>Ще немає заявок зі структурованою адресою</div>`;
+      </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;"><div class="es-icon">🗺️</div>${query?'Населених пунктів не знайдено':'Ще немає заявок зі структурованою адресою'}</div>`;
   } else if(addrNavState.level==='street'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
-    const streets = [...streetsMap.keys()].sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===b)-newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===a));
+    const streets = [...streetsMap.keys()].filter(matches).sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===b)-newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===a));
     bodyHtml += streets.length ? streets.map(street=>`
       <button type="button" class="btn btn-block addr-nav-street-btn" data-street="${escapeHtml(street)}" style="justify-content:space-between; margin-bottom:6px;">
         <span>${escapeHtml(street)}</span><span style="opacity:.6; font-weight:400;">${streetsMap.get(street).size} буд. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Вулиць не знайдено</div>`;
   } else if(addrNavState.level==='house'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
-    const houses = [...(streetsMap.get(addrNavState.street) || new Set())].sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===addrNavState.street&&((t.house||'').trim()||'(без номера)')===b)-newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===addrNavState.street&&((t.house||'').trim()||'(без номера)')===a));
+    const houses = [...(streetsMap.get(addrNavState.street) || new Set())].filter(matches).sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===addrNavState.street&&((t.house||'').trim()||'(без номера)')===b)-newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===addrNavState.street&&((t.house||'').trim()||'(без номера)')===a));
     bodyHtml += houses.length ? houses.map(house=>`
       <button type="button" class="btn btn-block addr-nav-house-btn" data-house="${escapeHtml(house)}" style="justify-content:space-between; margin-bottom:6px;">
         <span>буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
@@ -288,7 +232,7 @@ function addrNavResultsAreaHtml(){
     // NEW: у будинку кілька квартир з різними абонентами — показуємо список
     // профілів (не одразу картки), тап на профіль веде всередину до нього.
     const groups = getApartmentGroupsForHouse(addrNavState.city, addrNavState.street, addrNavState.house);
-    const entries = [...groups.entries()].sort((a,b)=>{
+    const entries = [...groups.entries()].filter(([apartment])=>matches(apartment)).sort((a,b)=>{
       return newestTicketInsertion(b[1])-newestTicketInsertion(a[1]);
     });
     bodyHtml += entries.length ? entries.map(([aptKey, aptList])=>{

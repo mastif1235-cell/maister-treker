@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>LNET — контакти диспетчера</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      background: #14181c;
+      color: #e8ecef;
+      font-family: system-ui, sans-serif;
+      line-height: 1.5;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 29rem; margin: auto; padding: 1.25rem 1rem; }
+    header { text-align: center; margin-bottom: 1.25rem; }
+    h1 { color: #ff8a3d; font-size: 2rem; margin: 0; }
+    header p { color: #b4bec8; margin: 0; }
+    .contacts { display: grid; gap: .625rem; }
+    .contacts > * {
+      background: #262e36;
+      border: 1px solid #414c57;
+      border-radius: .875rem;
+      padding: .625rem 1rem;
+    }
+
+    a {
+      display: grid;
+      align-content: center;
+      min-height: 3rem;
+      color: inherit;
+      font-weight: 650;
+      overflow-wrap: anywhere;
+      text-decoration-color: #ff8a3d;
+      text-underline-offset: .2em;
+    }
+
+    a:focus-visible { outline: 2px solid #ff8a3d; outline-offset: 2px; }
+    .label { font-size: .875rem; color: #c1cbd5; }
+    h2 { font-size: 1rem; margin: 0 0 .25rem; }
+    .hours p { margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>LNET</h1>
+      <p>Контакти диспетчера</p>
+    </header>
+    <div class="contacts">
+      <a href="tel:+380675682022"><span class="label">Телефон</span>+380 (67) 568-20-22</a>
+      <a href="viber://chat?number=%2B380735682022"><span class="label">Viber</span>+380 (73) 568-20-22</a>
+      <a href="https://lnet.com.ua"><span class="label">Сайт</span>lnet.com.ua</a>
+      <section class="hours" aria-labelledby="hours-title">
+        <h2 id="hours-title">Графік роботи</h2>
+        <p>Пн–Пт 09:00–18:00<br>Сб 09:00–16:00<br>Нд — вихідний</p>
+      </section>
+      <a href="https://maps.app.goo.gl/Zngb2hRkrjCAGEhg6">Офіс на карті<span class="label">м. Дніпро, ж/м Сокіл-1, буд. 10</span></a>
+      <a href="mailto:Lnetdp@gmail.com"><span class="label">Електронна пошта</span>Lnetdp@gmail.com</a>
+    </div>
+  </main>
+</body>
+</html>

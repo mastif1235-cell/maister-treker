@@ -37,7 +37,7 @@ function findNaryadMatches(rawText){
     const aStrong = a.reasons.some(r=>r.strong) ? 1 : 0;
     const bStrong = b.reasons.some(r=>r.strong) ? 1 : 0;
     if(aStrong !== bStrong) return bStrong - aStrong;
-    return ticketSortKey(b.ticket) - ticketSortKey(a.ticket); // NEW: числовий ключ замість текстового порівняння дати — див. коментар в addrNavSearchResultsHtml
+    return ticketSortKey(b.ticket) - ticketSortKey(a.ticket); // NEW: числовий ключ замість текстового порівняння дати — див. ticketSortKey
   });
   return results;
 }
@@ -105,6 +105,21 @@ function updateNaryadQueueBtn(){
   btn.textContent = pending ? `📋 Наряди на цю дату (${pending})` : '📋 Наряди від диспетчера';
 }
 
+// Keep these two sheets inside the visible area when a mobile keyboard opens.
+function positionNaryadOverlay(){
+  const overlay = document.querySelector('.naryad-editor-overlay, .naryad-queue-overlay');
+  if(!overlay) return;
+  const viewport = window.visualViewport;
+  const top = viewport?.offsetTop || 0;
+  const height = viewport?.height || window.innerHeight;
+  overlay.style.setProperty('--naryad-viewport-top', Math.round(top)+'px');
+  overlay.style.setProperty('--naryad-viewport-bottom', Math.max(0, Math.round(window.innerHeight-top-height))+'px');
+  overlay.style.setProperty('--naryad-bottom-clearance', Math.round(Math.min(88, Math.max(56, height*.12)))+'px');
+}
+globalThis.visualViewport?.addEventListener('resize', positionNaryadOverlay);
+globalThis.visualViewport?.addEventListener('scroll', positionNaryadOverlay);
+globalThis.addEventListener?.('resize', positionNaryadOverlay);
+
 // Головний список — з навігацією по днях (як і на екрані "Заявки"), щоб
 // можна було глянути наперед чи назад, не виходячи звідси.
 function showNaryadQueue(date){
@@ -119,7 +134,8 @@ function showNaryadQueue(date){
     <button type="button" class="btn btn-block" id="naryadQueueAddBtn">➕ Додати наряд</button>
     <div style="font-size:12.5px; color:var(--text-dim); margin-top:8px;">До ${NARYAD_QUEUE_MAX} активних нарядів. Виконані записи зберігаються 30 днів.</div>
     <div id="naryadQueueListArea" style="margin-top:14px;">${naryadQueueListHtml(naryadQueue, viewDate, tickets, formatDate, escapeHtml)}</div>`;
-  openModal('Наряди від диспетчера', bodyHtml, {onOpen: (rootEl)=>{
+  openModal('Наряди від диспетчера', bodyHtml, {overlayClass:'naryad-queue-overlay',onOpen: (rootEl)=>{
+    positionNaryadOverlay();
     const refresh = ()=>{
       document.getElementById('naryadQueueDateLabel').textContent = viewDate;
       document.getElementById('naryadQueueListArea').innerHTML = naryadQueueListHtml(naryadQueue, viewDate, tickets, formatDate, escapeHtml);
@@ -192,7 +208,7 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
   const isEditing = !!editingNaryad;
   const bodyHtml = `
     <textarea id="addNaryadInput" class="naryad-editor-textarea" placeholder="Встав сюди текст наряду від диспетчера…">${escapeHtml(editingNaryad ? editingNaryad.text : '')}</textarea>
-    <div class="row" style="gap:6px; margin-top:10px;">
+    <div class="row naryad-editor-dates" style="gap:6px; margin-top:10px;">
       <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${today}" style="flex:1;">Сьогодні</button>
       <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${shiftDate(today,1)}" style="flex:1;">Завтра</button>
       <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${shiftDate(today,2)}" style="flex:1;">Післязавтра</button>
@@ -202,8 +218,8 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
       <input type="date" id="addNaryadDateInput" value="${ddmmyyyyToIso(initialDate)}">
     </div>
     <button type="button" class="btn btn-block btn-accent" id="addNaryadSaveBtn" style="margin-top:12px;">${isEditing ? '✅ Зберегти зміни' : '✅ Додати в чергу'}</button>`;
-  openModal(isEditing ? 'Редагувати наряд' : 'Новий наряд', bodyHtml, {overlayClass:'naryad-editor-overlay',onClose: ()=> showNaryadQueue(initialDate), onOpen: ()=>{
-    document.getElementById('addNaryadInput').focus();
+  openModal(isEditing ? 'Редагувати наряд' : 'Новий наряд', bodyHtml, {overlayClass:'naryad-editor-overlay',initialFocus:'#addNaryadInput',onClose: ()=> showNaryadQueue(initialDate), onOpen: ()=>{
+    positionNaryadOverlay();
     document.querySelectorAll('.addNaryadDateBtn').forEach(btn=>{
       btn.addEventListener('click', ()=>{ document.getElementById('addNaryadDateInput').value = ddmmyyyyToIso(btn.dataset.date); });
     });
@@ -358,7 +374,7 @@ function showNaryadChecker(){
 // вручну дозаповнили місто й вулицю (поля city/street/house видно й редагуються
 // навіть у "сирому" режимі) — критерій саме заповненість полів, а не сам прапорець.
 let addrNavState = {level:'city', city:null, street:null, house:null, apartment:null};
-let addrNavSearchQuery = ''; // NEW: глобальний пошук за ім'ям/телефоном/адресою (працює одразу по всіх заявках, не лише в межах вибраного міста/вулиці)
+let addrNavSearchQuery = '';
 // NEW: якщо заявку відкрили на редагування з профілю абонента (навігатор
 // адрес) — запам'ятовуємо, куди повернутись після скасування/збереження,
 // замість того, щоб завжди приземлятись на звичайний список "Заявки".
@@ -422,29 +438,20 @@ function openAddressNavigator(){
 }
 
 
-// NEW: пошук одразу по всіх заявках за іменем, телефоном (частково, досить
-// набрати кілька цифр) або будь-яким словом з адреси — щоб не обов'язково
-// пам'ятати точну адресу, а можна було знайти абонента "як завгодно".
-
-
-// NEW: компактна кнопка-профіль для списків (профілі в будинку, результати
-// пошуку) — лише ім'я/телефон/адреса/кількість заявок, тап веде всередину
-// до повного профілю з картками. Той самий вигляд в обох місцях.
-
-// NEW: "профіль" абонента — шапка над списком заявок конкретного будинку:
-// ім'я + телефон (з найсвіжішої заявки, де вони заповнені) + скільки разів
-// тут були. Якщо в різних заявках траплялись РІЗНІ імена/телефони — показуємо
-// це окремим попередженням, а не тихо обираємо один варіант, бо за однією
-// адресою можуть бути різні люди (сусід, родич тощо).
-
 function renderAddressNav(){
   const title = addrNavTitle();
+  const searchLabel = {
+    city:'Пошук населеного пункту',
+    street:'Пошук вулиці',
+    house:'Пошук будинку',
+    profiles:'Пошук квартири'
+  }[addrNavState.level];
   const topHtml = `
     ${!toolsMapReturnContext&&appNavigationCanGoBack()?appBackButtonHtml():''}
-    <div class="row" style="gap:6px; margin-bottom:10px;">
-      <input type="search" role="searchbox" name="mt-internal-profile-search" inputmode="search" id="addrNavSearchInput" placeholder="Пошук за ім'ям, телефоном або адресою" value="${escapeHtml(addrNavSearchQuery)}" style="flex:1;" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+    ${searchLabel ? `<div class="row" style="gap:6px; margin-bottom:10px;">
+      <input type="search" role="searchbox" name="mt-internal-profile-search" inputmode="search" id="addrNavSearchInput" placeholder="${searchLabel}" aria-label="${searchLabel}" value="${escapeHtml(addrNavSearchQuery)}" style="flex:1;" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
       <button type="button" class="btn btn-icon" id="addrNavClearSearchBtn" title="Очистити пошук">✕</button>
-    </div>
+    </div>` : ''}
     <button type="button" class="btn btn-block" id="openNaryadCheckerBtn" style="margin-bottom:12px;">📋 Перевірити наряд</button>
     <div id="addrNavResultsArea">${addrNavResultsAreaHtml()}</div>`;
   openModal(title, topHtml, {onClose:()=>{appNavigationDropPrefix('address-');appNavigationDrop('map-profile');if(typeof toolsClearMapReturnContext==='function')toolsClearMapReturnContext();closeModal();},onOpen: attachAddressNavHandlers});
@@ -455,8 +462,6 @@ function attachAddressNavHandlers(rootEl){
   const searchInput = document.getElementById('addrNavSearchInput');
   const refreshAddrNavResults = ()=>{
     document.getElementById('addrNavResultsArea').innerHTML = addrNavResultsAreaHtml();
-    const titleEl = document.querySelector('.modal-head h3');
-    if(titleEl) titleEl.textContent = addrNavTitle();
   };
   if(searchInput){
     searchInput.addEventListener('input', ()=>{
@@ -486,15 +491,17 @@ function attachAddressNavHandlers(rootEl){
       else if(to==='street'){ addrNavState.level='street'; addrNavState.street=null; addrNavState.house=null; addrNavState.apartment=null; }
       else if(to==='house'){ addrNavState.level='house'; addrNavState.house=null; addrNavState.apartment=null; }
       else if(to==='profiles'){ addrNavState.level='profiles'; addrNavState.apartment=null; }
+      addrNavSearchQuery = '';
       renderAddressNav(); return;
     }
     const cityBtn = e.target.closest('.addr-nav-city-btn');
-    if(cityBtn){ pushAddressNavigation();addrNavState = {level:'street', city:cityBtn.dataset.city, street:null, house:null, apartment:null}; renderAddressNav(); return; }
+    if(cityBtn){ pushAddressNavigation(); addrNavSearchQuery = '';addrNavState = {level:'street', city:cityBtn.dataset.city, street:null, house:null, apartment:null}; renderAddressNav(); return; }
     const streetBtn = e.target.closest('.addr-nav-street-btn');
-    if(streetBtn){pushAddressNavigation();addrNavState.level='house'; addrNavState.street=streetBtn.dataset.street; addrNavState.house=null; addrNavState.apartment=null; renderAddressNav(); return; }
+    if(streetBtn){pushAddressNavigation(); addrNavSearchQuery = '';addrNavState.level='house'; addrNavState.street=streetBtn.dataset.street; addrNavState.house=null; addrNavState.apartment=null; renderAddressNav(); return; }
     const houseBtn = e.target.closest('.addr-nav-house-btn');
     if(houseBtn){
       pushAddressNavigation();
+      addrNavSearchQuery = '';
       addrNavState.house = houseBtn.dataset.house;
       // NEW: якщо в цьому будинку заявки лише по одній квартирі (чи квартира
       // взагалі не використовується) — одразу показуємо профіль, не змушуючи

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maister-treker-v9112-runtime-9180';
+const CACHE_NAME = 'maister-treker-v9114-runtime-9182';
 const CORE_ASSETS = [
   './js/dispatcher-report-core.js','./js/dispatcher-report-client.js','./js/dispatcher-report-projection.mjs','./js/dispatcher-telemetry.js','./js/runtime-guard.js',
   './mcp/src/ask/work-events.js','./mcp/src/ask/work-reconciliation.js','./mcp/src/ask/physical-consumption.js','./mcp/src/gas/mappers.js',
@@ -165,6 +165,8 @@ self.addEventListener('fetch', (e) => {
   // Large archives live only in local file storage. No-store fetches (manifest /
   // Range downloads) must never be served from or written to the shell cache.
   if(/\.pmtiles$/i.test(url.pathname)||(e.request.cache==='no-store'&&e.request.destination===''))return;
+  // The standalone public contact page must never fall back to the app shell.
+  if(url.pathname===new URL('lnet-card.html',self.location.href).pathname)return;
   if(e.request.mode === 'navigate'){
     e.respondWith((async()=>{
       const hit=await mtRuntimeMatch(e.request)||await mtRuntimeMatch('./index.html');
