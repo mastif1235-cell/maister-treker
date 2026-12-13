@@ -1,5 +1,16 @@
 /* Canonical ticket calculator/editor workflows. */
 
+function ticketUsesRawEditor(ticket){
+  return !!ticket.cloudImported || ticket.type === 'Імпорт';
+}
+
+function readRawTicketText(){
+  const value = document.getElementById('f_rawContent').value;
+  if(calcState.type !== 'Імпорт') return value.trim();
+  const original = calcState._origContent ?? calcState.content ?? '';
+  return value === original.replace(/\r\n?/g, '\n') ? original : value;
+}
+
 function hasUnsavedChanges(){
   if(!formTouchedByUser) return false;
   const s = calcState;
@@ -16,7 +27,7 @@ function hasUnsavedChanges(){
   // розібрані city/address/phone/...). Через це для raw-заявок автозбереження
   // чернетки НЕ спрацьовувало, і попередження "є незбережені зміни" при виході
   // без збереження НЕ з'являлось — правки тихо губились.
-  if(s.cloudImported && (s.content !== s._origContent || s.sum !== s._origSum)) return true;
+  if(ticketUsesRawEditor(s) && (s.content !== s._origContent || s.sum !== s._origSum)) return true;
   if(s.login || s.password) return true;
   if(s.type === 'Ремонт' && s.contractNumber) return true; // NEW: вручну введений номер договору для ремонту
   if(s.geoLink || (typeof MTToolsCore!=='undefined' && MTToolsCore.explicitCoordinates(s))) return true;
@@ -250,7 +261,11 @@ function updateCredParsedHint(){
 
 function fillFormFromState(){
   calcState.networkPointIds=typeof MTToolsCore!=='undefined'?MTToolsCore.networkPointIds(calcState.networkPointIds):(Array.isArray(calcState.networkPointIds)?calcState.networkPointIds:[]);
-  document.getElementById('f_type').value = calcState.type || 'Підключення';
+  const typeField = document.getElementById('f_type');
+  const imported = calcState.type === 'Імпорт';
+  typeField.querySelector('[value="Імпорт"]').hidden = !imported;
+  typeField.disabled = imported;
+  typeField.value = calcState.type || 'Підключення';
   document.getElementById('f_otherNote').value = calcState.otherNote || '';
   renderMasterChips();
   toggleTypeOtherField();
@@ -393,8 +408,8 @@ function assignContractNumberIfNeeded(){
 }
 
 function getCurrentTicketText(){
-  if(calcState.cloudImported){
-    return document.getElementById('f_rawContent').value.trim();
+  if(ticketUsesRawEditor(calcState)){
+    return readRawTicketText();
   }
   const isOther = calcState.type === 'Інше';
   assignContractNumberIfNeeded();
@@ -421,7 +436,7 @@ function toggleTypeOtherField(){
   const other = isOtherType();
   const isConnect = getEffectiveType() === 'Підключення';
   const isRepair = getEffectiveType() === 'Ремонт';
-  const raw = !!calcState.cloudImported; // NEW: заявка відновлена з хмари — свій режим редагування
+  const raw = ticketUsesRawEditor(calcState); // NEW: заявка відновлена з хмари — свій режим редагування
   document.getElementById('otherNoteWrap').classList.toggle('hidden', !other);
   // NEW: вибір напарників тепер показуємо і для "Ремонт", не лише для
   // "Підключення" — але номер договору формується, як і раніше, лише для
@@ -443,7 +458,7 @@ function toggleTypeOtherField(){
   // NEW: обладнання/вартість/MAC для сирої заявки не мають сенсу — сума редагується вручну
   document.getElementById('calcMacCard').classList.toggle('hidden', other || raw);
   document.getElementById('calcPricingBlocks').classList.toggle('hidden', other || raw);
-  document.getElementById('f_payment').required = !other;
+  document.getElementById('f_payment').required = !other && calcState.type !== 'Імпорт';
 }
 // NEW: підставляє ціну виклику/підключення за замовчуванням при зміні типу
 // заявки — але тільки якщо майстер ще не ввів своє значення вручну.
@@ -478,7 +493,7 @@ function applyDefaultTypeTag(){
 function applyDefaultCallFee(){
   // У режимі редагування автопідстановка ціни вимкнена, але сам підсумок
   // однаково має одразу реагувати на зміну обладнання.
-  if(calcState.cloudImported){ computeTotal(); return; }
+  if(ticketUsesRawEditor(calcState)){ computeTotal(); return; }
   const type = getEffectiveType();
   let baseFee;
   if(feeIsAutoDefault){
@@ -504,7 +519,7 @@ function applyDefaultCallFee(){
 // NEW: тариф за замовчуванням підставляється лише для типу "Підключення" —
 // для ремонту та інших типів заявок тарифу бути не повинно.
 function applyDefaultTariff(){
-  if(!tariffIsAutoDefault || calcState.cloudImported) return;
+  if(!tariffIsAutoDefault || ticketUsesRawEditor(calcState)) return;
   // NEW (💰 Ціни): тариф теж враховує індивідуальну ціну населеного пункту.
   document.getElementById('f_tariff').value = pricingAutofillFor(getEffectiveType()).tariff;
   computeTotal();
@@ -595,8 +610,8 @@ function syncFormToState(){
   // калькулятор) — раніше ця функція їх не читала, тож автозбереження
   // чернетки (яке викликає саме syncFormToState) записувало СТАРІ значення,
   // і правки в цих двох полях губились при випадковому закритті застосунку.
-  if(calcState.cloudImported){
-    calcState.content = document.getElementById('f_rawContent').value.trim();
+  if(ticketUsesRawEditor(calcState)){
+    calcState.content = readRawTicketText();
     calcState.sum=safeNonNegativeNumber(document.getElementById('f_rawSum').value);
   }
   // geoLink вже синхронізується через setGeoLink
@@ -791,15 +806,14 @@ async function saveTicketFromForm(e){
   }
   if(!calcState.type){ showToast('Оберіть тип роботи'); return; }
   const isOther = calcState.type === 'Інше';
-  const isRaw = !!calcState.cloudImported; // NEW
+  const isRaw = ticketUsesRawEditor(calcState); // NEW
 
   if(isRaw){
     // NEW: заявка відновлена з хмари — структурних полів калькулятора в ній
     // немає, тож перезбирати текст не можна (втратимо оригінальний опис).
     // Берем текст і суму напряму з полів редагування.
-    if(!calcState.payment){ showToast('Оберіть спосіб оплати'); return; }
-    calcState.content = document.getElementById('f_rawContent').value.trim();
-    calcState.sum=safeNonNegativeNumber(document.getElementById('f_rawSum').value);
+    if(calcState.type !== 'Імпорт' && !calcState.payment){ showToast('Оберіть спосіб оплати'); return; }
+    // syncFormToState already read the text and amount from the raw editor.
   } else {
     if(isOther && !calcState.otherNote){ showToast('Введіть текст нотатки'); return; }
     if(!isOther && !calcState.payment){ showToast('Оберіть спосіб оплати'); return; }

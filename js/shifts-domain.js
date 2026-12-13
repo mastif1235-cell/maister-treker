@@ -166,10 +166,10 @@ function bindShiftsScreen(){
     if(!panel.classList.contains('hidden')){ shiftCalendarViewDate = parseDate(currentShiftDate); renderShiftCalendar(); }
   });
   document.getElementById('shiftCalPrevMonth').addEventListener('click', ()=>{
-    shiftCalendarViewDate.setMonth(shiftCalendarViewDate.getMonth()-1); renderShiftCalendar();
+    shiftCalendarViewDate.setMonth(shiftCalendarViewDate.getMonth()-1, 1); renderShiftCalendar();
   });
   document.getElementById('shiftCalNextMonth').addEventListener('click', ()=>{
-    shiftCalendarViewDate.setMonth(shiftCalendarViewDate.getMonth()+1); renderShiftCalendar();
+    shiftCalendarViewDate.setMonth(shiftCalendarViewDate.getMonth()+1, 1); renderShiftCalendar();
   });
   document.getElementById('shiftCalGrid').addEventListener('click', e=>{
     const day = e.target.closest('[data-date]'); if(!day) return;
@@ -180,19 +180,19 @@ function bindShiftsScreen(){
 
   // Навігація по місяцях у блоці статистики/графіку — незалежна від дня додавання зміни
   document.getElementById('statsPrevMonth').addEventListener('click', ()=>{
-    statsViewDate.setMonth(statsViewDate.getMonth()-1);
+    statsViewDate.setMonth(statsViewDate.getMonth()-1, 1);
     renderStatsMonthLabel(); renderYearChart(); renderShiftStats(); renderShiftHistory();
   });
   document.getElementById('statsNextMonth').addEventListener('click', ()=>{
-    statsViewDate.setMonth(statsViewDate.getMonth()+1);
+    statsViewDate.setMonth(statsViewDate.getMonth()+1, 1);
     renderStatsMonthLabel(); renderYearChart(); renderShiftStats(); renderShiftHistory();
   });
 
   // Клік по стовпцю графіку — переключає обраний місяць
   document.getElementById('yearChart').addEventListener('click', e=>{
     const bar = e.target.closest('[data-month]'); if(!bar) return;
-    statsViewDate.setMonth(Number(bar.dataset.month));
-    renderYearChart(); renderShiftStats(); renderShiftHistory();
+    statsViewDate.setMonth(Number(bar.dataset.month), 1);
+    renderStatsMonthLabel(); renderYearChart(); renderShiftStats(); renderShiftHistory();
   });
 
   document.getElementById('shareMonthBtn').addEventListener('click', shareMonthShifts);

@@ -1,7 +1,7 @@
 /* Editor totals and mixed-payment presentation. Classic-script API; no initialization. */
 function computeTotal(){
   let calculation;
-  if(calcState.cloudImported){ // NEW: для відновленої з хмари заявки сума вводиться вручну
+  if(ticketUsesRawEditor(calcState)){ // NEW: для відновленої з хмари заявки сума вводиться вручну
     calculation=calculateTicketTotal({cloudImported:true,rawSum:safeNonNegativeNumber(document.getElementById('f_rawSum').value)});
     document.getElementById('calcTotal').textContent = fmtMoney(calculation.total);
     return calculation.total;

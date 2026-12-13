@@ -101,6 +101,7 @@
           <div class="field">
             <label class="req">Тип роботи</label>
             <select id="f_type" required>
+              <option value="Імпорт" hidden disabled>Імпорт</option>
               <option value="Підключення">Підключення</option>
               <option value="Ремонт">Ремонт</option>
               <option value="Інше">Інше</option>
@@ -115,11 +116,11 @@
             <div class="row wrap" id="calcMasterChips" style="margin-top:6px;"></div>
           </div>
           <div class="field hidden" id="importedRawWrap">
-            <div style="font-size:11.5px; color:var(--text-dim); margin-bottom:6px;">☁️ Ця заявка відновлена з таблиці — оригінальний текст і суму редагуйте тут. Поля «Місто»/«Вулиця»/«Будинок» нижче спочатку порожні, але їх можна заповнити вручну — тоді заявка з'явиться і в навігаторі адрес 🧭.</div>
+            <div style="font-size:11.5px; color:var(--text-dim); margin-bottom:6px;">☁️ Ця заявка має збережений текст і суму. Їх можна редагувати тут. Поля «Місто»/«Вулиця»/«Будинок» нижче спочатку порожні, але їх можна заповнити вручну — тоді заявка з'явиться і в навігаторі адрес 🧭.</div>
             <label>Текст заявки</label>
             <textarea id="f_rawContent" style="min-height:160px;"></textarea>
             <label style="margin-top:8px;">Сума, грн</label>
-            <input type="number" id="f_rawSum" min="0" value="0">
+            <input type="number" id="f_rawSum" min="0" step="any" value="0">
           </div>
           <div id="fullFormFields">
           <div class="field address-suggest-field">

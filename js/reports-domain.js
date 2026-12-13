@@ -152,9 +152,11 @@ function mtBulkImportKey(t){
 function mtBulkImportDateIsValid(date){
   const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(date||''));
   if(!m) return false;
-  const d=+m[2], mo=+m[1]-1, y=+m[3];
-  const dt=new Date(y,mo,d);
-  return dt.getFullYear()===y && dt.getMonth()===mo && dt.getDate()===d;
+  const d=+m[1], mo=+m[2]-1, y=+m[3];
+  if(y===0) return false;
+  const dt=new Date(0);
+  dt.setUTCFullYear(y,mo,d);
+  return dt.getUTCFullYear()===y && dt.getUTCMonth()===mo && dt.getUTCDate()===d;
 }
 const MT_BULK_IMPORT_MAX=1000, MT_BULK_IMPORT_MAX_CONTENT=20000;
 async function runBulkImport(text){

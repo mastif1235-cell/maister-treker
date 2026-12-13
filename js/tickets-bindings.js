@@ -68,10 +68,10 @@ function bindTicketsScreen(){
     renderTagFilterChips(); renderTicketsScreen();
   });
   document.getElementById('calPrevMonth').addEventListener('click', ()=>{
-    calendarViewDate.setMonth(calendarViewDate.getMonth()-1); renderCalendar();
+    calendarViewDate.setMonth(calendarViewDate.getMonth()-1, 1); renderCalendar();
   });
   document.getElementById('calNextMonth').addEventListener('click', ()=>{
-    calendarViewDate.setMonth(calendarViewDate.getMonth()+1); renderCalendar();
+    calendarViewDate.setMonth(calendarViewDate.getMonth()+1, 1); renderCalendar();
   });
   document.getElementById('calGrid').addEventListener('click', e=>{
     const day = e.target.closest('[data-date]'); if(!day) return;
