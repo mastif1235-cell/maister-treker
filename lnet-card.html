@@ -42,6 +42,7 @@
 
     a:focus-visible { outline: 2px solid #ff8a3d; outline-offset: 2px; }
     .label { font-size: .875rem; color: #c1cbd5; }
+    .phone-number { font-size: clamp(1.45rem, 7.8vw, 1.75rem); line-height: 1.25; }
     h2 { font-size: 1rem; margin: 0 0 .25rem; }
     .hours p { margin: 0; }
   </style>
@@ -53,9 +54,9 @@
       <p>Контакти диспетчера</p>
     </header>
     <div class="contacts">
-      <a href="tel:+380675682022"><span class="label">Телефон</span>+380 (67) 568-20-22</a>
-      <a href="viber://chat?number=%2B380735682022"><span class="label">Viber</span>+380 (73) 568-20-22</a>
-      <a href="https://lnet.com.ua"><span class="label">Сайт</span>lnet.com.ua</a>
+      <a href="tel:+380675682022"><span class="label">Телефон</span><span class="phone-number">+380 (67) 568-20-22</span></a>
+      <a href="viber://chat?number=%2B380735682022"><span class="label">Viber</span><span class="phone-number">+380 (73) 568-20-22</span></a>
+      <a href="https://lnet.com.ua/" target="_blank" rel="noopener noreferrer"><span class="label">Сайт</span>lnet.com.ua</a>
       <section class="hours" aria-labelledby="hours-title">
         <h2 id="hours-title">Графік роботи</h2>
         <p>Пн–Пт 09:00–18:00<br>Сб 09:00–16:00<br>Нд — вихідний</p>

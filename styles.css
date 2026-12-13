@@ -447,20 +447,46 @@ details.instructions pre{white-space:pre-wrap; font-size:12px; background:var(--
 .tools-network-preview-photo-empty{grid-column:1/-1;color:var(--text-faint);font-size:12px;text-align:center;padding:12px;}
 .tools-network-preview-actions{margin-top:12px;}.tools-network-preview-actions .btn{flex:1 1 140px;}
 .tc-network-links{margin-top:9px;padding:9px;border:1px solid var(--border);border-radius:9px;}
+.naryad-editor-overlay,.naryad-queue-overlay,.address-nav-search-overlay{
+  top:var(--field-sheet-top,0px);bottom:auto;height:var(--field-sheet-height,100dvh);
+}
 .naryad-editor-overlay,.naryad-queue-overlay{
-  top:var(--naryad-viewport-top,0px);bottom:var(--naryad-viewport-bottom,0px);
-}
-.naryad-editor-overlay{
-  align-items:flex-start;
   padding-top:max(8px,env(safe-area-inset-top,0px));
-  padding-bottom:var(--naryad-bottom-clearance,72px);
+  padding-bottom:calc(80px + env(safe-area-inset-bottom,0px));
 }
-.naryad-editor-overlay .modal{max-height:100%;border-radius:18px;}
-.naryad-queue-overlay .modal{max-height:min(100%,88vh);}
-.naryad-queue-overlay #modalBody{padding-bottom:var(--naryad-bottom-clearance,72px);}
+.naryad-editor-overlay{align-items:flex-start;}
+.naryad-editor-overlay .modal{
+  width:min(94vw,560px);max-width:calc(100vw - 20px);max-height:100%;overflow-x:hidden;border-radius:18px;
+}
+.naryad-queue-overlay .modal{max-height:min(100%,88vh);border-radius:18px;}
 .naryad-queue-overlay #naryadQueueListArea{overflow-wrap:anywhere;}
+.naryad-queue-overlay #modalBody,.naryad-editor-overlay #modalBody{
+  overflow-x:hidden;padding:2px;overscroll-behavior:contain;
+}
 .naryad-editor-dates .btn{min-width:0;padding-inline:4px;overflow-wrap:anywhere;}
-.naryad-editor-overlay .modal{width:min(94vw,560px);max-width:calc(100vw - 20px);overflow-x:hidden}.naryad-editor-overlay #modalBody{overflow-x:hidden;padding:2px}.naryad-editor-textarea{display:block;width:100%;max-width:100%;min-height:120px;box-sizing:border-box;margin:0;padding:12px 14px;resize:vertical;overflow-x:hidden;border:1px solid var(--border);border-radius:var(--radius-sm)}.naryad-editor-textarea:focus{outline:2px solid var(--accent);outline-offset:-2px}
+.naryad-editor-textarea{
+  display:block;width:100%;max-width:100%;min-height:120px;box-sizing:border-box;margin:0;
+  padding:12px 14px;resize:vertical;overflow-x:hidden;border:1px solid var(--border);border-radius:var(--radius-sm);
+}
+.naryad-editor-textarea:focus{outline:2px solid var(--accent);outline-offset:-2px;}
+.field-sheet-short:is(.naryad-editor-overlay,.naryad-queue-overlay) .modal{padding-block:8px;}
+.field-sheet-short:is(.naryad-editor-overlay,.naryad-queue-overlay) .modal-head{margin-bottom:4px;}
+.naryad-editor-overlay.field-sheet-short .naryad-editor-textarea{
+  min-height:clamp(44px,calc(var(--field-sheet-height) - 174px),120px);
+}
+.address-nav-search-overlay .modal{max-height:min(100%,88vh);}
+.address-nav-search-overlay #modalBody{display:flex;flex:1 1 auto;flex-direction:column;overflow:hidden;gap:6px;}
+.address-nav-search,.address-nav-actions{flex:none;gap:6px;}
+.address-nav-actions .app-back-btn{margin:0;}
+.addr-nav-breadcrumb{gap:6px;margin-bottom:12px;}
+.address-nav-search input{flex:1;min-width:0;}
+.address-nav-actions .btn-block{flex:1;min-width:0;white-space:normal;}
+.address-nav-search-overlay #addrNavResultsArea{min-height:0;overflow:auto;overscroll-behavior:contain;}
+.address-nav-search-overlay.field-sheet-short{align-items:flex-start;}
+.address-nav-search-overlay.field-sheet-short .modal{height:100%;max-height:100%;padding-block:4px;}
+.address-nav-search-overlay.field-sheet-short .modal-head{margin-bottom:4px;}
+.address-nav-search-overlay.field-sheet-short .addr-nav-breadcrumb{margin-bottom:4px;}
+.address-nav-search-overlay.field-sheet-short .address-nav-actions>.btn{min-height:34px;padding-block:0;}
 .modal-head h3{margin:0; font-size:17px;}
 .modal-close{flex:none; display:grid; place-items:center; min-width:44px; min-height:44px; background:none; border:none; font-size:22px; color:var(--text-dim); padding:4px 8px;}
 .modal-confirm-message{white-space:pre-line;line-height:1.5;margin:0 0 14px;}

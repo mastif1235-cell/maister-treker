@@ -81,56 +81,115 @@ test('global ticket search and the Compass order checker keep their own paths',a
   await expect(page.getByRole('dialog',{name:/Перевірка наряду|Перевірити наряд/})).toBeVisible();
 });
 
-test('order entry and long queue actions clear the simulated bottom obstruction',async({page,appEnv})=>{
+async function installKeyboardFixture(page){
   await page.addInitScript(()=>{
-    const viewport = new EventTarget();
+    const viewport=new EventTarget();
     viewport.offsetTop=0;
     viewport.height=innerHeight;
     Object.defineProperty(window,'visualViewport',{value:viewport});
-    window.setTestViewportHeight=height=>{
-      viewport.height=height;
+    window.setKeyboardFixture=(height,offsetTop=0,obstruction=0)=>{
+      Object.assign(viewport,{height,offsetTop});
+      let cover=document.getElementById('qa-keyboard-cover');
+      if(!cover){
+        cover=document.createElement('div');
+        cover.id='qa-keyboard-cover';
+        document.body.append(cover);
+      }
+      Object.assign(cover.style,{
+        position:'fixed',inset:(offsetTop+height-obstruction)+'px 0 0',
+        background:'#423c37',zIndex:'10000'
+      });
       viewport.dispatchEvent(new Event('resize'));
     };
   });
-  await openApp(page,appEnv,320,570);
+}
+
+async function expectReachable(locator,obstruction=0,{scroll=true}={}){
+  if(scroll)await locator.evaluate(el=>el.scrollIntoView({block:'nearest'}));
+  await expect.poll(()=>locator.evaluate((el,reserve)=>{
+    const rect=el.getBoundingClientRect();
+    const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+    return rect.top>=visualViewport.offsetTop
+      &&rect.bottom<=visualViewport.offsetTop+visualViewport.height-reserve
+      &&el.contains(hit);
+  },obstruction),{timeout:3500}).toBe(true);
+}
+
+test('compass keeps street search and first hit visible while typing and clearing',async({page,appEnv})=>{
+  await installKeyboardFixture(page);
+  await openApp(page,appEnv,360,640);
+  await seedAddresses(page);
+  await page.evaluate(()=>{
+    const template=tickets[0];
+    tickets.push(...Array.from({length:20},(_,i)=>({
+      ...template,id:'qa-street-'+i,street:'Калинова лінія '+i
+    })));
+  });
+  await page.locator('#addrNavToggleBtn').click();
+  await page.locator('.addr-nav-city-btn[data-city="Таромське"]').click();
+  const query=page.locator('#addrNavSearchInput');
+  await query.focus();
+  await page.evaluate(()=>window.setKeyboardFixture(280,16));
+  const streets=page.locator('.addr-nav-street-btn');
+  await expectReachable(query,0,{scroll:false});
+  await query.evaluate(el=>Promise.all(el.closest('.modal').getAnimations().map(animation=>animation.finished)));
+  const topBefore=(await query.boundingBox()).y;
+  await query.pressSequentially('калин');
+  await expect(streets).toHaveCount(21);
+  expect(Math.abs((await query.boundingBox()).y-topBefore)).toBeLessThan(2);
+  await expectReachable(streets.first(),0,{scroll:false});
+  await expectReachable(streets.last());
+  expect(Math.abs((await query.boundingBox()).y-topBefore)).toBeLessThan(2);
+  await page.locator('#addrNavClearSearchBtn').click();
+  await expect(query).toBeFocused();
+  await expect(streets).toHaveCount(22);
+  await expectReachable(streets.first(),0,{scroll:false});
+  await page.evaluate(()=>window.setKeyboardFixture(236,18));
+  await query.fill('лісов');
+  await expect(streets).toHaveCount(1);
+  await expectReachable(streets.first(),0,{scroll:false});
+});
+
+test('order entry keeps actions reachable from one to two and in a long queue',async({page,appEnv})=>{
+  await installKeyboardFixture(page);
+  await openApp(page,appEnv,320,600);
   await page.locator('#naryadQueueBtn').click();
-  await page.locator('#naryadQueueAddBtn').click();
-  const textarea=page.locator('#addNaryadInput');
-  await expect(textarea).toBeFocused();
-  await page.evaluate(()=>window.setTestViewportHeight(320));
-  await textarea.fill('Вигаданий довгий наряд\n'+'Пояснення про синтетичну перевірку.\n'.repeat(40));
-  const aboveObstruction=async locator=>{
-    await locator.evaluate(el=>el.scrollIntoView({block:'nearest'}));
-    await expect.poll(()=>locator.evaluate(el=>{
-      const rect=el.getBoundingClientRect();
-      const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-      return rect.top>=0&&rect.bottom<=window.visualViewport.height-54&&el.contains(hit);
-    })).toBe(true);
-  };
-  await aboveObstruction(textarea);
+  const add=page.locator('#naryadQueueAddBtn');
+  const input=page.locator('#addNaryadInput');
   const date=page.locator('#addNaryadDateInput');
   const save=page.locator('#addNaryadSaveBtn');
-  await aboveObstruction(date);
-  await aboveObstruction(save);
-  await save.click();
-  await expect(page.locator('#naryadQueueListArea .card')).toHaveCount(1);
-
-  await page.evaluate(()=>{
-    window.setTestViewportHeight(innerHeight);
-    naryadQueue=Array.from({length:15},(_,i)=>({
-      id:String(i+1),date:currentTicketDate,createdAt:currentTicketDate+' 09:00',
-      done:false,text:i===0?'Довгий останній наряд\n'+'Повтор синтетичної примітки.\n'.repeat(80):'Вигаданий наряд '+(i+1)
-    }));
-  });
-  await page.locator('#modalCloseBtn').click();
-  await page.locator('#naryadQueueBtn').click();
   const cards=page.locator('#naryadQueueListArea .card');
-  await expect(cards).toHaveCount(15);
-  await expect(cards.last()).toContainText('Довгий останній наряд');
-  await page.locator('#modalBody').evaluate(el=>{el.scrollTop=el.scrollHeight;});
-  for(const className of ['done','create','edit','reschedule','delete']){
-    await aboveObstruction(cards.last().locator('.naryad-queue-'+className+'-btn'));
+  const long='Найдовший перший тестовий наряд\n'+'Синтетична примітка.\n'.repeat(55);
+  const cover=74;
+  for(const [idx,text] of [long,'Друга синтетична заявка'].entries()){
+    await expectReachable(add,idx?cover:0);
+    await add.click();
+    await expect(input).toBeFocused();
+    await page.evaluate(reserve=>window.setKeyboardFixture(252,18,reserve),cover);
+    await input.fill(text);
+    for(const control of [input,date,save])await expectReachable(control,cover);
+    await save.click();
+    await expect(cards).toHaveCount(idx+1);
+    for(const card of [cards.first(),cards.last()]){
+      await expectReachable(card.locator('.naryad-queue-edit-btn'),cover);
+      await expectReachable(card.locator('.naryad-queue-delete-btn'),cover);
+    }
   }
+  await page.evaluate(()=>{
+    naryadQueue.push(...Array.from({length:13},(_,i)=>({
+      id:`${Date.now()+i+100}_test${i}`,date:currentTicketDate,createdAt:currentTicketDate+' 09:00',
+      done:false,text:i===12?'Довгий останній тестовий наряд\n'+'Синтетична примітка.\n'.repeat(70):'Тестовий наряд '+(i+3)
+    })));
+  });
+  await page.locator('#naryadQueueNextDayBtn').click();
+  await page.locator('#naryadQueuePrevDayBtn').click();
+  await expect(cards).toHaveCount(15);
+  await expect(cards.last()).toContainText('Довгий останній');
+  await page.evaluate(reserve=>window.setKeyboardFixture(312,10,reserve),cover);
+  for(const name of ['done','create','edit','reschedule','delete']){
+    await expectReachable(cards.last().locator('.naryad-queue-'+name+'-btn'),cover);
+  }
+  await page.evaluate(()=>window.setKeyboardFixture(innerHeight));
   await cards.last().locator('.naryad-queue-delete-btn').click();
   await expect(page.getByRole('dialog',{name:'Прибрати наряд з черги?'})).toBeVisible();
   await page.locator('[data-modal-cancel]').click();
