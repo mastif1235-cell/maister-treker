@@ -359,6 +359,7 @@ function fillFormFromState(){
   });
   document.getElementById('f_tariff').value = calcState.tariff || 0;
   document.getElementById('f_payment').value = calcState.payment || '';
+  setTicketPaymentError(false);
   updateMixedPaymentVisibility(); // NEW: показує/ховає перелік розбивки суми залежно від способу оплати (і сам малює позиції з calcState.itemPayments)
   document.getElementById('f_note').value = calcState.note || '';
   document.getElementById('f_masterNote').value = calcState.masterNote || '';
@@ -813,6 +814,21 @@ function openAbonentNoteEditModal(ids, currentNote){
 }
 
 /* ---- Копіювати текст / Поділитись фото ---- */
+function setTicketPaymentError(show){
+  const field=document.getElementById('f_payment');
+  const error=document.getElementById('ticketPaymentError');
+  if(!field||!error)return;
+  error.hidden=!show;
+  if(show){
+    field.setAttribute('aria-invalid','true');
+    field.setAttribute('aria-describedby',error.id);
+    field.focus();
+  }else{
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-describedby');
+  }
+}
+
 async function saveTicketFromForm(e){
   e.preventDefault();
   // NEW: захист від подвійного тапу — на телефоні під час мережевої затримки
@@ -869,11 +885,11 @@ async function saveTicketFromForm(e){
     // NEW: заявка відновлена з хмари — структурних полів калькулятора в ній
     // немає, тож перезбирати текст не можна (втратимо оригінальний опис).
     // Берем текст і суму напряму з полів редагування.
-    if(calcState.type !== 'Імпорт' && !calcState.payment){ showToast('Оберіть спосіб оплати'); return; }
+    if(calcState.type !== 'Імпорт' && !calcState.payment){ setTicketPaymentError(true); return; }
     // syncFormToState already read the text and amount from the raw editor.
   } else {
     if(isOther && !calcState.otherNote){ showToast('Введіть текст нотатки'); return; }
-    if(!isOther && !calcState.payment){ showToast('Оберіть спосіб оплати'); return; }
+    if(!isOther && !calcState.payment){ setTicketPaymentError(true); return; }
     assignContractNumberIfNeeded();
     const total = isOther ? 0 : computeTotal();
     calcState.callFee = effectiveTicketCallFee({

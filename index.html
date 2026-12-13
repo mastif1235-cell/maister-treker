@@ -301,6 +301,7 @@
               <option value="Змішана">Змішана (частково готівкою)</option>
               <option value="Безкоштовно">Безкоштовно</option>
             </select>
+            <span id="ticketPaymentError" class="field-error" hidden>Оберіть спосіб оплати</span>
           </div>
           <!-- NEW: показується лише для "Змішана" — перелік уже вибраних позицій
                (виклик/обладнання/кабелі/роботи) з перемикачем 💵/💳 на кожну.
@@ -821,11 +822,11 @@
   </main>
 
   <nav class="tabbar">
-    <button class="tab-btn active" data-tab="tickets"><span class="icon">🗂️</span>Заявки</button>
-    <button class="tab-btn" data-tab="calculator"><span class="icon">🧮</span>Калькулятор</button>
-    <button class="tab-btn" data-tab="shifts"><span class="icon">🕒</span>Зміни</button>
-    <button class="tab-btn" data-tab="tools"><span class="icon">🧰</span>Інструменти</button>
-    <button class="tab-btn" data-tab="settings"><span class="icon">⚙️</span>Налаштування</button>
+    <button class="tab-btn active" data-tab="tickets"><span class="icon" aria-hidden="true">🗂️</span><span class="tab-label">Заявки</span></button>
+    <button class="tab-btn" data-tab="calculator"><span class="icon" aria-hidden="true">🧮</span><span class="tab-label">Кальку<wbr>лятор</span></button>
+    <button class="tab-btn" data-tab="shifts"><span class="icon" aria-hidden="true">🕒</span><span class="tab-label">Зміни</span></button>
+    <button class="tab-btn" data-tab="tools"><span class="icon" aria-hidden="true">🧰</span><span class="tab-label">Інстру<wbr>менти</span></button>
+    <button class="tab-btn" data-tab="settings"><span class="icon" aria-hidden="true">⚙️</span><span class="tab-label">Налаш<wbr>тування</span></button>
   </nav>
 </div>
 

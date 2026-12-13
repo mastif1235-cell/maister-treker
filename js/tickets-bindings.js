@@ -212,7 +212,7 @@ function bindCalculatorScreen(){
   });
   // NEW: при виборі "Безкоштовно" сума одразу обнуляється (див. computeTotal),
   // а при поверненні на "Готівка"/"Безготівка" — рахується знову як завжди.
-  document.getElementById('f_payment').addEventListener('change', ()=>{ updateMixedPaymentVisibility(); computeTotal(); });
+  document.getElementById('f_payment').addEventListener('change', ()=>{ setTicketPaymentError(false); updateMixedPaymentVisibility(); computeTotal(); });
   // NEW: делегований клік по 💵/💳 в переліку розбивки суми ("Змішана" оплата)
   const mixedItemsWrapEl = document.getElementById('mixedPaymentItemsWrap');
   if(mixedItemsWrapEl) mixedItemsWrapEl.addEventListener('click', e=>{
@@ -298,6 +298,10 @@ if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocomplete
   streetAddressInput.addEventListener('input',()=>renderAddressSuggestionMenu('street'));
   cityAddressInput.addEventListener('focus',()=>renderAddressSuggestionMenu('city'));
   streetAddressInput.addEventListener('focus',()=>renderAddressSuggestionMenu('street'));
+  addressAutocompleteForm.addEventListener('focusout',event=>{
+    const field=event.target.closest('.address-suggest-field');
+    if(field&&!field.contains(event.relatedTarget))closeAddressSuggestionMenus();
+  });
   const guardAddressSuggestionTap=event=>{
     if(!event.target.closest('[data-address-suggestion]'))return;
     if(event.type==='pointerdown')event.preventDefault();

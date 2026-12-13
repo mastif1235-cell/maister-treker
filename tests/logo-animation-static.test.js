@@ -48,7 +48,7 @@ const tabButtons = [...tabbar.matchAll(/<button[^>]*class="tab-btn[^"]*"[^>]*>([
 assert.equal(tabButtons.length, 5, 'у нижньому меню пʼять пунктів');
 assert.equal((tabbar.match(/class="icon tab-logo"/g) || []).length, 0, 'у нижньому меню немає анімованого логотипа');
 const tabIcons = tabButtons.map(inner=>{
-  const match = inner.match(/<span class="icon">([^<]+)<\/span>/);
+  const match = inner.match(/<span class="icon"[^>]*>([^<]+)<\/span>/);
   return match ? match[1] : '';
 });
 assert.deepEqual(tabIcons, ['🗂️', '🧮', '🕒', '🧰', '⚙️'], 'усі пункти меню мають свої попередні emoji');

@@ -7,7 +7,7 @@ function renderPhotoPreview(){
   wrap.innerHTML = photos.map((p, i)=>`
     <div class="photo-thumb-wrap">
       <img class="photo-thumb" id="photoPreview${i}" src="">
-      <button type="button" class="photo-remove" data-idx="${i}">✕</button>
+      <button type="button" class="photo-remove" data-idx="${i}" aria-label="Видалити фото ${i+1}"><span aria-hidden="true">✕</span></button>
     </div>`).join('');
   const fallbackFileIds = (calcState.tgPhotoFileIds && calcState.tgPhotoFileIds.length)
     ? calcState.tgPhotoFileIds

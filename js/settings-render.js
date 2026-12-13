@@ -413,10 +413,13 @@ function positionAddressSuggestionMenu(menu){
   if(!menu||menu.classList.contains('hidden'))return;
   const input=document.querySelector(`[aria-controls="${menu.id}"]`),viewport=window.visualViewport;
   if(!input)return;
-  const height=viewport?.height||window.innerHeight,visibleTop=viewport?.offsetTop||0,visibleBottom=visibleTop+height;
-  const keyboardInset=Math.max(0,window.innerHeight-visibleBottom),maxHeight=Math.max(120,Math.min(320,height*.34));
-  menu.style.setProperty('--address-suggestions-bottom',`${Math.round(keyboardInset+8)}px`);
-  menu.style.setProperty('--address-suggestions-max-height',`${Math.round(maxHeight)}px`);
+  const height=viewport?.height||window.innerHeight,visibleTop=viewport?.offsetTop||0;
+  const tabbarTop=document.querySelector('nav.tabbar')?.getBoundingClientRect().top??window.innerHeight;
+  const visibleBottom=Math.min(visibleTop+height,tabbarTop);
+  const bottomInset=Math.max(0,window.innerHeight-visibleBottom);
+  const maxHeight=Math.min(320,Math.max(0,visibleBottom-visibleTop-16)*.34);
+  menu.style.setProperty('--address-suggestions-bottom',`${Math.ceil(bottomInset+8)}px`);
+  menu.style.setProperty('--address-suggestions-max-height',`${Math.floor(maxHeight)}px`);
   const inputRect=input.getBoundingClientRect(),trayTop=visibleBottom-maxHeight-8;
   if(inputRect.top<visibleTop+8||inputRect.bottom>trayTop-8)input.scrollIntoView({block:'center',inline:'nearest'});
 }
