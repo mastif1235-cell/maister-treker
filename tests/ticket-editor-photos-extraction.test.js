@@ -7,7 +7,7 @@ const crypto=require('node:crypto');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8').replace(/\r\n/g,'\n');
 const source=read('js/ticket-editor-photos.js');
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function renderPhotoPreview(){')).trim()).digest('hex'),
-  '3f55b59b487ab7976ae4a2a49f4d38248b423d05af3d3f937607585985f3fa24');
+  'c07cd7e2eef79eab9b6f36197853dbbd2105ca5c853ae53a94e0dfd519beb598');
 for(const name of ['renderPhotoPreview','handlePhotoFile']) {
   assert.doesNotMatch(read('js/ticket-editor-domain.js'),new RegExp('function '+name+'\\('));
   assert.match(source,new RegExp('function '+name+'\\('));
@@ -45,5 +45,7 @@ assert.deepEqual(context.calcState.photos,['original','new-photo']);
 context.calcState.photos.push('third');
 context.renderPhotoPreview();context.handlePhotoFile({});
 assert.equal(elements.photoCameraBtn.disabled,true);
+assert.equal(elements.photoGalleryBtn.disabled,true);
+assert.equal(elements.ticketPhotoCount.textContent,'3/3');
 assert.equal(callbacks.length,0,'three-photo limit preserved');
 console.log('PASS photo extraction: exact body, load order, preview, existing/new photos, obsolete session, limit');

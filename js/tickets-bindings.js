@@ -416,7 +416,7 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   // із НОВИМ app.js — раніше через відсутній елемент тут виникала помилка
   // "Cannot read properties of null", яка зупиняла виконання решти скрипта
   // (звідси зникала дата, версія застосунку, список заявок).
-  if(photoCameraBtnEl) photoCameraBtnEl.addEventListener('click', ()=> f_photoCameraInputEl && f_photoCameraInputEl.click());
+  if(photoCameraBtnEl && !document.getElementById('cameraZoomDialog')) photoCameraBtnEl.addEventListener('click', ()=> f_photoCameraInputEl && f_photoCameraInputEl.click());
   if(photoGalleryBtnEl) photoGalleryBtnEl.addEventListener('click', ()=> f_photoInputEl && f_photoInputEl.click());
   if(f_photoCameraInputEl) f_photoCameraInputEl.addEventListener('change', e=>{
     // NEW: капча з камери завжди дає лише один файл за раз (на відміну від

@@ -241,13 +241,13 @@
         </div><!-- /fullFormBlocks: далі блоки, видимі й для «Інше» -->
 
         <div class="card">
-          <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">Фото</strong></div>
+          <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">Фото</strong><span id="ticketPhotoCount" role="status">0/3</span></div>
           <div class="photo-zone">
             <input type="file" id="f_photoInput" accept="image/*" multiple class="hidden">
             <input type="file" id="f_photoCameraInput" accept="image/*" capture="environment" class="hidden">
-            <div class="row wrap" style="gap:8px;">
-              <button type="button" class="btn" id="photoCameraBtn" style="flex:1;">📷 Камера</button>
-              <button type="button" class="btn" id="photoGalleryBtn" style="flex:1;">🖼️ Галерея</button>
+            <div class="ticket-photo-actions">
+              <button type="button" class="btn" id="photoCameraBtn">Камера</button>
+              <button type="button" class="btn" id="photoGalleryBtn">Галерея</button>
             </div>
             <div id="photoPreviewWrap" class="row wrap" style="gap:8px; margin-top:8px;"></div>
           </div>
@@ -827,6 +827,25 @@
   </nav>
 </div>
 
+<dialog id="cameraZoomDialog" aria-labelledby="cameraZoomTitle">
+  <header class="camera-window-heading">
+    <h2 id="cameraZoomTitle">Камера</h2>
+    <details id="cameraOptions" class="camera-options">
+      <summary>Налаштування</summary>
+      <div class="camera-options-panel">
+        <label id="cameraLensControls" hidden>Об’єктив <select id="cameraLens"></select></label>
+        <button type="button" class="btn" id="cameraSystemBtn">Системна камера</button>
+      </div>
+    </details>
+  </header>
+  <video id="cameraZoomVideo" muted playsinline></video>
+  <label id="cameraZoomControls" hidden>Зум <input id="cameraZoomRange" type="range" disabled></label>
+  <p id="cameraZoomStatus" role="status" aria-live="polite"></p>
+  <div class="ticket-photo-actions camera-window-actions">
+    <button type="button" class="btn btn-accent" id="cameraZoomShot" disabled>Зробити фото</button>
+    <button type="button" class="btn" id="cameraZoomClose">Закрити</button>
+  </div>
+</dialog>
 <div id="modalRoot"></div>
 <div id="toastRoot" role="status" aria-live="polite"></div>
 <div id="cleanupReminderRoot"></div>
@@ -903,6 +922,7 @@
 <script src="js/ticket-editor-domain.js"></script>
 <script src="js/ticket-editor-financial.js"></script>
 <script src="js/ticket-editor-photos.js"></script>
+<script src="js/camera-zoom.js"></script>
 <script src="js/tickets-domain.js"></script>
 <script src="js/tickets-bindings.js"></script>
 <script src="js/ticket-address-domain.js"></script>

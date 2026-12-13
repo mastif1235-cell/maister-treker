@@ -18,17 +18,14 @@ function renderPhotoPreview(){
     const resolved = getPhotoCached(p, (val)=>{ if(img) img.src = val; }, fallbackId);
     if(img) img.src = resolved || '';
   });
-  // NEW: два окремі входи — "Камера" (capture=environment, відкриває саме
-  // камеру) і "Галерея" (multiple, без capture — вибір із наявних фото).
-  // Раніше була одна кнопка з input[multiple], а на Android Chrome
-  // атрибут multiple прибирає пункт "Камера" з системного вибору — тому
-  // зняти фото прямо з застосунку не виходило, лишалась тільки галерея.
   const full = photos.length >= 3;
-  if(cameraBtn){ cameraBtn.disabled = full; cameraBtn.textContent = full ? '📷 Максимум 3 фото' : '📷 Камера'; }
-  if(galleryBtn){ galleryBtn.disabled = full; galleryBtn.textContent = full ? '🖼️ Максимум 3 фото' : `🖼️ Галерея${photos.length ? ` (${photos.length}/3)` : ''}`; }
+  if(cameraBtn) cameraBtn.disabled = full;
+  if(galleryBtn) galleryBtn.disabled = full;
+  const count = document.getElementById('ticketPhotoCount');
+  if(count) count.textContent = photos.length + '/3';
 }
 
-function handlePhotoFile(file){
+function handlePhotoFile(file,onAttached){
   if(!file) return;
   if(!calcState.photos) calcState.photos = [];
   if(calcState.photos.length >= 3){ showToast('Максимум 3 фото на заявку'); return; }
@@ -71,6 +68,7 @@ function handlePhotoFile(file){
         calcState.photos.push(key);
         calcState.photo = calcState.photos[0]; // NEW: перше фото дублюється в старе поле photo — для коду, який ще читає лише його
         renderPhotoPreview();
+        if(typeof onAttached==='function') onAttached();
       });
     };
     img.src = e.target.result;

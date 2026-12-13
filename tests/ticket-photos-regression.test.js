@@ -261,7 +261,7 @@ function runBlock(ctx, source, name){
   /* ---------- index.html section + SW lazy/precache wiring ---------- */
   {
     const html = read('index.html');
-    assert.match(html, /id="photoCameraBtn"[^>]*>📷 Камера/, 'camera button in the ticket form');
+    assert.match(html, /id="photoCameraBtn"[^>]*>Камера/, 'camera button in the ticket form');
     assert.match(html, /id="photoGalleryBtn"/, 'gallery button in the ticket form');
     assert.match(html, /<input type="file" id="f_photoInput" accept="image\/\*" multiple/, 'file input supports camera+gallery via the browser picker');
     assert.match(read('sw.js'), /'\.\/js\/ticket-editor-photos\.js'/, 'editor photo module is precached for offline');

@@ -497,3 +497,52 @@ details.instructions pre{white-space:pre-wrap; font-size:12px; background:var(--
 .tools-map-ruler-control [data-ruler="panel"]:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:2px;}
 .tools-map-ruler-control output{font-size:13px;font-weight:700;padding:4px 8px;}
 .tools-map-ruler-control button:disabled{opacity:.45;cursor:default;}
+
+/* Equal-width photo actions. The count lives in the section heading. */
+.ticket-photo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ticket-photo-actions > .btn { min-height: 44px; }
+#cameraZoomDialog select { width: 100%; }
+
+#cameraZoomDialog {
+  box-sizing: border-box;
+  width: min(94vw, 32rem);
+  max-height: 96dvh;
+  padding: 0.75rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#cameraZoomDialog[open] { display: flex; flex-direction: column; gap: 0.5rem; }
+.camera-window-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.camera-window-heading h2, #cameraZoomStatus { margin: 0; }
+.camera-window-heading h2 { font-size: 1.1rem; }
+.camera-options summary { padding: 0.5rem 0; cursor: pointer; font-size: 0.875rem; }
+.camera-options-panel {
+  position: absolute;
+  z-index: 1;
+  right: 0.75rem;
+  width: min(18rem, 82%);
+  max-height: 42dvh;
+  overflow: auto;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+#cameraZoomVideo {
+  display: block;
+  min-height: 0;
+  width: 100%;
+  height: min(56dvh, 420px);
+  flex: 0 1 auto;
+  object-fit: contain;
+  background: #171717;
+}
+#cameraZoomControls:not([hidden]) { display: flex; align-items: center; gap: 0.5rem; }
+#cameraZoomRange { flex: 1; min-width: 0; }
+.camera-window-actions { flex: none; }
