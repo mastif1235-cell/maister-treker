@@ -937,7 +937,11 @@ async function saveTicketFromForm(e){
         globalThis.MTDispatcherTelemetry?.record?.('enqueue_result',{code:'REPORT_MODULE_UNAVAILABLE',module_present:false});
       }else if(typeof globalThis.MTDispatcherReport.enqueueUpsert==='function'){
         if(globalThis.MTDispatcherReport.enqueueUpsert(savedTicketRef)===false){
-          showToast('Заявка збережена локально. Запис у чергу Таблиці Д не підтверджено.');
+          const code=globalThis.MTDispatcherReport.status?.().lastError;
+          const reason=code==='REPORT_CAPACITY'?'Черга Таблиці Д заповнена (10 000 операцій).':
+            code==='LOCAL_QUEUE_UNAVAILABLE'?'Локальне сховище не записало зміну до черги Таблиці Д.':
+            'Запис у чергу Таблиці Д не підтверджено.';
+          showToast('Заявка збережена локально. '+reason);
         }
       }else{
         globalThis.MTDispatcherTelemetry?.record?.('enqueue_result',{code:'REPORT_MODULE_UNAVAILABLE',module_present:false});

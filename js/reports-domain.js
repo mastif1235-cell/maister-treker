@@ -313,16 +313,9 @@ async function renderReport(range){
     return;
   }
   list = list.sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
-  const {count, total, cashTotal, cardTotal} = calculateTicketReportTotals(list);
-  // NEW: суми окремо готівкою й безготівкою — щоб не рахувати вручну, скільки
-  // саме готівки на руках, а скільки має прийти на карту/рахунок.
-  // "Безкоштовно" в жодну з двох сум не потрапляє (там і так 0 грн).
-  // NEW: "Змішана" додає СВОЮ частину суми в обидва підсумки окремо
-  // (t.cashAmount у готівку, t.cardAmount у безготівку) — інакше вся сума
-  // такої заявки випадала б із обох підсумків і "загальна" сума не
-  // збігалася б із сумою готівки та безготівки.
+  const totals = calculateTicketReportTotals(list);
   const full = document.getElementById('reportFullToggle')?.checked;
-  let text = buildTicketReportText({list, title, full, totals:{count, total, cashTotal, cardTotal}, formatMoney:fmtMoney,onuStats});
+  let text = buildTicketReportText({list, title, full, totals, formatMoney:fmtMoney,onuStats});
   text = dispatcherForwardText(appendTicketReportComment(text,document.getElementById('reportCommentInput')?.value));
   // NEW: матеріали за період одразу зверху звіту — щоб бачити, скільки саме
   // обладнання/кабелю пішло за день/тиждень/місяць, не гортаючи кожну заявку.

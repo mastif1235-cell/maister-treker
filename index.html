@@ -99,7 +99,7 @@
 
         <div class="card">
           <div class="field">
-            <label class="req">Тип роботи</label>
+            <label for="f_type" class="req">Тип роботи</label>
             <select id="f_type" required>
               <option value="Імпорт" hidden disabled>Імпорт</option>
               <option value="Підключення">Підключення</option>
@@ -108,7 +108,7 @@
             </select>
           </div>
           <div class="field hidden" id="otherNoteWrap">
-            <label>Текст нотатки</label>
+            <label for="f_otherNote">Текст нотатки</label>
             <textarea id="f_otherNote" placeholder="Введіть текст нотатки" style="min-height:90px;"></textarea>
           </div>
           <div class="field hidden" id="connectMasterWrap">
@@ -117,29 +117,29 @@
           </div>
           <div class="field hidden" id="importedRawWrap">
             <div style="font-size:11.5px; color:var(--text-dim); margin-bottom:6px;">☁️ Ця заявка має збережений текст і суму. Їх можна редагувати тут. Поля «Місто»/«Вулиця»/«Будинок» нижче спочатку порожні, але їх можна заповнити вручну — тоді заявка з'явиться і в навігаторі адрес 🧭.</div>
-            <label>Текст заявки</label>
+            <label for="f_rawContent">Текст заявки</label>
             <textarea id="f_rawContent" style="min-height:160px;"></textarea>
-            <label style="margin-top:8px;">Сума, грн</label>
+            <label for="f_rawSum" style="margin-top:8px;">Сума, грн</label>
             <input type="number" id="f_rawSum" min="0" step="any" value="0">
           </div>
           <div id="fullFormFields">
           <div class="field address-suggest-field">
-            <label>Місто</label>
+            <label for="f_city">Місто</label>
             <input type="text" id="f_city" name="mt-f-a" placeholder="Місто / селище" autocomplete="one-time-code" autocorrect="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="citySuggestions" aria-expanded="false">
             <div id="citySuggestions" class="address-suggestions hidden" role="listbox"></div>
           </div>
           <div class="field address-suggest-field">
-            <label>Вулиця</label>
+            <label for="f_street">Вулиця</label>
             <input type="text" id="f_street" name="mt-f-b" placeholder="вулиця" autocomplete="one-time-code" autocorrect="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="streetSuggestions" aria-expanded="false">
             <div id="streetSuggestions" class="address-suggestions hidden" role="listbox"></div>
           </div>
           <div class="row" style="gap:10px;">
             <div class="field" style="flex:1;">
-              <label>Будинок</label>
+              <label for="f_house">Будинок</label>
               <input type="text" id="f_house" name="mt-f-c" placeholder="буд." autocomplete="one-time-code" autocorrect="off" spellcheck="false">
             </div>
             <div class="field" style="flex:1;">
-              <label>Квартира</label>
+              <label for="f_apartment">Квартира</label>
               <input type="text" id="f_apartment" name="mt-f-d" placeholder="кв." autocomplete="one-time-code">
             </div>
           </div>
@@ -167,19 +167,19 @@
             <input type="text" id="f_client" autocomplete="off">
           </div>
           <div class="field">
-            <label>Телефон</label>
+            <label for="f_phone">Телефон</label>
             <input type="tel" id="f_phone" inputmode="tel" placeholder="(050)555-55-55" maxlength="14" autocomplete="off">
           </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Дата</label>
+              <label for="f_date">Дата</label>
               <div style="position:relative;">
                 <input type="text" id="f_date" placeholder="ДД.ММ.РРРР" readonly style="cursor:pointer;">
-                <input type="date" id="f_dateNative" style="position:absolute; inset:0; width:100%; opacity:0; border:0; padding:0;">
+                <input type="date" id="f_dateNative" aria-label="Вибрати дату заявки" style="position:absolute; inset:0; width:100%; opacity:0; border:0; padding:0;">
               </div>
             </div>
-            <div class="field"><label>Час</label><input type="text" id="f_time" placeholder="ГГ:ХХ"></div>
+            <div class="field"><label for="f_time">Час</label><input type="text" id="f_time" placeholder="ГГ:ХХ"></div>
           </div>
         </div>
 
@@ -189,7 +189,7 @@
           <div class="photo-zone" style="margin-bottom:8px;">
             <button type="button" class="btn" id="macScanBtn">📷 Сканувати MAC</button>
           </div>
-          <div class="field"><input type="text" id="f_mac" placeholder="Наприклад: 38D82FB524DA" autocapitalize="characters" maxlength="24"></div>
+          <div class="field"><input type="text" id="f_mac" aria-label="MAC-адреса ONU" placeholder="Наприклад: 38D82FB524DA" autocapitalize="characters" maxlength="24"></div>
           <div id="macHint" style="font-size:11px; color:var(--warn); margin:-6px 0 8px; display:none;">⚠️ Схоже, MAC неповний — очікується 12 символів (0-9, A-F)</div>
           <div id="macScanModal" class="hidden" style="position:fixed; inset:0; z-index:200; background:#000; display:flex; flex-direction:column;">
             <video id="macScanVideo" autoplay playsinline muted style="flex:1; width:100%; object-fit:cover; background:#000; min-height:0;"></video>
@@ -203,7 +203,7 @@
 
         <div class="card" id="calcSignalCard">
           <div class="field">
-            <label>Сигнал ONU, dBm</label>
+            <label for="f_signalPreset">Сигнал ONU, dBm</label>
             <select id="f_signalPreset">
               <option value="">Не вказано</option>
               <option value="-15">-15</option><option value="-16">-16</option>
@@ -218,14 +218,14 @@
             </select>
           </div>
           <div class="field hidden" id="signalCustomWrap">
-            <label>Інше значення</label>
+            <label for="f_signalCustom">Інше значення</label>
             <input type="number" id="f_signalCustom" step="0.1" inputmode="decimal" placeholder="Наприклад: -31.5">
           </div>
         </div>
 
         <div class="card hidden" id="contractManualWrap">
           <div class="field">
-            <label>Номер договору абонента</label>
+            <label for="f_contractManual">Номер договору абонента</label>
             <input type="text" id="f_contractManual" placeholder="Наприклад: 150124-3V" autocomplete="off">
           </div>
         </div>
@@ -233,7 +233,7 @@
         <div class="card" id="calcCredCard">
           <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">🔑 Особистий кабінет<span id="credCardDogovorSuffix"> (для договору)</span></strong></div>
           <div class="field">
-            <label>Логін і пароль <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(вставте як прислав диспетчер — окремими рядками, перший рядок логін, другий пароль)</span></label>
+            <label for="f_credRaw">Логін і пароль <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(вставте як прислав диспетчер — окремими рядками, перший рядок логін, другий пароль)</span></label>
             <textarea id="f_credRaw" placeholder="90368&#10;88334290" style="min-height:56px;" autocomplete="off"></textarea>
             <div id="credParsedHint" class="qr-hint" style="text-align:left; margin-top:4px;"></div>
           </div>
@@ -312,11 +312,11 @@
             <div id="mixedPaymentHint" style="font-size:13px; margin-top:8px;"></div>
           </div>
           <div class="field">
-            <label>📝 Примітка майстра <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(тільки для вас, у заявку не потрапляє)</span></label>
+            <label for="f_masterNote">📝 Примітка майстра <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(тільки для вас, у заявку не потрапляє)</span></label>
             <textarea id="f_masterNote" maxlength="4000" placeholder="Нотатки для себе — пароль Wi-Fi, схема розкладки кабелю тощо" style="min-height:56px;"></textarea>
           </div>
           <div class="field">
-            <label>Примітка (відображається в заявці)</label>
+            <label for="f_note">Примітка (відображається в заявці)</label>
             <textarea id="f_note" placeholder="Додаткова інформація, геолокація тощо"></textarea>
           </div>
         </div>

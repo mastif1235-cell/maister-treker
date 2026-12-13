@@ -494,6 +494,23 @@ export const LOCAL_REPORT_TEST_IDS=Object.freeze(['1778319337856']);
 
 // One pure adapter over the existing classifier/repair counter. Its input is
 // ONLY the currently selected local tickets; never Sheets/archive/report rows.
+function localOnuWorkType(ticket){
+  const id=String(ticket.id);
+  const override=LOCAL_ONU_REVIEW_TYPES[id]??HISTORICAL_WORK_TYPE_OVERRIDES[id];
+  if(override!==undefined)return override;
+  const explicit=historicalType(ticket.type);
+  if(ticket.onuAccountingVersion===1 && explicit)return explicit;
+  // The local note template is evidence independent of a legacy type field.
+  // A word such as "ремонт" inside the free-text note does not override it.
+  const firstLine=String(ticket.content??'').split(/\r?\n/u,1)[0].trim();
+  if(explicit==='OTHER' && /^📋\s*НОТАТКА$/iu.test(firstLine)){
+    const evidence=historicalWorkTypeEvidence(ticket);
+    if([...evidence.canonical,...evidence.headings,...evidence.tags].every(type=>type==='OTHER'))return 'OTHER';
+    return 'UNKNOWN_TYPE';
+  }
+  return resolveHistoricalWorkType(ticket);
+}
+
 export function localOnuStatistics(tickets,core){
   if(!Array.isArray(tickets))throw new Error('LOCAL_TICKETS_REQUIRED');
   const unique=new Map(),conflicts=new Set(),unknown=[],excluded=[];
@@ -510,9 +527,7 @@ export function localOnuStatistics(tickets,core){
   let connection=0,repair=0;
   for(const {ticket} of reconciled.records){
     const id=String(ticket.id),ref=reference(ticket);
-    // The explicit modern contract wins historical template defaults.
-    const modernType=ticket.onuAccountingVersion===1?historicalType(ticket.type):null;
-    const type=LOCAL_ONU_REVIEW_TYPES[id]??HISTORICAL_WORK_TYPE_OVERRIDES[id]??modernType??resolveHistoricalWorkType(ticket);
+    const type=localOnuWorkType(ticket);
     if(type==='UNKNOWN_TYPE'){unknown.push({...ref,reason:'UNKNOWN_TYPE'});continue;}
     if(type==='CONNECTION'){
       const result=classifyConnectionOnu(ticket,core);

@@ -37,6 +37,10 @@ function buildMonthlyEquipmentLines(list,onuStats){
 function buildTicketReportText({list, title, full, totals, formatMoney, onuStats}){
   const {count, total, cashTotal, cardTotal} = totals;
   let text = `ЗВІТ ${title.toUpperCase()}\nЗаявок: ${count}\n💵 Готівка: ${formatMoney(cashTotal)}\n💳 Безготівка: ${formatMoney(cardTotal)}\n💰 Загалом: ${formatMoney(total)}\n`;
+  if(totals.unallocated){
+    const amount=new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(totals.unallocated);
+    text += `↔ Різниця без рознесення за оплатою: ${amount} грн (не підтверджує надходження)\n`;
+  }
   const materialLines = buildMonthlyEquipmentLines(list,onuStats);
   if(materialLines.length){
     text += `\n📦 Використано:\n`;

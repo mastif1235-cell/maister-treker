@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const backup=require('../js/backup-system');
 function harness(store=new Map(),available=true){
-  const ctx={crypto:crypto.webcrypto,TextEncoder,TextDecoder,Uint8Array,setTimeout,clearTimeout,
+  const ctx={localStorage:{getItem:()=>null},crypto:crypto.webcrypto,TextEncoder,TextDecoder,Uint8Array,setTimeout,clearTimeout,
     backupDb:available?{}:null,backupDbGet:async k=>store.get(k),backupDbPut:async(k,v)=>{store.set(k,v);return true;},
     window:{open(){}},settings:{theme:'dark'},location:{href:'https://app.test/'}};
   vm.createContext(ctx);vm.runInContext(read('js/settings-secrets-vault.js'),ctx);vm.runInContext(read('js/security-hardening.js'),ctx);

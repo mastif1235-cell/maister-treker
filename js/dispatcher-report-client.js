@@ -29,7 +29,7 @@
       final_validation:['PASS','FAIL'].includes(savedSync.final_validation)?savedSync.final_validation:'PENDING'
     }:null;
     blocked=CONNECTION.test(state.lastError);
-    function persist(){try{deps.storage.setItem(KEY,JSON.stringify({endpoint:state.endpoint,operations:state.operations,receipts:state.receipts,diagnostics:state.diagnostics,sync:state.sync,lastError:state.lastError,lastSuccess:state.lastSuccess,inflight:state.inflight}));durable=true;}catch(_){durable=false;state.lastError='LOCAL_QUEUE_UNAVAILABLE';}deps.changed?.(status());}
+    function persist(notify=true){try{deps.storage.setItem(KEY,JSON.stringify({endpoint:state.endpoint,operations:state.operations,receipts:state.receipts,diagnostics:state.diagnostics,sync:state.sync,lastError:state.lastError,lastSuccess:state.lastSuccess,inflight:state.inflight}));durable=true;}catch(_){durable=false;state.lastError='LOCAL_QUEUE_UNAVAILABLE';}if(notify)deps.changed?.(status());}
     function syncProgress(){if(!state.sync)return null;const expected=state.sync.expected,unresolved=expected.filter(o=>!o.acknowledged);return {expected_count:expected.length,received_ack_count:expected.length-unresolved.length,failed_count:unresolved.filter(o=>state.operations.some(n=>n.id===o.id&&(n.error||n.attempts>=3))).length,unresolved_count:unresolved.length,batch_count:state.sync.batch_count,final_validation:state.sync.final_validation};}
     function status(){return {pending:state.operations.filter(o=>o.attempts<3&&!o.error).length,failed:state.operations.filter(o=>o.attempts>=3||o.error).length,unresolved:state.operations.length,sync:syncProgress(),lastError:state.lastError,lastSuccess:state.lastSuccess,running,connectionRequired:blocked};}
     function invalidateExpected(id,action,version){if(!state.sync)return;const o=state.sync.expected.find(o=>o.id===id);if(o)Object.assign(o,{action,version,acknowledged:false});state.sync.final_validation='PENDING';}
@@ -137,32 +137,46 @@
     // local save: connection state, auto-send flag and endpoint health gate
     // only SENDING. A ticket ID is never lost to a silent `return false`.
     function configured(){return !!deps.settings().dispatcherReportEndpoint;}
-    function align(){const c=deps.settings(),url=endpoint(c.dispatcherReportEndpoint);if(url!==state.endpoint){generation++;state.endpoint=url;state.receipts=[];state.sync=null;state.lastError='';state.inflight=null;blocked=false;persist();}return url;}
+    function align(write=true){const c=deps.settings(),url=endpoint(c.dispatcherReportEndpoint);if(url!==state.endpoint){generation++;state.endpoint=url;state.receipts=[];state.sync=null;state.lastError='';state.inflight=null;blocked=false;if(write)persist();}return url;}
     function telemetry(event,fields){try{const t=typeof globalThis==='object'&&globalThis&&globalThis.MTDispatcherTelemetry;if(t&&typeof t.record==='function')t.record(event,fields);}catch(_){/* telemetry must never break the outbox */}}
     function storeReady(){try{const d=deps.storeReady;return typeof d==='function'?!!d():true;}catch(_){return true;}}
     function runtimeBlocked(){try{const g=typeof globalThis==='object'&&globalThis&&globalThis.MTDispatcherRuntimeGuard;return !!(g&&typeof g.blocked==='function'&&g.blocked());}catch(_){return false;}}
-    function enqueue(id,action){try{
-      id=String(id);state.receipts=state.receipts.filter(r=>r.id!==id);
-      const settings=deps.settings();
-      let configError='';
-      if(!settings.dispatcherReportEndpoint)configError='REPORT_NOT_CONFIGURED';
-      else{try{align();}catch(e){configError=e?.message==='INVALID_ENDPOINT'?'INVALID_ENDPOINT':'REPORT_QUEUE_ERROR';}}
-      const old=state.operations.find(o=>o.id===id),version=Math.max(now(),(old?.version||0)+1);
-      state.operations=state.operations.filter(o=>o.id!==id);
-      if(state.operations.length>=10000){state.lastError='REPORT_CAPACITY';persist();telemetry('enqueue_result',{code:'REPORT_CAPACITY',pending:status().pending,failed:status().failed,unresolved:status().unresolved,store_ready:storeReady()});return false;}
-      state.operations.push({id,action,version,attempts:0,next:0,error:configError});
-      invalidateExpected(id,action,version);
-      state.lastError=configError;
-      persist();
-      if(!durable){
-        telemetry('enqueue_result',{code:'LOCAL_QUEUE_UNAVAILABLE'});
+    function enqueue(id,action){
+      id=String(id);
+      const old=state.operations.find(o=>o.id===id);
+      const reportFailure=code=>{
+        state.lastError=code;
+        deps.changed?.(status());
+        telemetry('enqueue_result',{code,pending:status().pending,failed:status().failed,unresolved:status().unresolved,store_ready:storeReady()});
         return false;
-      }
+      };
+      // Replacing an existing ID does not consume another slot.
+      if(!old && state.operations.length>=10000)return reportFailure('REPORT_CAPACITY');
+      const previous=state,previousGeneration=generation,previousBlocked=blocked;
+      let configError='';
+      state={...previous};
+      const rollback=code=>{
+        state=previous;generation=previousGeneration;blocked=previousBlocked;
+        return reportFailure(code);
+      };
+      try{
+        if(!deps.settings().dispatcherReportEndpoint)configError='REPORT_NOT_CONFIGURED';
+        else{try{align(false);}catch(e){configError=e?.message==='INVALID_ENDPOINT'?'INVALID_ENDPOINT':'REPORT_QUEUE_ERROR';}}
+        const version=Math.max(now(),(old?.version||0)+1);
+        state.receipts=state.receipts.filter(r=>r.id!==id);
+        state.operations=[...state.operations.filter(o=>o.id!==id),{id,action,version,attempts:0,next:0,error:configError}];
+        if(state.sync)state.sync={...state.sync,expected:state.sync.expected.map(o=>o.id===id?{...o}:o)};
+        invalidateExpected(id,action,version);
+        state.lastError=configError;
+        persist(false);
+      }catch(_error){return rollback('REPORT_QUEUE_ERROR');}
+      if(!durable)return rollback('LOCAL_QUEUE_UNAVAILABLE');
+      deps.changed?.(status());
       telemetry('operation_persisted',{code:configError||'OK',pending:status().pending,failed:status().failed,unresolved:status().unresolved,store_ready:storeReady()});
       telemetry('enqueue_result',{code:configError||'QUEUED',pending:status().pending,failed:status().failed,unresolved:status().unresolved,store_ready:storeReady()});
       if(!blocked&&!configError&&deps.settings().dispatcherReportEnabled)schedule();
       return true;
-    }catch(e){state.lastError=e?.message==='INVALID_ENDPOINT'?'INVALID_ENDPOINT':'REPORT_QUEUE_ERROR';persist();telemetry('enqueue_result',{code:state.lastError,pending:status().pending,failed:status().failed,unresolved:status().unresolved,store_ready:storeReady()});return false;}}
+    }
     // Endpoint was fixed in Settings: clear config-blocked operations so the
     // preserved queue becomes sendable without losing a single ticket ID.
     function reconfigure(){generation++;for(const o of state.operations){if(o.error==='REPORT_NOT_CONFIGURED'||o.error==='INVALID_ENDPOINT'){o.error='';o.attempts=0;o.next=0;}}blocked=false;if(CONNECTION.test(state.lastError))state.lastError='';persist();if(deps.settings().dispatcherReportEnabled&&!blocked)schedule();return status();}
@@ -506,7 +520,7 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9175',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9176',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
   const bridge=createBridge(),cfg=()=>typeof settings==='object'?settings:{};
   // v91.95 transport router: a configured dispatcher HMAC secret switches the
@@ -559,7 +573,7 @@
       try{
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);let proof;
         try{const response=await fetch('./runtime-proof.json',{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('RUNTIME_PROOF_UNAVAILABLE');proof=await response.json();}finally{clearTimeout(timer);}
-        payload.runtime_verified=proof.cacheName==='maister-treker-v9107-runtime-9175'&&payload.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&payload.runtime.assets?.[asset]===hash)&&Object.values(payload.loaded_modules).every(revision=>revision==='runtime-9175');
+        payload.runtime_verified=proof.cacheName==='maister-treker-v9108-runtime-9176'&&payload.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&payload.runtime.assets?.[asset]===hash)&&Object.values(payload.loaded_modules).every(revision=>revision==='runtime-9176');
       }catch(e){payload.runtime_verified=false;payload.runtime_proof_reason=/^[A-Z_]+$/.test(e?.message)?e.message:'RUNTIME_PROOF_UNAVAILABLE';}
     }else{payload.runtime_verified=false;}
     return payload;
@@ -611,7 +625,7 @@
           try{
             const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);let proof;
             try{const response=await fetch('./runtime-proof.json',{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('RUNTIME_PROOF_UNAVAILABLE');proof=await response.json();}finally{clearTimeout(timer);}
-            diagnostics.runtime_verified=proof.cacheName==='maister-treker-v9107-runtime-9175'&&diagnostics.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&diagnostics.runtime.assets?.[asset]===hash)&&Object.values(diagnostics.loaded_modules).every(revision=>revision==='runtime-9175');
+            diagnostics.runtime_verified=proof.cacheName==='maister-treker-v9108-runtime-9176'&&diagnostics.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&diagnostics.runtime.assets?.[asset]===hash)&&Object.values(diagnostics.loaded_modules).every(revision=>revision==='runtime-9176');
           }catch(e){diagnostics.runtime_verified=false;diagnostics.runtime_proof_reason=/^[A-Z_]+$/.test(e?.message)?e.message:'RUNTIME_PROOF_UNAVAILABLE';}
         }
         try{const remote=await sendRequest(cfg().dispatcherReportEndpoint,{action:'report_status',request_id:crypto.randomUUID()});if(!remote?.ok)throw new Error(remote?.code||'REPORT_NETWORK_ERROR');diagnostics.report={written_tickets:remote.active_count,earliest_report:remote.earliest_date||'UNKNOWN',latest_report:remote.latest_date||'UNKNOWN'};}catch(e){diagnostics.connection=/^[A-Z_]+$/.test(e?.message)?e.message:'REPORT_NETWORK_ERROR';}

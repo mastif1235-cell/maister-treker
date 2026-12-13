@@ -11,7 +11,7 @@ function calculateTicketReportTotals(tickets){
   const total = list.reduce((s,t)=>s+(Number(t.sum)||0),0);
   const cashTotal = list.reduce((s,t)=> s + (t.payment==='Готівка' ? (Number(t.sum)||0) : t.payment==='Змішана' ? (Number(t.cashAmount)||0) : 0), 0);
   const cardTotal = list.reduce((s,t)=> s + (t.payment==='Безготівка' ? (Number(t.sum)||0) : t.payment==='Змішана' ? (Number(t.cardAmount)||0) : 0), 0);
-  return {count:list.length, total, cashTotal, cardTotal};
+  return {count:list.length, total, cashTotal, cardTotal, unallocated:Number((total-cashTotal-cardTotal).toFixed(2))};
 }
 
 function appendTicketReportComment(reportText,comment){
