@@ -38,6 +38,38 @@ async function screenshot(page,name){
   if(process.env.MT_VISUAL_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MT_VISUAL_SCREENSHOTS,name),animations:'disabled'});
 }
 
+for(const [width,height] of [[320,640],[360,720],[412,915]]){
+  test('compact search and its buttons stay on one row at '+width+'px',async({page,appEnv})=>{
+    await setup(page,appEnv,width,height);
+    await page.evaluate(()=>{tickets.find(ticket=>ticket.id==='layout-0').content='Синтетичний маркер Орбіта';});
+    const row=page.locator('.search-row');
+    const input=row.locator('#searchInput');
+    const geometry=await row.locator(':scope > *').evaluateAll(elements=>elements.map(element=>{
+      const {left,right,top,width,height}=element.getBoundingClientRect();
+      return {id:element.id,left,right,top,width,height};
+    }));
+    expect(geometry.map(item=>item.id)).toEqual(['searchInput','filterToggleBtn','addrNavToggleBtn','calendarToggleBtn','reportToggleBtn']);
+    expect(geometry[0].width).toBeGreaterThan(0);
+    expect(geometry.at(-1).right).toBeLessThanOrEqual(width);
+    for(let i=1;i<geometry.length;i++){
+      expect(geometry[i].top).toBe(geometry[0].top);
+      expect(geometry[i].width).toBe(44);
+      expect(geometry[i].height).toBe(44);
+      expect(geometry[i].left-geometry[i-1].right).toBe(8);
+    }
+
+    await input.fill('Орбіта');
+    const cards=page.locator('#ticketList .ticket-card');
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toHaveAttribute('data-id','layout-0');
+    if(width===320)await screenshot(page,'Master-Tracker-runtime-9180-search-320.png');
+    await input.clear();
+    await expect(cards).toHaveCount(12);
+    await row.locator('#filterToggleBtn').click();
+    await expect(page.locator('#tagFilterPanel')).toBeVisible();
+  });
+}
+
 for(const width of [320,360,412,1024]){
   test('floating action, navigation and tag wrapping at '+width+'px',async({page,appEnv})=>{
     await setup(page,appEnv,width,width===320?640:width===360?720:width===412?915:800);

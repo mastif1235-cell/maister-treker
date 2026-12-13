@@ -254,11 +254,6 @@ input::placeholder, textarea::placeholder{color:var(--text-faint);}
 
 .search-row{display:flex; gap:8px; margin-bottom:10px;}
 .search-row input{flex:1;}
-@media (max-width:360px){
-  .search-row{display:grid; grid-template-columns:repeat(4,minmax(0,1fr));}
-  .search-row input{grid-column:1 / -1;}
-  .search-row .btn-icon{width:100%;}
-}
 
 .panel{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px; margin-bottom:10px;}
 
