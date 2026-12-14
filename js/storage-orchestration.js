@@ -10,77 +10,71 @@ function saveNaryadQueue(){
   }
 }
 
-/* ---- Безпечний запис змін ----
-   localStorage.setItem кидає QuotaExceededError (квота ~5 МБ спільна з
-   налаштуваннями й чернетками) або SecurityError. Раніше такий виняток ішов
-   «в нікуди»: проміс відхилявся без обробника, зміна жила лише в пам'яті й
-   зникала після перезапуску — без жодного повідомлення користувачу.
-   Тепер невдалий запис перехоплюється, дані дублюються в аварійний ключ
-   pendingShiftsFallback, а користувач бачить тост. */
-function mtShiftsPersistFailure(error){
-  globalThis.MTSafeError?.reportError?.(error,{scope:'shifts-persist'});
+/* Keep the main array compatible with earlier versions. A confirmed fallback
+   is one atomic write, including an empty list and the main value it supersedes. */
+function persistShiftList(rows){
+  if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn())return false;
   try{
-    localStorage.setItem(PENDING_SHIFTS_FALLBACK_KEY, JSON.stringify(shifts));
-    showToast('⚠️ Зміни не записались у сховище — збережено аварійну копію. Перезавантажте застосунок.');
-    return true;
-  }catch(_fallbackError){
-    globalThis.MTSafeError?.reportError?.(_fallbackError,{scope:'shifts-persist-fallback'});
-    showToast('⚠️ Не вдалося зберегти зміни. Не закривайте застосунок — перезавантажте його.');
+    const encoded=JSON.stringify(rows);
+    const base=localStorage.getItem('shifts');
+    const previous=readConfirmedShiftsFallback();
+    // Reusing a fallback's base could revive it if interruption prevents cleanup.
+    // An empty main list would also make the legacy reader adopt an old copy.
+    const needsFallback=(previous&&previous.base===encoded) ||
+      (!rows.length&&localStorage.getItem(PENDING_SHIFTS_FALLBACK_KEY)!==null);
+    if(!needsFallback){
+      try{
+        localStorage.setItem('shifts',encoded);
+        try{localStorage.removeItem(CONFIRMED_SHIFTS_FALLBACK_KEY);}catch(_error){}
+        return 'main';
+      }catch(error){
+        globalThis.MTSafeError?.reportError?.(error,{scope:'shifts-persist'});
+      }
+    }
+    localStorage.setItem(CONFIRMED_SHIFTS_FALLBACK_KEY,JSON.stringify({base,rows}));
+    return 'fallback';
+  }catch(error){
+    globalThis.MTSafeError?.reportError?.(error,{scope:'shifts-persist-fallback'});
     return false;
   }
 }
 
-function mtClearShiftsFallback(){
-  try{ localStorage.removeItem(PENDING_SHIFTS_FALLBACK_KEY); }catch(_error){}
-}
-
-function saveShifts(){
-  if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn()) return Promise.resolve(false);
+async function saveShiftList(rows){
+  const local=persistShiftList(rows);
+  if(!local)return {local:false,queued:false};
+  shifts=rows;
   shiftsRevision++;
-  const before=syncShiftsSnapshot; const after=JSON.parse(JSON.stringify(shifts));
-  const persist=syncEngine ? syncEngine.recordDiff('shift',before,after) : Promise.resolve();
-  let journalFailed=false;
-  return persist.catch(error=>{
-    // Журнал не записався: локальні дані все одно зберігаємо, але знімок
-    // синхронізації НЕ рухаємо — інакше різниця загубилась би назавжди.
-    journalFailed=true;
+  const before=syncShiftsSnapshot;
+  const after=JSON.parse(JSON.stringify(rows));
+  if(!syncEngine)return {local,queued:false};
+  try{
+    await syncEngine.recordDiff('shift',before,after);
+    syncShiftsSnapshot=after;
+    return {local,queued:true};
+  }catch(error){
+    // Retain the last journaled snapshot so a later save in this session can retry.
     globalThis.MTSafeError?.reportError?.(error,{scope:'shifts-journal'});
-  }).then(()=>{
-    if(!journalFailed) syncShiftsSnapshot=after;
-    try{
-      localStorage.setItem('shifts',JSON.stringify(shifts));
-    }catch(error){
-      return mtShiftsPersistFailure(error);
-    }
-    mtClearShiftsFallback();
-    return true;
-  });
+    return {local,queued:false};
+  }
 }
 
 function saveShiftsLocalOnly(){
-  if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn()) return Promise.resolve(false);
-  try{
-    localStorage.setItem('shifts',JSON.stringify(shifts));
-  }catch(error){
-    return Promise.resolve(mtShiftsPersistFailure(error));
-  }
-  mtClearShiftsFallback();
-  return Promise.resolve(true);
+  const local=persistShiftList(shifts);
+  if(!local)showToast('⚠️ Не вдалося зберегти зміни. Звільніть місце й повторіть дію.');
+  return Promise.resolve(!!local);
 }
 
-// Єдина точка виклику для UI: saveShifts ніколи не має лишати ні
-// необроблений reject, ні тиху втрату зміни.
-function saveShiftsSafely(){
+// Keep the boolean result for the existing whole-database command.
+async function saveShiftsSafely(){
   try{
-    return Promise.resolve(saveShifts()).catch(error=>{
-      globalThis.MTSafeError?.reportError?.(error,{scope:'shifts-save'});
-      showToast('⚠️ Не вдалося зберегти зміни — перевірте вільне місце і спробуйте ще раз');
-      return false;
-    });
+    const result=await saveShiftList(shifts);
+    if(!result.local)showToast('⚠️ Не вдалося зберегти зміни. Звільніть місце й повторіть дію.');
+    else if(!result.queued)showToast('⚠️ Зміни збережено локально, чергу синхронізації не записано.');
+    return !!result.local;
   }catch(error){
     globalThis.MTSafeError?.reportError?.(error,{scope:'shifts-save'});
-    showToast('⚠️ Не вдалося зберегти зміни — перевірте вільне місце і спробуйте ще раз');
-    return Promise.resolve(false);
+    showToast('⚠️ Не вдалося завершити збереження змін. Перевірте список перед повтором.');
+    return false;
   }
 }
 

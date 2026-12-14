@@ -3,25 +3,36 @@ function loadJSON(key, fallback){
   return MTStorageRegistry.safeJsonGet(localStorage,key,fallback,value=>value!==null&&value!==undefined);
 }
 
-/* ---- Аварійна копія змін ----
-   Запис змін у localStorage може впасти (переповнена квота, заблоковане
-   сховище, приватний режим). У такому разі storage-orchestration кладе копію
-   в окремий ключ, а цей завантажувач підхоплює її на наступному старті —
-   щоб зміна не зникла безслідно. Основне сховище має пріоритет. */
+/* A confirmed copy belongs to the exact main value that its write supersedes.
+   Older unversioned copies stay intact and retain their original recovery rule. */
 const PENDING_SHIFTS_FALLBACK_KEY = 'pendingShiftsFallback';
+const CONFIRMED_SHIFTS_FALLBACK_KEY = 'mtConfirmedShiftsFallbackV1';
 let mtShiftsFallbackAdopted = false;
 
+function readConfirmedShiftsFallback(){
+  return MTStorageRegistry.safeJsonGet(localStorage,CONFIRMED_SHIFTS_FALLBACK_KEY,null,
+    value=>value && (value.base===null||typeof value.base==='string') && Array.isArray(value.rows));
+}
+
+function hasConfirmedShiftsFallback(){
+  const copy=readConfirmedShiftsFallback();
+  return !!copy && copy.base===localStorage.getItem('shifts');
+}
+
 function loadShiftsWithFallback(){
-  const stored = MTStorageRegistry.safeJsonGet(localStorage,'shifts',null,Array.isArray);
-  let pending = null;
-  try{
-    const raw = localStorage.getItem(PENDING_SHIFTS_FALLBACK_KEY);
-    const parsed = raw === null ? null : JSON.parse(raw);
-    if(Array.isArray(parsed) && parsed.length) pending = parsed;
-  }catch(_error){ pending = null; }
-  if(Array.isArray(stored) && stored.length) return stored;
-  if(pending){ mtShiftsFallbackAdopted = true; return pending; }
-  return Array.isArray(stored) ? stored : [];
+  const confirmed=readConfirmedShiftsFallback();
+  let mainRaw;
+  try{mainRaw=localStorage.getItem('shifts');}catch(_error){}
+  if(confirmed && confirmed.base===mainRaw){
+    mtShiftsFallbackAdopted = true;
+    return confirmed.rows;
+  }
+  const stored=MTStorageRegistry.safeJsonGet(localStorage,'shifts',null,Array.isArray);
+  if(stored?.length)return stored;
+  const legacy=MTStorageRegistry.safeJsonGet(localStorage,PENDING_SHIFTS_FALLBACK_KEY,null,
+    value=>Array.isArray(value)&&value.length>0);
+  if(legacy){mtShiftsFallbackAdopted=true;return legacy;}
+  return stored || [];
 }
 
 // Одноразове повідомлення користувачу (показується вже після init, коли DOM готовий).

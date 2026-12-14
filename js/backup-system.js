@@ -250,7 +250,8 @@ if(typeof window!=='undefined'){
     const affected=key=>(hasTickets&&key.startsWith('ticket:'))||(hasShifts&&key.startsWith('shift:'));
     const report=globalThis.MTDispatcherReport;
     const shiftsFallback=()=>hasShifts && typeof PENDING_SHIFTS_FALLBACK_KEY!=='undefined' &&
-      localStorage.getItem(PENDING_SHIFTS_FALLBACK_KEY)!==null;
+      (localStorage.getItem(PENDING_SHIFTS_FALLBACK_KEY)!==null ||
+        (typeof hasConfirmedShiftsFallback==='function' && hasConfirmedShiftsFallback()));
     const busy=()=>shiftsFallback() || engine?.loop || Object.entries(engine?.state?.records||{}).some(([key,r])=>affected(key)&&(r.head||r.tail||r.conflict)) ||
       (hasTickets && (report?.status?.().running || (typeof loadPendingTicketsFallback==='function'&&loadPendingTicketsFallback()) ||
         (report?.hasRestoreConflict?.(nextTickets))));

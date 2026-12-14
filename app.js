@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.31 · 2026-12-13';
+const APP_VERSION = 'v92.32 · 2026-12-14';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9183';
+globalThis.MTAppRuntimeRevision = 'runtime-9185';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -245,11 +245,11 @@ async function sendShiftsToCloud(){
   if(!shiftsUrl && !getScriptUrl()){ showToast('Спочатку вкажіть URL Apps Script у налаштуваннях'); return; }
   if(!syncEngine){ showToast('Синхронізація тимчасово недоступна — зміни збережено локально'); return; }
   const pending = syncEngine.pendingCount ? syncEngine.pendingCount() : 0;
-  if(!pending){ showToast('Зміни вже синхронізовано ✅'); renderSyncQueueBanner(); return; }
+  if(!pending){ showToast('У черзі немає записів · доставку змін не підтверджено'); renderSyncQueueBanner(); return; }
   showToast(`Надсилаю ${pending} несинхронізованих записів…`);
   const ok = await syncEngine.flush();
   if(document.getElementById('screen-shifts')?.classList.contains('active')) renderShiftsScreen();
-  showToast(ok ? 'Зміни надіслано до хмари ✅' : 'Не все надіслано — повторимо автоматично');
+  showToast(ok ? 'Обробку черги завершено' : 'Не все надіслано — повторимо автоматично');
 }
 
 /* ---------- 3. Навігація між вкладками ---------- */

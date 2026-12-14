@@ -38,29 +38,55 @@ function renderShiftsScreen(){
 
 
 
-function addShift(){
-  const enteredHours = Number(document.getElementById('shiftHours').value);
-  const hours = roundWorkedHours(enteredHours);
-  if(!hours || hours<=0){ showToast('Вкажіть кількість годин'); return; }
-  const coworker = coworkerSelection.size ? [...coworkerSelection].join(', ') : 'Сам';
-  const shift = {id: MTSyncEngineRuntime.uuid(), date: currentShiftDate, hours, coworker};
-  shifts.push(shift);
-  saveShiftsSafely();
-  syncShiftsMonthlyTelegramMessage(); // NEW: оновлюємо/надсилаємо місячне повідомлення в Telegram (у фоні, не блокує UI)
-  document.getElementById('shiftHours').value = '';
-  coworkerSelection = new Set();
-  statsViewDate = parseDate(currentShiftDate);
-  renderShiftsScreen();
-  showToast(hours !== enteredHours ? `Зміну додано · округлено до ${hours} год` : 'Зміну додано');
+let shiftSaveInProgress=false;
+
+async function saveShiftFromScreen(rows,success,retry,onSaved){
+  shiftSaveInProgress=true;
+  const addButton=document.getElementById('addShiftBtn');
+  addButton.disabled=true;
+  try{
+    const result=await saveShiftList(rows);
+    if(!result.local){
+      showToast('⚠️ Не вдалося зберегти зміну. Звільніть місце й '+retry+'.',5000);
+      return;
+    }
+    onSaved?.();
+    renderShiftsScreen();
+    const local=result.local==='fallback'?' · в аварійній копії':' · локально';
+    const status=result.queued?' · передано в чергу':' · чергу синхронізації не записано';
+    showToast(success+local+status,result.queued?2200:5000);
+    syncShiftsMonthlyTelegramMessage();
+  }finally{
+    addButton.disabled=false;
+    shiftSaveInProgress=false;
+  }
+}
+
+async function addShift(){
+  if(shiftSaveInProgress)return;
+  const input=document.getElementById('shiftHours');
+  const submitted=input.value;
+  const enteredHours=Number(submitted);
+  const hours=roundWorkedHours(enteredHours);
+  if(!hours||hours<=0){ showToast('Вкажіть кількість годин');return; }
+  const selected=[...coworkerSelection].join(', ');
+  const date=currentShiftDate;
+  const shift={id:MTSyncEngineRuntime.uuid(),date,hours,coworker:selected||'Сам'};
+  const message=hours!==enteredHours?`Зміну додано · округлено до ${hours} год`:'Зміну додано';
+  await saveShiftFromScreen([...shifts,shift],message,'натисніть «Додати зміну» ще раз',()=>{
+    if(currentShiftDate===date){
+      if(input.value===submitted)input.value='';
+      if([...coworkerSelection].join(', ')===selected)coworkerSelection=new Set();
+      statsViewDate=parseDate(date);
+    }
+  });
 }
 
 async function deleteShift(id){
-  if(!await openConfirmModal({title:'Видалити цю зміну?',message:'Зміну буде видалено з локального списку та з Google-таблиці змін.',confirmLabel:'Видалити',danger:true})) return;
-  shifts = shifts.filter(s=>String(s.id)!==String(id)); // NEW: id зміни — рядок (UUID), Number() ламав порівняння
-  saveShiftsSafely();
-  syncShiftsMonthlyTelegramMessage(); // NEW: те саме — місячне повідомлення в Telegram лишається актуальним і після видалення
-  renderShiftsScreen();
-  showToast('Зміну видалено');
+  if(shiftSaveInProgress)return;
+  if(!await openConfirmModal({title:'Видалити цю зміну?',message:'Зміну буде видалено з локального списку. Синхронізація з таблицею виконується окремо.',confirmLabel:'Видалити',danger:true}))return;
+  if(shiftSaveInProgress||!shifts.some(s=>String(s.id)===String(id)))return;
+  await saveShiftFromScreen(shifts.filter(s=>String(s.id)!==String(id)),'Зміну видалено','повторіть видалення');
 }
 
 /* Текстовий звіт за обраний місяць — для копіювання/відправки у Viber, Telegram тощо */
@@ -207,10 +233,13 @@ function bindShiftsScreen(){
     if(coworkerSelection.has(cw)) coworkerSelection.delete(cw); else coworkerSelection.add(cw);
     renderCoworkerGrid();
   });
-  document.getElementById('addShiftBtn').addEventListener('click', addShift);
+  document.getElementById('addShiftBtn').addEventListener('click', ()=>addShift().catch(error=>{
+    globalThis.MTSafeError?.reportError?.(error,{scope:'shift-add'});
+    showToast('⚠️ Не вдалося завершити збереження зміни. Перевірте список перед повтором.');
+  }));
   document.getElementById('shiftHistoryCard').addEventListener('click', e=>{
     const conflictBtn = e.target.closest('.shift-conflict-btn');
-    if(conflictBtn){ showShiftConflictResolution(conflictBtn.dataset.id); return; }
+    if(conflictBtn){if(!shiftSaveInProgress)showShiftConflictResolution(conflictBtn.dataset.id);return;}
     const btn = e.target.closest('.delete-shift-btn'); if(!btn) return;
     Promise.resolve(deleteShift(btn.dataset.id)).catch(error=>globalThis.MTSafeError?.reportError?.(error,{scope:'shift-delete'}));
   });

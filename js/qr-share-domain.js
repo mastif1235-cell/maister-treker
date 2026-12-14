@@ -20,7 +20,51 @@ function loadQrCodeLibrary(){
 async function showVizitka(){
   const url=(settings.vizitkaUrl||'').trim();if(!url){showToast('Спершу вкажіть URL візитки в Налаштуваннях');return;}
   let dataUrl='';try{const Qr=await loadQrCodeLibrary(),qr=new Qr(0,'M');qr.addData(url);qr.make();dataUrl=qr.createDataURL(6);}catch(_e){showToast('Не вдалося завантажити генератор QR-коду');return;}
-  openModal('Візитка LNET',`<div class="qr-wrap"><img src="${dataUrl}" alt="QR візитка"><div class="qr-hint">Дайте абоненту відсканувати камерою — відкриється сторінка з контактами диспетчера: натискання на телефон відкриє дзвінок, на Viber — Viber, на пошту — лист.</div><button type="button" class="btn btn-block" id="openVizitkaLinkBtn">🔗 Відкрити посилання</button></div>`,{onOpen:()=>{document.getElementById('openVizitkaLinkBtn').onclick=()=>window.open(url,'_blank');}});
+  openModal('Візитка LNET',`<div class="qr-wrap"><img src="${dataUrl}" alt="QR візитка"><div class="qr-hint">Дайте абоненту відсканувати камерою — відкриється сторінка з контактами диспетчера: натискання на телефон відкриє дзвінок, на Viber — Viber, на пошту — лист.</div><button type="button" class="btn btn-block" id="openVizitkaLinkBtn">🔗 Відкрити контакти LNET</button></div>`,{onOpen:()=>{document.getElementById('openVizitkaLinkBtn').onclick=showVizitkaContacts;}});
+}
+
+// The customer QR still uses its configured URL. This app preview only reads
+// the bundled public card and keeps the original tickets screen underneath it.
+function showVizitkaContacts(){
+  openModal('Контакти LNET',`
+    <button type="button" class="btn btn-block" id="vizitkaBackBtn">← Назад до заявок</button>
+    <div id="vizitkaContacts" class="vizitka-contacts" aria-live="polite">Завантаження контактів…</div>
+  `,{onOpen:body=>{
+    body.querySelector('#vizitkaBackBtn').onclick=()=>{
+      closeModal();document.getElementById('showVizitkaBtn')?.focus({preventScroll:true});
+    };
+    const contacts=body.querySelector('#vizitkaContacts');
+    void loadVizitkaContacts(contacts);
+  }});
+}
+
+async function loadVizitkaContacts(container){
+  try{
+    const response=await fetch(new URL('lnet-card.html',document.baseURI),{redirect:'error'});
+    if(!response.ok)throw new Error('CARD_UNAVAILABLE');
+    const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const items=[...doc.querySelectorAll('.contacts > a,.contacts > .hours')];
+    if(!items.length)throw new Error('CARD_EMPTY');
+    const content=items.map(item=>{
+      if(item.tagName!=='A'){
+        const hours=document.createElement('p');
+        const schedule=item.querySelector('p');
+        hours.textContent=[item.querySelector('h2')?.textContent,...(schedule?[...schedule.childNodes].map(node=>node.textContent.trim()).filter(Boolean):[])].filter(Boolean).join(' · ');
+        return hours;
+      }
+      const url=new URL(item.getAttribute('href'));
+      const external=url.protocol==='https:' && ['lnet.com.ua','maps.app.goo.gl'].includes(url.hostname) && !url.username && !url.password && !url.port;
+      if(!external&&!['tel:','viber:','mailto:'].includes(url.protocol))throw new Error('CARD_LINK_INVALID');
+      const anchor=document.createElement('a');
+      anchor.href=url.href;
+      anchor.textContent=[...item.childNodes].map(node=>node.textContent.trim()).filter(Boolean).join(' · ');
+      if(external){anchor.target='_blank';anchor.rel='noopener noreferrer';}
+      return anchor;
+    });
+    if(container.isConnected)container.replaceChildren(...content);
+  }catch(_error){
+    if(container.isConnected)container.textContent='Не вдалося відкрити контакти. Поверніться до заявок і спробуйте знову.';
+  }
 }
 
 function buildDogovorText(address,login,password,contractNumber){return['LNET — інтернет-провайдер',formatUaDate(new Date()),contractNumber?`№ договору: ${contractNumber}`:'',LNET_CONTACTS.site,'',`Адреса підключення: ${address}`,'','Особистий кабінет:',`Логін: ${login}`,`Пароль: ${password}`,'',`Особистий рахунок: ${login}`,`Сайт: ${LNET_CONTACTS.site}`,'','Контакти:',LNET_CONTACTS.phone,LNET_CONTACTS.viber,'','Графік роботи:',LNET_CONTACTS.schedule].filter(Boolean).join('\n');}

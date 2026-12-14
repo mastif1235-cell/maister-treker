@@ -206,17 +206,19 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
   const initialDate = editingNaryad ? naryadItemDate(editingNaryad, formatDate) : (defaultDate || today);
   const isEditing = !!editingNaryad;
   const bodyHtml = `
-    <textarea id="addNaryadInput" class="naryad-editor-textarea" placeholder="Встав сюди текст наряду від диспетчера…">${escapeHtml(editingNaryad ? editingNaryad.text : '')}</textarea>
-    <div class="row naryad-editor-dates" style="gap:6px; margin-top:10px;">
-      <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${today}" style="flex:1;">Сьогодні</button>
-      <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${shiftDate(today,1)}" style="flex:1;">Завтра</button>
-      <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${shiftDate(today,2)}" style="flex:1;">Післязавтра</button>
+    <div class="naryad-editor-fields">
+      <textarea id="addNaryadInput" class="naryad-editor-textarea" placeholder="Встав сюди текст наряду від диспетчера…">${escapeHtml(editingNaryad ? editingNaryad.text : '')}</textarea>
+      <div class="row naryad-editor-dates" style="gap:6px; margin-top:10px;">
+        <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${today}" style="flex:1;">Сьогодні</button>
+        <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${shiftDate(today,1)}" style="flex:1;">Завтра</button>
+        <button type="button" class="btn btn-sm addNaryadDateBtn" data-date="${shiftDate(today,2)}" style="flex:1;">Післязавтра</button>
+      </div>
+      <div class="field" style="margin-top:10px;">
+        <label for="addNaryadDateInput">Дата виконання</label>
+        <input type="date" id="addNaryadDateInput" value="${ddmmyyyyToIso(initialDate)}">
+      </div>
     </div>
-    <div class="field" style="margin-top:10px;">
-      <label for="addNaryadDateInput">Дата виконання</label>
-      <input type="date" id="addNaryadDateInput" value="${ddmmyyyyToIso(initialDate)}">
-    </div>
-    <button type="button" class="btn btn-block btn-accent" id="addNaryadSaveBtn" style="margin-top:12px;">${isEditing ? '✅ Зберегти зміни' : '✅ Додати в чергу'}</button>`;
+    <button type="button" class="btn btn-block btn-accent" id="addNaryadSaveBtn">${isEditing ? '✅ Зберегти зміни' : '✅ Додати в чергу'}</button>`;
   openModal(isEditing ? 'Редагувати наряд' : 'Новий наряд', bodyHtml, {overlayClass:'naryad-editor-overlay',initialFocus:'#addNaryadInput',onClose: ()=> showNaryadQueue(initialDate), onOpen: ()=>{
     positionFieldSheet();
     document.querySelectorAll('.addNaryadDateBtn').forEach(btn=>{
