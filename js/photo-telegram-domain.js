@@ -214,7 +214,7 @@ async function sendToTelegramChat(chatId, text, photoKey, tgFileId){
       body: JSON.stringify({chat_id: chatId, text: (text||'').slice(0,4000)})
     });
     const msgData = await msgRes.json();
-    if(!msgData.ok) return {ok:false, reason: msgData.description || 'sendMessage failed'};
+    if(!msgData.ok) return {ok:false, rejected:msgData.ok===false, reason: msgData.description || 'sendMessage failed'};
     if(photoKey){
       const photoData = await resolvePhotoAsync(photoKey, tgFileId);
       if(photoData){
@@ -942,8 +942,10 @@ async function sendTelegramTestMessage(chatId, label){
 /* ---- Місячний звіт собі особисто (1-го числа, автоматично) ----
    Рахує зміни/години, кількість і суму заявок, та зведення встановленого
    обладнання/кабелю/робіт — усе за щойно завершений місяць. */
-function buildMonthlyTelegramReport(refDate){
-  const monthTickets = tickets.filter(t=>isSameMonth(t.date, refDate));
+async function buildMonthlyTelegramReport(refDate){
+  const projection=mtLocalReportProjection||(mtLocalReportProjection=await import('./dispatcher-report-projection.mjs'));
+  const monthTickets=tickets.filter(t=>isSameMonth(t.date,refDate)&&!projection.LOCAL_REPORT_TEST_IDS.includes(String(t.id)));
+  const onuStats=projection.localOnuStatistics(monthTickets,globalThis.MTDispatcherReportCore);
   const monthShifts = shifts.filter(s=>isSameMonth(s.date, refDate));
   const totalHours = monthShifts.reduce((s,x)=>s+(Number(x.hours)||0),0);
   const totalSum = monthTickets.reduce((s,t)=>s+(Number(t.sum)||0),0);
@@ -957,36 +959,49 @@ function buildMonthlyTelegramReport(refDate){
   Object.entries(byType).forEach(([ty,count])=> lines.push(`   • ${ty}: ${count}`));
   lines.push('──────────');
   lines.push('📦 Встановлено обладнання:');
-  const eqLines = buildMonthlyEquipmentLines(monthTickets);
+  const eqLines = buildMonthlyEquipmentLines(monthTickets,onuStats);
+  if(onuStats.unknown.length)lines.push('Потребують перевірки ONU: '+onuStats.unknown.length);
   if(eqLines.length) eqLines.forEach(l=> lines.push('   • '+l));
   else lines.push('   — немає даних');
   return lines.join('\n');
 }
-async function sendMonthlyTelegramReportNow(){
-  const token = (settings.tgBotToken||'').trim();
-  const chatId = (settings.tgMyChatId||'').trim();
-  if(!token || !chatId){ showToast('Спочатку заповніть токен і ваш особистий Chat ID'); return; }
-  const now = new Date();
-  const lastMonthRef = new Date(now.getFullYear(), now.getMonth()-1, 1);
-  const text = buildMonthlyTelegramReport(lastMonthRef);
-  showToast('Надсилаю звіт…');
-  const res = await sendToTelegramChat(chatId, text, null, null);
-  showToast(res.ok ? '✅ Звіт надіслано!' : `Не вдалося надіслати: ${res.reason}`);
-}
-// NEW: викликається раз при старті застосунку — 1-го числа місяця сам надсилає
-// звіт за щойно завершений місяць, якщо ще не надсилав цього місяця
-async function maybeSendMonthlyTelegramReport(){
-  const token = (settings.tgBotToken||'').trim();
-  const chatId = (settings.tgMyChatId||'').trim();
-  if(!token || !chatId) return;
-  const now = new Date();
-  if(now.getDate() !== 1) return;
-  const monthKey = localMonthKey(now);
-  if(localStorage.getItem('tgMonthlyReportMonth') === monthKey) return;
-  const lastMonthRef = new Date(now.getFullYear(), now.getMonth()-1, 1);
-  const text = buildMonthlyTelegramReport(lastMonthRef);
-  const res = await sendToTelegramChat(chatId, text, null, null);
-  if(res.ok) localStorage.setItem('tgMonthlyReportMonth', monthKey);
+let mtMonthlyBusy=false;
+function sendMonthlyTelegramReportNow(){return mtMonthlySend(true);}
+function maybeSendMonthlyTelegramReport(){return mtMonthlySend(false);}
+async function mtMonthlySend(manual){
+  if(mtMonthlyBusy || !MTSingleWriterLock.canWrite())return;
+  const chatId=String(settings.tgMyChatId||'').trim();
+  if(!chatId||!String(settings.tgBotToken||'').trim()||navigator.onLine===false){
+    if(manual)showToast('Перевірте інтернет і налаштування Telegram.');
+    return;
+  }
+  mtMonthlyBusy=true;
+  try{
+    const now=new Date(),month=localMonthKey(now),key='mtMonthlyAttempt:'+month;
+    if(localStorage.getItem('tgMonthlyReportMonth')===month){
+      if(manual)showToast('Звіт за цей період уже надіслано.');
+      return;
+    }
+    const attempt=localStorage.getItem(key);
+    if(attempt==='sent'){if(manual)showToast('Звіт уже надіслано.');return;}
+    if(attempt==='pending'){
+      if(!manual)return;
+      if(!await openConfirmModal({title:'Перевірте Telegram',message:'Підтвердження втрачено. Повторюйте лише якщо попереднього звіту точно немає в чаті.',confirmLabel:'У чаті немає, повторити',danger:true}))return;
+    }
+    const text=await buildMonthlyTelegramReport(new Date(now.getFullYear(),now.getMonth()-1,1));
+    if(!MTSingleWriterLock.warn()||localStorage.getItem(key)!==attempt||String(settings.tgMyChatId||'').trim()!==chatId)return;
+    if(text.length>4000){showToast('Звіт завеликий для Telegram. Скористайтеся копіюванням звіту.');return;}
+    localStorage.setItem(key,'pending');
+    const result=await sendToTelegramChat(chatId,text,null,null);
+    if(result.ok){
+      localStorage.setItem(key,'sent');localStorage.setItem('tgMonthlyReportMonth',month);
+      if(manual)showToast('Звіт надіслано.');
+    }else{
+      if(result.rejected)localStorage.removeItem(key);
+      showToast(result.rejected?'Telegram відхилив звіт. Повторіть у налаштуваннях.':'Доставку не підтверджено. Перевірте Telegram перед повтором.');
+    }
+  }catch(_error){showToast('Не вдалося підтвердити місячний звіт. Перевірте Telegram і сховище.');}
+  finally{mtMonthlyBusy=false;}
 }
 
 /* ---- Спільний "двигун" для масової відправки в Telegram-групу ----

@@ -80,7 +80,7 @@ test('reports parity: per-day and range totals equal calculateTicketReportTotals
   for(const day of mcp.days){
     const appDayList = byDay.get(day.date) || [];
     assert.deepEqual(
-      {count:day.count, total:day.total, cashTotal:day.cashTotal, cardTotal:day.cardTotal},
+      {count:day.count, total:day.total, cashTotal:day.cashTotal, cardTotal:day.cardTotal, unallocated:day.unallocated},
       reportUtils.calculateTicketReportTotals(appDayList),
       'day ' + day.date
     );
@@ -128,4 +128,11 @@ test('date handling parity: DD.MM.YYYY strings are the canonical keys in both wo
   }
   const report = reportUtils.calculateTicketReportTotals(APP_TICKETS.filter(function(t){ return t.date === '16.09.2026'; }));
   assert.equal(report.count, 2);
+});
+
+test('unallocated parity covers missing, partial and excess payments',async()=>{
+  const {calculateReportTotals}=await import('../../src/tools/read.js');
+  for(const rows of [[],[{sum:100.33}],[{sum:40,payment:'Змішана',cashAmount:20.33,cardAmount:1}],[{sum:30,payment:'Змішана',cardAmount:50}]]){
+    assert.deepEqual(calculateReportTotals(rows),reportUtils.calculateTicketReportTotals(rows));
+  }
 });

@@ -46,11 +46,12 @@ function bindTicketsScreen(){
       const tag = delBtn.dataset.deltag;
       const count = tickets.filter(t=>(t.tags||[]).includes(tag)).length;
       if(!await openConfirmModal({title:`Видалити тег «${tag}»?`,message:`Тег зникне з ${count} заявок і зі списку тегів. Перед цим створюється локальний знімок бази.`,confirmLabel:'Видалити тег',danger:true})) return;
-      backupLocalData();
+      if(!await backupLocalData())return;
       tickets.forEach(t=>{ if(t.tags) t.tags = t.tags.filter(x=>x!==tag); });
       settings.tags = (settings.tags||[]).filter(x=>x!==tag);
       activeFilterTags.delete(tag);
-      saveTickets(); saveSettings();
+      if(!await mtBulkSave())return;
+      if(saveSettings()===false){showToast('Не вдалося зберегти налаштування тегів');return;}
       renderTagFilterChips(); renderTicketsScreen();
       showToast('Тег видалено. Синхронізація з хмарою...');
       if(getScriptUrl() && syncEngine){
@@ -66,6 +67,13 @@ function bindTicketsScreen(){
     if(activeFilterTags.has(tag)) activeFilterTags.delete(tag); else activeFilterTags.add(tag);
     document.getElementById('searchInput').value=''; searchQuery='';
     renderTagFilterChips(); renderTicketsScreen();
+  });
+  document.getElementById('ticketYear')?.addEventListener('change',event=>{
+    const year=Number(event.target.value);
+    calendarViewDate=new Date(year,calendarViewDate.getMonth(),1);
+    currentTicketDate=formatDate(calendarViewDate);
+    activeFilterTags.clear();searchQuery='';document.getElementById('searchInput').value='';
+    renderCalendar();renderTicketsScreen();
   });
   document.getElementById('calPrevMonth').addEventListener('click', ()=>{
     calendarViewDate.setMonth(calendarViewDate.getMonth()-1, 1); renderCalendar();
@@ -378,12 +386,12 @@ async function startMacScan(){
   }
   const addResultButton = (raw)=>{
     if(macScanSeen.has(raw)) return;
-    const mac = normalizeMac(raw);
+    const mac = mtFullMac(raw);if(!mac)return;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-block';
     btn.style.textAlign = 'left';
-    btn.innerHTML = `<div style="font-weight:700;">${mac}</div><div style="font-size:11.5px; color:var(--text-dim);">як відскановано: ${raw}</div>`;
+    btn.textContent=mac;
     btn.addEventListener('click', ()=>{
       document.getElementById('f_mac').value = mac;
       formTouchedByUser = true;
@@ -469,7 +477,8 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   document.getElementById('f_mac').addEventListener('input', e=>{
     const pos = e.target.selectionStart;
     const before = e.target.value;
-    e.target.value = normalizeMac(before).slice(0,12);
+    const complete=mtFullMac(before);
+    if(complete)e.target.value=complete;
     // якщо не редагували середину рядка (звичайне друкування в кінці) — курсор лишаємо в кінці
     if(pos === before.length) e.target.selectionStart = e.target.selectionEnd = e.target.value.length;
     // NEW: м'яка підказка (не блокує збереження) — повний MAC це рівно 12 символів 0-9/A-F

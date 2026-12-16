@@ -206,10 +206,22 @@ function bindSettingsScreen(){
   });
   document.getElementById('clearAllBtn').addEventListener('click', async ()=>{
     if(!await openConfirmModal({title:'Очистити всю базу?',message:'Усі заявки, зміни та локальні фото буде видалено без можливості відновлення. Перед видаленням буде створено доступну локальну резервну копію.',confirmLabel:'Видалити всі дані',danger:true}))return;
-    backupLocalData();
-    tickets = []; shifts = [];
-    saveTickets(); saveShiftsSafely();
-    clearAllPhotos();
+    if(!await backupLocalData())return;
+    const oldShifts=shifts,oldTickets=tickets;
+    const retained=deletedTickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]);
+    try{
+      const draft=JSON.parse(localStorage.getItem('ticketDraft')||'null');
+      if(draft?.state)retained.push(draft.state);
+    }catch(_error){showToast('Перевірте чернетку перед очищенням');return;}
+    tickets = [];
+    if(!await mtBulkSave()){renderTicketsScreen();return;}
+    shifts=[];
+    if(!await saveShiftsSafely()){
+      shifts=oldShifts;renderTicketsScreen();
+      showToast('Очищення неповне. Фото залишено. Перевірте копію до очищення.');return;
+    }
+    const cleanup=await deleteUnreferencedTicketPhotos(oldTickets,retained);
+    if(!cleanup.ok){showToast('Деякі фото залишилися у сховищі');renderTicketsScreen();renderShiftsScreen();return;}
     showToast('Видалення поставлено в безпечну пооб’єктну чергу; full sync не використовується');
     renderTicketsScreen(); renderShiftsScreen();
     showToast('Базу очищено');

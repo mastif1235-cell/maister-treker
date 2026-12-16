@@ -142,6 +142,7 @@ function cleanupUnsavedDraftPhotos(draft){
   });
 }
 
+function mtHasEditingId(){return editingTicketId!=null && editingTicketId!=='';}
 async function restoreDraftIfAny(){
   const raw = localStorage.getItem(DRAFT_KEY);
   if(!raw) return;
@@ -151,11 +152,11 @@ async function restoreDraftIfAny(){
   const d = new Date(draft.ts);
   const ok = await openConfirmModal({title:'Відновити незбережену чернетку?',message:`Чернетка від ${formatDate(d)} ${formatTime(d)} буде відкрита для продовження роботи.`,confirmLabel:'Відновити'});
   if(!ok){ cleanupUnsavedDraftPhotos(draft); clearDraft(); return; }
-  editingTicketId = draft.editingTicketId || null;
+  editingTicketId = draft.editingTicketId ?? null;
   loadTicketIntoForm(draft.state);
   formTouchedByUser = true; // відновлена чернетка вже містить незбережені користувацькі зміни
   if(Array.isArray(draft.originalPhotoKeys)) calcOriginalPhotoKeys = draft.originalPhotoKeys.slice();
-  if(editingTicketId){
+  if(mtHasEditingId()){
     document.getElementById('saveTicketBtn').textContent = 'Оновити заявку';
     document.getElementById('cancelEditBtn').classList.remove('hidden');
   }
@@ -446,7 +447,7 @@ function assignContractNumberIfNeeded(){
   const todayConnections = tickets.filter(t=>
     t.type === 'Підключення' &&
     t.date === calcState.date &&
-    String(t.id) !== String(editingTicketId||'')
+    String(t.id) !== String(editingTicketId??'')
   );
   let maxSeq = 0;
   todayConnections.forEach(t=>{
@@ -538,10 +539,10 @@ function applyDefaultTypeTag(){
     if(!calcState.tags.includes(newTag)) calcState.tags.push(newTag);
   }
   calcState.type = newType;
-  if(newType==='Підключення'&&prevType!==newType&&!editingTicketId&&!calcState.cloudImported){
+  if(newType==='Підключення'&&prevType!==newType&&!mtHasEditingId()&&!calcState.cloudImported){
     const onu=(calcState.equipment||[]).find(isTicketOnuEquipment);if(onu)onu.checked=true;
   }
-  if(prevType==='Підключення'&&newType!=='Підключення'&&!editingTicketId&&!calcState.cloudImported){
+  if(prevType==='Підключення'&&newType!=='Підключення'&&!mtHasEditingId()&&!calcState.cloudImported){
     for(const e of calcState.equipment||[])if(isTicketOnuEquipment(e))e.checked=false;
   }
   renderEquipmentList();
@@ -629,7 +630,8 @@ function syncFormToState(){
   ].filter(Boolean).join(', ');
   calcState.clientName = document.getElementById('f_client').value.trim();
   calcState.phone = document.getElementById('f_phone').value.trim();
-  calcState.macAddress = normalizeMac(document.getElementById('f_mac').value);
+  const rawMac=document.getElementById('f_mac').value.trim();
+  calcState.macAddress=mtFullMac(rawMac)||rawMac;
   calcState.signal = resolveOnuSignalInput(
     document.getElementById('f_signalPreset').value,
     document.getElementById('f_signalCustom').value
@@ -829,6 +831,32 @@ function setTicketPaymentError(show){
   }
 }
 
+async function mtCheckMacBeforeSave(){
+  const previous=editingTicketId==null?null:tickets.find(t=>String(t.id)===String(editingTicketId));
+  const raw=String(calcState.macAddress||'').trim(),mac=mtFullMac(raw);
+  if(raw&&!mac&&raw!==previous?.macAddress){
+    showToast('Перевірте MAC. Потрібні 12 шістнадцяткових символів.');return false;
+  }
+  const uses=mtMacUses(tickets,mac,editingTicketId);
+  if(uses.length){
+    const history=uses.map(u=>[u.date,u.time,[u.city,u.address].filter(Boolean).join(', '),u.type].filter(Boolean).join(' · ')).join('\n');
+    if(!await openConfirmModal({title:'Цю ONU вже використовували',message:'MAC '+mac+'\n'+history+'\nПідтвердити повторне використання?',confirmLabel:'Так, зберегти'}))return false;
+  }
+  if(previous){
+    const old=mtMacEntry(previous);
+    const history=Array.isArray(previous.macHistory)?previous.macHistory.slice():[];
+    if(old.macAddress && old.macAddress!==mac && (previous.macAddress||mac))history.push(old);
+    if(history.length||calcState.macHistory)calcState.macHistory=history;
+  }
+  return true;
+}
+function mtEditingTargetPresent(){
+  if(!mtHasEditingId())return true;
+  if(tickets.filter(t=>String(t.id)===String(editingTicketId)).length===1)return true;
+  saveDraftToLocalStorage();
+  showToast('Не вдалося однозначно знайти заявку. Форму залишено. Перевірте кошик і список.');
+  return false;
+}
 async function saveTicketFromForm(e){
   e.preventDefault();
   // NEW: захист від подвійного тапу — на телефоні під час мережевої затримки
@@ -843,7 +871,9 @@ async function saveTicketFromForm(e){
   saveBtn.textContent = '⏳ Збереження...';
   try{
   syncFormToState();
+  if(!mtEditingTargetPresent())return;
   if(!await reconcileImportedTicketAmount())return;
+  if(!await mtCheckMacBeforeSave())return;
   // прибираємо порожні рядки додаткових робіт (незаповнений рядок за
   // замовчуванням не повинен потрапляти у збережену заявку)
   calcState.additionalWork = (calcState.additionalWork||[]).filter(w => w.desc || w.sum);
@@ -874,7 +904,7 @@ async function saveTicketFromForm(e){
   if(typeof mtTicketAddressApply==='function'){
     // Збережена версія заявки — базова лінія: незмінна адреса зберігає пару id,
     // змінена — переобчислюється (чужі/неповні id при цьому знімаються).
-    const previousTicket=editingTicketId?tickets.find(t=>String(t.id)===String(editingTicketId))||null:null;
+    const previousTicket=mtHasEditingId()?tickets.find(t=>String(t.id)===String(editingTicketId))||null:null;
     mtTicketAddressApply(calcState,previousTicket);
   }
   if(!calcState.type){ showToast('Оберіть тип роботи'); return; }
@@ -921,7 +951,7 @@ async function saveTicketFromForm(e){
   // копичити "сирітські" записи.
   if(!calcState.photos) calcState.photos = [];
   const prevPhotoKeys = [];
-  if(editingTicketId){
+  if(mtHasEditingId()){
     const prev = tickets.find(t=>String(t.id)===String(editingTicketId)); // NEW: String() — id з хмари приходить рядком, а локально створений може бути числом
     if(prev){
       if(prev.photos && prev.photos.length) prevPhotoKeys.push(...prev.photos);
@@ -944,7 +974,7 @@ async function saveTicketFromForm(e){
 
   // Захист від дублів: якщо за останні 3 години вже є заявка з такою ж
   // адресою (і вона не та, що зараз редагується) — попереджаємо.
-  if(!editingTicketId && calcState.address){
+  if(!mtHasEditingId() && calcState.address){
     const nowMs = Date.now();
     const similar = tickets.find(t=>MTTicketTime.isRecentDuplicateCandidate(t,{city:calcState.city,address:calcState.address,now:nowMs,windowMs:3*60*60*1000}));
     if(similar && !await openConfirmModal({title:'Знайдено схожу заявку',message:`${similar.date} ${similar.time}, ${similar.city||''} ${similar.address}. Зберегти ще одну?`,confirmLabel:'Зберегти'})){
@@ -955,11 +985,12 @@ async function saveTicketFromForm(e){
 
   let savedTicketRef = null; // NEW: посилання на щойно збережений об'єкт у tickets — для бекапу в Telegram нижче
   let successMessage = '';
-  if(editingTicketId){
+  if(mtHasEditingId()){
     // Зберігаємо ID до виходу з форми. Після збереження resetCalcForm()
     // обнуляє editingTicketId, а відповідь синхронізації приходить уже у фоні.
     // Без окремої копії callback не знаходив оновлену заявку, лишав її у
     // черзі та міг повторно відправляти оновлення при наступній синхронізації.
+    if(!mtEditingTargetPresent())return;
     const updatedTicketId = editingTicketId;
     calcState.id = updatedTicketId;
     const idx = tickets.findIndex(t=>String(t.id)===String(updatedTicketId)); // NEW: String() — те саме застереження, що й вище з фото
@@ -988,7 +1019,7 @@ async function saveTicketFromForm(e){
   }
   if(!localSaved){
     showToast('⚠️ Заявку не вдалося надійно зберегти. Форма й чернетка залишені — спробуйте ще раз.');
-    document.getElementById('saveTicketBtn').textContent = editingTicketId ? 'Оновити заявку' : saveBtnOriginalText;
+    document.getElementById('saveTicketBtn').textContent = mtHasEditingId() ? 'Оновити заявку' : saveBtnOriginalText;
     return;
   }
   if(prevPhotoKeys.length && typeof deleteUnreferencedTicketPhotos==='function' &&

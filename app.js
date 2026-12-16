@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.32 · 2026-12-14';
+const APP_VERSION = 'v92.33 · 2026-12-16';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9185';
+globalThis.MTAppRuntimeRevision = 'runtime-9186';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -38,6 +38,20 @@ const DELETED_TICKET_RETENTION_DAYS = 30;
 // localStorage тут цілком доречний (не той випадок, що з tickets).
 let naryadQueue = loadJSON('naryadQueue', []);
 
+let mtLastLocalDay=formatDate(new Date());
+function mtResumeCalendar(){
+  const now=new Date(),today=formatDate(now);
+  if(today===mtLastLocalDay || !window.__mtAppInitDone)return;
+  const prev=mtLastLocalDay;mtLastLocalDay=today;
+  if(currentTicketDate===prev){
+    currentTicketDate=today;calendarViewDate=new Date(now);
+    renderTicketsScreen();renderCalendar();
+  }
+  if(currentShiftDate===prev){currentShiftDate=today;shiftCalendarViewDate=new Date(now);}
+  if(isSameMonth(prev,statsViewDate))statsViewDate=new Date(now);
+  renderShiftsScreen();
+  void maybeSendMonthlyTelegramReport();
+}
 let currentTicketDate = formatDate(new Date()); // 'DD.MM.YYYY'
 let currentShiftDate  = formatDate(new Date());
 let statsViewDate = new Date(); // місяць, що переглядається в огляді статистики/графіку (не пов'язаний з днем додавання зміни)
@@ -312,7 +326,9 @@ async function init(){
   // косметична і не показує жодних чутливих даних, тож застосовувати її
   // до розблокування абсолютно безпечно.
   applyTheme();
+  globalThis.performance?.mark?.('mt-before-unlock');
   await ensureAppUnlocked(); // якщо ввімкнено захист входу — чекаємо пароль/відбиток, перш ніж щось малювати чи підвантажувати
+  globalThis.performance?.mark?.('mt-unlocked');
   await MTSingleWriterLock.acquire();
   /* Пункт 16 (аудит v91.27): системні секрети (Telegram-токен, HMAC-ключ
      синхронізації) відновлюються з шифрованого vault ДО створення sync
@@ -436,20 +452,25 @@ async function init(){
   setInterval(saveDraftToLocalStorage, 30000);
 
   maybeShowMonthlyCleanupReminder(); // NEW: 1-го числа кожного місяця — нагадування почистити файли бекапів
-  maybeSendMonthlyTelegramReport(); // NEW: 1-го числа кожного місяця — авто-звіт у Telegram собі особисто
+  maybeSendMonthlyTelegramReport(); // NEW: перший доступний запуск місяця, без повтору після невідомої відповіді
 
   document.getElementById('syncQueueRetryBtn').addEventListener('click', retrySyncQueue);
   window.addEventListener('online', ()=>{
     showToast('Інтернет з\'явився — синхронізую...');
     if(syncEngine) Promise.resolve(syncEngine.flush()).catch(()=>{}); // у деградованому режимі рушія немає — інакше unhandledRejection на кожен вихід у мережу
     retryPendingTelegramBackups();
+    void maybeSendMonthlyTelegramReport();
   });
   window.addEventListener('offline', renderSyncQueueBanner);
   // Stage 2D: довідник адрес для AI — надсилаємо лише якщо є непередані зміни
   if(typeof mtDirectorySyncBoot==='function'){ try{ mtDirectorySyncBoot(); }catch(_e){} }
   // Маркер завершення init(): використовують браузерні E2E-тести (e2e/) і
   // діагностика, щоб відрізнити «застосунок ще ініціалізується» від «готовий».
+  globalThis.performance?.mark?.('mt-ready');
   window.__mtAppInitDone = true;
+  window.addEventListener('pageshow',mtResumeCalendar);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')mtResumeCalendar();});
+  setInterval(mtResumeCalendar,60000);
 }
 
 document.addEventListener('DOMContentLoaded', init);

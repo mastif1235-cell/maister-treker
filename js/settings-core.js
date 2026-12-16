@@ -200,6 +200,7 @@ function saveSettings(){
      без секретів, а справжні значення асинхронно шифруються в IndexedDB
      (js/settings-secrets-vault.js). Якщо vault недоступний — стара
      поведінка зберігається, щоб існуючий токен не втратився. */
+  if(typeof mtSettingsSecretsPreparePersist!=='function' && (settings.syncHmacSecret||settings.tgBotToken||settings.aiBearerToken||settings.dispatcherHmacSecret))return false;
   const persisted = typeof mtSettingsSecretsPreparePersist==='function' ? mtSettingsSecretsPreparePersist(settings) : settings;
   localStorage.setItem('settings', JSON.stringify(persisted));
 }

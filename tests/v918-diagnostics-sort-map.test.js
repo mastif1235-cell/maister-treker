@@ -11,7 +11,7 @@ assert.deepEqual(core.sortNewestFirst(points).map(x=>x.id),['new-a','old-z'],'ne
 assert.equal(core.groupNetworkPoints(points)[0].points?.length,undefined);assert.equal(core.groupNetworkPoints(points)[0].city,'А','group containing newest point is first');
 const profiles=core.listProfiles([{id:'old',city:'Я',street:'Я'},{id:'new',city:'А',street:'А'}]);
 assert.equal(profiles[0].tickets[0].id,'new','newest address is first regardless of alphabet');
-assert.match(addressUi,/newestAddressPartIndex/);assert.match(addressUi,/newestTicketInsertion\(b\.list\)-newestTicketInsertion\(a\.list\)/,'main address navigator also uses insertion order');
+assert.equal((addressUi.match(/\.sort\(byNewest\)/g)||[]).length,3);assert.match(addressUi,/newest\(b\[1\]\)-newest\(a\[1\]\)/,'main address navigator also uses insertion order');
 const legacy=core.sanitizeNetworkPoints([{id:'legacy-a',type:'FOB',lat:48,lng:35},{id:'legacy-b',type:'Муфта',lat:48,lng:35}]);
 assert.deepEqual(core.sortNewestFirst(legacy).map(x=>x.id),['legacy-b','legacy-a']);assert.deepEqual(core.sortNewestFirst(legacy).map(x=>x.id),core.sortNewestFirst(core.sanitizeNetworkPoints(legacy)).map(x=>x.id),'legacy fallback is deterministic');
 assert.deepEqual(core.searchNetworkPoints(points,'Муфта').map(x=>x.id),['old-z','new-a'],'search still finds all matching points');

@@ -55,7 +55,7 @@ export function calculateReportTotals(list){
   const cardTotal = tickets.reduce(function(s, t){
     return s + (t.payment === 'Безготівка' ? (Number(t.sum) || 0) : t.payment === 'Змішана' ? (Number(t.cardAmount) || 0) : 0);
   }, 0);
-  return {count: tickets.length, total, cashTotal, cardTotal};
+  return {count: tickets.length, total, cashTotal, cardTotal, unallocated:Number((total-cashTotal-cardTotal).toFixed(2))};
 }
 
 /* v91.48: ONE shared ordering for every READ tool: the smart-query engine's
@@ -839,7 +839,7 @@ export function createReadTools(options){
     let list = data.tickets.slice();
     let window = null;
     if(params.period !== 'all'){
-      if(!anchorKey) return {ok:true, data:Object.assign({period:params.period, anchor_date:null, window:null, totals:{count:0, total:0, cashTotal:0, cardTotal:0}, by_type:[], by_payment:[]}, sourceMeta(data))};
+      if(!anchorKey) return {ok:true, data:Object.assign({period:params.period, anchor_date:null, window:null, totals:calculateReportTotals([]), by_type:[], by_payment:[]}, sourceMeta(data))};
       const [y, m, d] = anchorKey.split('-').map(Number);
       const ref = new Date(y, m - 1, d);
       let start = ref, end = ref;

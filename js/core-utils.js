@@ -7,6 +7,7 @@
  * Живий контроль належить app.js (serviceWorkerApplyUpdate); тут лише
  * консультаційні прапорці для змішаного runtime-гарда (js/runtime-guard.js).
  */
+globalThis.performance?.mark?.('mt-first-script');
 (function(){
   try{
     var had=!!(navigator.serviceWorker&&navigator.serviceWorker.controller);
@@ -35,7 +36,34 @@ function localMonthKey(d){ return `${d.getFullYear()}-${pad2(d.getMonth()+1)}`; 
 
 function normalizeMac(raw){
   if(!raw) return '';
-  return String(raw).toUpperCase().replace(/[^0-9A-F]/g,'');
+  const text=String(raw).trim().replace(/^MAC(?:\s+ONU)?\s*[:=\-]?\s*/i,'').toUpperCase();
+  if(!/^[A-F0-9:.\s-]+$/.test(text))return '';
+  return text.replace(/[:.\s-]/g,'');
+}
+function mtFullMac(value){
+  const mac=normalizeMac(value);
+  return mac.length===12?mac:'';
+}
+function mtTicketMac(ticket){
+  return mtFullMac(ticket.macAddress)||mtFullMac(String(ticket.content||'').match(/^[ \t]*(?:🔧[ \t]*)?MAC(?:[ \t]+ONU)?[ \t]*[:=][ \t]*([^\r\n]+)/im)?.[1]);
+}
+function mtMacMatches(ticket,mac){
+  return !!mac&&(mtTicketMac(ticket)===mac||(Array.isArray(ticket.macHistory)&&ticket.macHistory.some(x=>mtFullMac(x?.macAddress)===mac)));
+}
+function mtMacEntry(t){
+  return {macAddress:mtTicketMac(t),date:t.date,time:t.time,type:t.type,city:t.city,address:t.address||[t.street,t.house,t.apartment].filter(Boolean).join(' ')};
+}
+function mtMacUses(list,mac,exceptId){
+  if(!mac)return [];
+  const rows=[];
+  for(const ticket of list){
+    if(exceptId!=null&&String(ticket.id)===String(exceptId))continue;
+    if(mtTicketMac(ticket)===mac)rows.push(mtMacEntry(ticket));
+    if(Array.isArray(ticket.macHistory))for(const h of ticket.macHistory){
+      if(mtFullMac(h?.macAddress)===mac)rows.push(h);
+    }
+  }
+  return rows.sort((a,b)=>ticketSortKey(b)-ticketSortKey(a));
 }
 
 function formatDate(d){ return `${pad2(d.getDate())}.${pad2(d.getMonth()+1)}.${d.getFullYear()}`; }
@@ -67,4 +95,4 @@ function escapeHtml(s){
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-function fmtMoney(n){ return `${Math.round(n||0)} грн`; }
+function fmtMoney(n){ return `${Number(Number(n||0).toFixed(2))} грн`; }

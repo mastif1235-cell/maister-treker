@@ -14,6 +14,10 @@
   function tokens(ticket){const result=[];IMPORTANT.forEach(key=>{const value=ticket?.[key];if(value===null||value===undefined||value===''||(Array.isArray(value)&&!value.length))return;result.push(`${key}:${JSON.stringify(stable(value))}`);});return new Set(result);}
   const contains=(left,right)=>[...right].every(value=>left.has(value));
   function chooseDuplicate(left,right,now=Date.now()){
+    // Structured financial data wins even if the formatted text is identical.
+    for(const key of ['sum','payment','cashAmount','cardAmount','itemPayments','type','city','street','house','apartment','address','contractNumber','tariff','baseCallFee','callFee','rawSum','tags','onuAccountingVersion','macHistory']){
+      if(JSON.stringify(stable(left[key]))!==JSON.stringify(stable(right[key])))return {keep:null,remove:null,ambiguous:true};
+    }
     const leftTime=ticketCreatedAtMs(left,now),rightTime=ticketCreatedAtMs(right,now),leftTokens=tokens(left),rightTokens=tokens(right);
     if(leftTime!==null&&rightTime!==null&&leftTime!==rightTime){const older=leftTime<rightTime?left:right,newer=older===left?right:left,olderTokens=older===left?leftTokens:rightTokens,newerTokens=older===left?rightTokens:leftTokens;return contains(olderTokens,newerTokens)?{keep:older,remove:newer,ambiguous:false}:{keep:null,remove:null,ambiguous:true};}
     if(contains(leftTokens,rightTokens)&&!contains(rightTokens,leftTokens))return{keep:left,remove:right,ambiguous:false};
@@ -23,7 +27,12 @@
   }
   function deduplicateTickets(items=[],now=Date.now()){
     const seen=new Map(),removed=new Set();let ambiguousCount=0;
-    items.forEach(ticket=>{const key=`${ticket?.date||''}|${ticket?.time||''}|${ticket?.content||''}`,existing=seen.get(key);if(!existing){seen.set(key,ticket);return;}const choice=chooseDuplicate(existing,ticket,now);if(choice.ambiguous){ambiguousCount++;return;}removed.add(String(choice.remove.id));seen.set(key,choice.keep);});
+    const counts=new Map();
+    for(const row of items){const id=String(row?.id??'').trim();counts.set(id,(counts.get(id)||0)+1);}
+    items.forEach(ticket=>{
+      const id=String(ticket?.id??'').trim();
+      if(!id||counts.get(id)!==1||!ticket.date||!ticket.time||!String(ticket.content||'').trim()){ambiguousCount++;return;}
+      const key=`${ticket?.date||''}|${ticket?.time||''}|${ticket?.content||''}`,existing=seen.get(key);if(!existing){seen.set(key,ticket);return;}const choice=chooseDuplicate(existing,ticket,now);if(choice.ambiguous){ambiguousCount++;return;}removed.add(String(choice.remove.id));seen.set(key,choice.keep);});
     return{tickets:items.filter(ticket=>!removed.has(String(ticket?.id))),removedIds:[...removed],ambiguousCount};
   }
   return{ticketCreatedAtMs,isRecentDuplicateCandidate,chooseDuplicate,deduplicateTickets};

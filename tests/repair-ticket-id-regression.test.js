@@ -28,8 +28,8 @@ function runRepair(list, withRuntime){
     crypto:require('node:crypto'), // в браузере это глобальный secure-context API (crypto.randomUUID)
     tickets:list,
     openConfirmModal:async()=>true,
-    backupLocalData:()=>{},
-    saveTickets:()=>{},
+    backupLocalData:async()=>true,
+    saveTickets:async()=>true,
     renderTicketsScreen:()=>{},
     showToast:()=>{},
     getScriptUrl:()=>'',

@@ -159,8 +159,22 @@ function showCleanupReminderOverlay(monthKey){
   });
 }
 
-function backupLocalData(){
-  if(typeof maybeRunDailyBackup === 'function') void maybeRunDailyBackup();
+let mtSnapshotBusy=false;
+async function backupLocalData(){
+  if(mtSnapshotBusy)return false;
+  mtSnapshotBusy=true;
+  try{
+    if(!MTSingleWriterLock.warn() || loadPendingTicketsFallback() || hasConfirmedShiftsFallback() || syncEngine.restoreBlocked)throw Error('STORAGE_BUSY');
+    const source=JSON.stringify([tickets,shifts]);
+    await syncEngine.write;
+    const journal=syncEngine.state;
+    const key=await MTSheetsRestoreRuntime.mtCreatePreRestoreBackup(true);
+    if(!key || source!==JSON.stringify([tickets,shifts]) || syncEngine.state!==journal || !MTSingleWriterLock.warn())throw Error('SNAPSHOT_CHANGED');
+    return true;
+  }catch(_error){
+    showToast('Дію скасовано. Не вдалося перевірити свіжу копію заявок, фото й черги. Перевірте пам’ять та синхронізацію.');
+    return false;
+  }finally{mtSnapshotBusy=false;}
 }
 
 function restoreFromBackup(){

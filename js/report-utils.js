@@ -40,7 +40,8 @@ function shiftReportAnchor(range,dateStr,dir){
   const ref=reportParseDate(dateStr);
   if(!ref)return dateStr;
   const step=Number(dir)>=0?1:-1;
-  if(range==='week')ref.setDate(ref.getDate()+7*step);
+  if(range==='year')ref.setFullYear(ref.getFullYear()+step,0,1);
+  else if(range==='week')ref.setDate(ref.getDate()+7*step);
   else if(range==='month'){ref.setDate(1);ref.setMonth(ref.getMonth()+step);}
   else if(range==='day')ref.setDate(ref.getDate()+step);
   else return dateStr;
@@ -50,6 +51,7 @@ function shiftReportAnchor(range,dateStr,dir){
 function reportPeriodWindow(range,dateStr){
   const ref=reportParseDate(dateStr);
   if(!ref)return null;
+  if(range==='year')return {start:new Date(ref.getFullYear(),0,1),end:new Date(ref.getFullYear(),11,31)};
   if(range==='week'){const start=new Date(ref);start.setDate(start.getDate()-6);return{start,end:new Date(ref)};}
   if(range==='month')return{start:new Date(ref.getFullYear(),ref.getMonth(),1),end:new Date(ref.getFullYear(),ref.getMonth()+1,0)};
   return null;
@@ -61,6 +63,7 @@ function reportPeriodLabel(range,dateStr){
   if(!ref)return '';
   const gen=d=>MT_REPORT_MONTHS_GEN[d.getMonth()];
   const full=d=>`${String(d.getDate()).padStart(2,'0')} ${gen(d)} ${d.getFullYear()}`;
+  if(range==='year')return String(ref.getFullYear())+' рік';
   if(range==='day')return full(ref);
   if(range==='week'){
     const w=reportPeriodWindow('week',dateStr);

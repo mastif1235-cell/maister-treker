@@ -743,7 +743,7 @@ if(typeof window !== 'undefined'){
     return {baselines, skipCloud};
   }
 
-  async function mtCreatePreRestoreBackup(){
+  async function mtCreatePreRestoreBackup(verify=false){
     if(!backupDb) throw new Error('BACKUP_UNAVAILABLE');
     const tools = typeof toolsExportData === 'function' ? toolsExportData() : {};
     const payload = {
@@ -756,16 +756,36 @@ if(typeof window !== 'undefined'){
       syncJournal: JSON.parse(JSON.stringify((typeof syncEngine !== 'undefined' && syncEngine && syncEngine.state) ? syncEngine.state : {records:{}})),
       secretsExcluded:true
     };
+    if(verify){
+      if(!syncEngine?.state?.records)throw Error('JOURNAL_UNAVAILABLE');
+      const photos=await collectLocalPhotoData(payload.tickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]));
+      if(photos.missingPhotos)throw Error('BACKUP_PHOTOS_MISSING');
+      payload.photoData=photos.photoData;
+      if(!MTBackupSystem.validatePayload(payload))throw Error('BACKUP_INVALID');
+    }
     const key = MT_RESTORE_BACKUP_PREFIX + new Date().toISOString().replace(/[:.]/g, '-');
     if(!(await backupDbPut(key, payload))) throw new Error('BACKUP_WRITE_FAILED');
+    if(verify && JSON.stringify(await backupDbGet(key))!==JSON.stringify(payload))throw Error('BACKUP_READBACK_FAILED');
     const index = loadDailyBackupIndex();
     index.unshift({date:key, ts:Date.now(), ticketsCount:(tickets || []).length, shiftsCount:(shifts || []).length});
     saveDailyBackupIndex(index.slice(0, (typeof DAILY_BACKUP_MAX === 'number' ? DAILY_BACKUP_MAX : 10)));
+    if(verify && !loadDailyBackupIndex().some(row=>row.date===key))throw Error('BACKUP_INDEX_FAILED');
     return key;
   }
 
   async function mtApplyRestore(opts){
     const deps = opts.deps || mtRestoreDeps();
+    const engine=typeof syncEngine!=='undefined'?syncEngine:null;
+    const checkpoint=engine?.storage?.beginRestore ? engine.storage : null;
+    const failed=reason=>({ok:false,errors:[reason],ticketCount:null,shiftCount:null,rollbackFailed:[]});
+    if(checkpoint){
+      await engine.write.catch(()=>{});
+      if(engine.restoreBlocked || engine.loop || engine.pendingCount() || !MTSingleWriterLock.warn() ||
+        Object.values(engine.state.records).some(r=>r.head||r.tail||r.conflict) ||
+        loadPendingTicketsFallback() || hasConfirmedShiftsFallback() || globalThis.MTDispatcherReport?.status?.().running)
+        return failed('Сховище зайняте, дані не змінено');
+    }
+    const original=engine?.state;
     const prevTickets = JSON.parse(JSON.stringify(tickets || []));
     const prevShifts = JSON.parse(JSON.stringify(shifts || []));
     const prevTicketSnapshot = JSON.parse(JSON.stringify(syncTicketsSnapshot || []));
@@ -774,6 +794,15 @@ if(typeof window !== 'undefined'){
     const skipCloud = opts.skipCloud || {ticket:new Set(), shift:new Set()};
     const errors = [];
     let ticketCount = null, shiftCount = null;
+    if(checkpoint){
+      engine.restoreBlocked=true;
+      try{
+        await checkpoint.beginRestore({
+          tickets:opts.ticketPlan?prevTickets:null,ticketSnapshot:prevTicketSnapshot,
+          shifts:opts.shiftPlan?prevShifts:null,shiftSnapshot:prevShiftSnapshot
+        });
+      }catch(_error){engine.restoreBlocked=false;return failed('Не вдалося записати точку відновлення');}
+    }
 
     try{
       if(opts.ticketPlan){
@@ -786,7 +815,7 @@ if(typeof window !== 'undefined'){
         const next = MTRestoreFromSheets.applyTicketPlan(tickets || [], opts.cloudTickets || [], opts.decisions.tickets || {}, deps, skipCloud.ticket);
         tickets = next;
         syncTicketsSnapshot = JSON.parse(JSON.stringify(next));
-        if(await saveTicketsLocalOnly()) ticketCount = next.length;
+        if(await saveTicketsLocalOnly() && !(checkpoint && loadPendingTicketsFallback())) ticketCount = next.length;
         else errors.push('заявки');
       }
       if(opts.shiftPlan){
@@ -799,7 +828,13 @@ if(typeof window !== 'undefined'){
       if(errors.length) throw new Error('DATA_WRITE_FAILED');
 
       const baselines = Array.isArray(opts.baselines) ? opts.baselines : [];
-      if(baselines.length && typeof syncEngine !== 'undefined' && syncEngine){
+      if(checkpoint){
+        // Commit baselines and removal of the recovery marker atomically.
+        // Until then startup recovery can use the unmodified journal.
+        const next=engine.core.seedBaselines(original,baselines);
+        await engine.replaceState(next,original,{commitRestore:true});
+        engine.restoreBlocked=false;
+      }else if(baselines.length && typeof syncEngine !== 'undefined' && syncEngine){
         if(typeof syncEngine.seedBaselines === 'function'){
           // Одна журнальна трансакція на весь набір: baseline тепер
           // вирівнюється для всіх записів з хмари, тому окремий запис на кожен
@@ -816,6 +851,7 @@ if(typeof window !== 'undefined'){
       // диск: інакше після перезапуску застосунок показав би частково
       // застосоване відновлення, хоча користувач бачив помилку.
       const rollbackFailed = [];
+      if(!errors.length)errors.push('журнал синхронізації');
       if(opts.ticketPlan){
         tickets = prevTickets; syncTicketsSnapshot = prevTicketSnapshot;
         let saved = true;
@@ -828,8 +864,18 @@ if(typeof window !== 'undefined'){
         try{ saved = typeof saveShiftsLocalOnly !== 'function' || (await saveShiftsLocalOnly()) !== false; }catch(_rollbackError){ saved = false; }
         if(!saved) rollbackFailed.push('зміни');
       }
-      if(typeof syncEngine !== 'undefined' && syncEngine && typeof syncEngine.replaceState === 'function'){
-        try{ await syncEngine.replaceState(prevJournal); }catch(_journalError){}
+      if(checkpoint){
+        try{
+          if(JSON.stringify(await checkpoint.load())!==JSON.stringify(prevJournal))throw Error('JOURNAL_CHANGED');
+          if(loadPendingTicketsFallback())rollbackFailed.push('аварійна копія');
+          if(!rollbackFailed.length){await checkpoint.finishRecovery();engine.restoreBlocked=false;}
+        }catch(_error){rollbackFailed.push('журнал синхронізації');}
+      }else if(engine && typeof engine.replaceState==='function'){
+        try{await engine.replaceState(prevJournal);}catch(_journalError){rollbackFailed.push('журнал синхронізації');}
+      }
+      if(rollbackFailed.length && engine){
+        engine.restoreBlocked=true;
+        if(typeof document!=='undefined'&&document.body)document.body.textContent='Не вдалося повернути: '+rollbackFailed.join(', ')+'. Перезапустіть для відновлення з контрольної точки.';
       }
       return {ok:false, errors, ticketCount:tickets.length, shiftCount:shifts.length, rollbackFailed};
     }
@@ -842,7 +888,7 @@ if(typeof window !== 'undefined'){
     if(result.ticketCount !== null) lines.push(`Заявок у локальній базі: ${result.ticketCount}`);
     if(result.shiftCount !== null) lines.push(`Змін у локальній базі: ${result.shiftCount}`);
     if(backupKey) lines.push(`Резервна копія до відновлення: ${backupKey}`);
-    if(!result.ok && result.errors && result.errors.length) lines.push(`Помилка застосування: ${result.errors.join(', ')}. Локальний стан повернуто, доступна резервна копія.`);
+    if(!result.ok && result.errors && result.errors.length) lines.push(`Помилка застосування: ${result.errors.join(', ')}. Перевірте результат відкату й резервну копію.`);
     if(!result.ok && result.rollbackFailed && result.rollbackFailed.length) lines.push(`Не вдалося повернути на диск: ${result.rollbackFailed.join(', ')}. Відновіть стан із резервної копії нижче.`);
     if(result.ok) lines.push('Дані збережено локально та не відправлено повторно в Google Sheets.');
     openModal(title, `<div class="report-text">${lines.map(escapeHtml).join('<br>')}</div><button type="button" class="btn btn-accent btn-block" style="margin-top:12px;" data-modal-cancel>Гаразд</button>`, {
@@ -981,6 +1027,7 @@ if(typeof window !== 'undefined'){
       skipCloud: baselineResult.skipCloud
     });
 
+    if(syncEngine?.restoreBlocked && applied.rollbackFailed.length){showToast('Відновлення не вдалося. Не підтверджено відкат: '+applied.rollbackFailed.join(', '));return;}
     if(typeof renderTicketsScreen === 'function') renderTicketsScreen();
     if(typeof renderShiftsScreen === 'function') renderShiftsScreen();
     if(typeof renderSettingsScreen === 'function') renderSettingsScreen();

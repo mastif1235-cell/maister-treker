@@ -1,0 +1,34 @@
+'use strict';
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+ const projection=await import('../js/dispatcher-report-projection.mjs');
+ const store=new Map(),sent=[];
+ const c=vm.createContext({TextEncoder,console,Date:class extends Date{constructor(...a){super(...(a.length?a:[2027,0,2,12]));}},
+  MTDispatcherReportCore:require('../js/dispatcher-report-core'),MTSingleWriterLock:{warn:()=>true,canWrite:()=>true},tickets:[],shifts:[],navigator:{onLine:true},settings:{tgBotToken:'test',tgMyChatId:'sandbox'},showToast(){},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+ for(const f of ['core-utils','finance-utils','report-utils','tickets-domain','calendar-stats-render','reports-domain','photo-telegram-domain'])vm.runInContext(fs.readFileSync('js/'+f+'.js','utf8'),c);
+ c.projection=projection;vm.runInContext('mtLocalReportProjection=projection',c);
+ c.tickets=['31.12.2026','01.01.2027','02.01.2026'].map((date,i)=>({id:'fixture-'+i,type:'Підключення',content:'📋 ЗАЯВКА: ПІДКЛЮЧЕННЯ',tags:['підключення'],equipment:[],sum:100*(i+1),date,payment:'Готівка',photos:['idb:sample']}));
+ const before=JSON.stringify(c.tickets);
+ assert.equal(c.shiftReportAnchor('year','29.02.2024',1),'01.01.2025');
+ const w=c.reportPeriodWindow('year','01.01.2027');
+ assert.equal(c.reportFormatDate(w.end),'31.12.2027');assert.equal(c.reportFormatDate(w.start),'01.01.2027');
+ const els={};c.document={getElementById:id=>els[id]??=( {style:{}} )};
+ c.currentTicketDate='01.01.2027';c.dispatcherForwardText=t=>t;
+ await c.renderReport('year');assert.match(els.reportOutput.innerHTML,/2027/);assert.match(els.reportOutput.innerHTML,/200/);assert.doesNotMatch(els.reportOutput.innerHTML,/2026/);
+ c.sendToTelegramChat=async(id,text)=>{sent.push(text);return {ok:true}};
+ await Promise.all([c.maybeSendMonthlyTelegramReport(),c.maybeSendMonthlyTelegramReport()]);
+ await c.sendMonthlyTelegramReportNow();assert.equal(sent.length,1);assert.match(sent[0],/ГРУДЕНЬ 2026/);assert.match(sent[0],/ONU на підключеннях — 1 шт/);
+ store.clear();c.sendToTelegramChat=async()=>{sent.push('unknown');return {ok:false}};
+ await c.maybeSendMonthlyTelegramReport();await c.maybeSendMonthlyTelegramReport();assert.equal(sent.length,2);
+ c.openConfirmModal=async()=>false;await c.sendMonthlyTelegramReportNow();assert.equal(sent.length,2);
+ c.openConfirmModal=async()=>true;c.sendToTelegramChat=async()=>{sent.push('rejected');return {ok:false,rejected:true}};
+ await c.sendMonthlyTelegramReportNow();assert.equal(sent.length,3);
+ c.sendToTelegramChat=async()=>{sent.push('confirmed');return {ok:true}};
+ await c.maybeSendMonthlyTelegramReport();await c.maybeSendMonthlyTelegramReport();assert.equal(sent.length,4);
+ const app=fs.readFileSync('app.js','utf8');
+ Object.assign(c,{window:{__mtAppInitDone:true},renderTicketsScreen(){},renderCalendar(){},renderShiftsScreen(){},currentShiftDate:'31.12.2026',currentTicketDate:'31.12.2026',statsViewDate:new Date(2026,11,1)});
+ vm.runInContext(app.slice(app.indexOf('let mtLastLocalDay'),app.indexOf('let currentTicketDate'))+";mtLastLocalDay='31.12.2026';mtResumeCalendar()",c);
+ assert.equal(c.currentTicketDate,'02.01.2027');assert.equal(c.statsViewDate.getFullYear(),2027);
+ assert.equal(JSON.stringify(c.tickets),before);
+ console.log('PASS annual report, January catch-up, ONU parity, rollover, lost ACK and explicit rejection');
+})().catch(e=>{console.error(e);process.exitCode=1});

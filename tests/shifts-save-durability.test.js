@@ -42,35 +42,38 @@ function harness(options={}){
 
 (async()=>{
   const normal=harness();
-  assert.equal(await normal.context.saveShifts(),true,'normal save reports success');
-  assert.deepEqual(normal.journal,[['shift',1,1]],'shift diff is journaled before persistence');
+  assert.equal(await normal.context.saveShiftsSafely(),true,'normal save reports success');
+  assert.deepEqual(normal.journal,[['shift',1,1]],'shift diff is journaled');
   assert.equal(JSON.parse(normal.storage.values.get('shifts')).length,1,'shifts are persisted');
   assert.notEqual(normal.context.syncShiftsSnapshot,normal.snapshotRef,'sync snapshot advances after a durable write');
   assert.equal(normal.toasts.length,0,'happy path stays silent');
 
   const quota=harness({failKeys:['shifts']});
-  assert.equal(await quota.context.saveShifts(),true,'emergency copy counts as saved');
-  assert.equal(JSON.parse(quota.storage.values.get('pendingShiftsFallback')).length,1,'emergency copy is written to localStorage');
-  assert.match(quota.toasts[0],/аварійну копію/,'user is told the emergency copy was used');
+  assert.equal(await quota.context.saveShiftsSafely(),true,'emergency copy counts as saved');
+  assert.equal(JSON.parse(quota.storage.values.get('mtConfirmedShiftsFallbackV1')).rows.length,1,'emergency copy is written to localStorage');
+  const restart=x=>harness({initial:Object.fromEntries(x.storage.values)}).context.loadShiftsWithFallback();
+  for(const x of [normal,quota])assert.deepEqual(restart(x),x.context.shifts);
 
   const dead=harness({failAll:true});
-  assert.equal(await dead.context.saveShifts(),false,'complete storage failure is reported as a failure');
+  assert.equal(await dead.context.saveShiftsSafely(),false,'complete storage failure is reported as a failure');
   assert.match(dead.toasts[0],/Не вдалося зберегти зміни/,'user is warned not to close the app');
-  assert.notEqual(dead.context.syncShiftsSnapshot,dead.snapshotRef,'snapshot still advances when only local storage failed');
+  assert.equal(dead.context.syncShiftsSnapshot,dead.snapshotRef);
+  assert.equal(dead.journal.length,0);
 
   const journalDown=harness({journalFails:true});
-  assert.equal(await journalDown.context.saveShifts(),true,'local data is persisted even when the sync journal fails');
+  assert.equal(await journalDown.context.saveShiftsSafely(),true,'local data is persisted even when the sync journal fails');
   assert.equal(journalDown.context.syncShiftsSnapshot,journalDown.snapshotRef,'snapshot does not advance when the diff was not journaled');
-  assert.equal(journalDown.toasts.length,0,'journal failure is logged, not shown as a storage warning');
+  assert.match(journalDown.toasts[0],/чергу синхронізації не записано/);
+  assert.deepEqual(restart(journalDown),journalDown.context.shifts);
 
   const reader=harness({lock:false});
-  assert.equal(await reader.context.saveShifts(),false,'read-only tab refuses to write');
+  assert.equal(await reader.context.saveShiftsSafely(),false,'read-only tab refuses to write');
   assert.equal(reader.storage.writes.length,0,'read-only tab performs no localStorage writes');
 
   const safe=harness();
-  safe.context.saveShifts=()=>Promise.reject(new Error('boom'));
+  safe.context.saveShiftList=()=>Promise.reject(new Error('boom'));
   assert.equal(await safe.context.saveShiftsSafely(),false,'saveShiftsSafely resolves false instead of rejecting');
-  assert.match(safe.toasts[0],/Не вдалося зберегти зміни/,'saveShiftsSafely warns the user');
+  assert.match(safe.toasts[0],/Не вдалося завершити збереження змін/,'saveShiftsSafely warns the user');
 
   const recovery=harness({initial:{pendingShiftsFallback:JSON.stringify([{id:'s9',date:'02.09.2026',hours:5,coworker:'Сам'}])}});
   assert.deepEqual(recovery.context.loadShiftsWithFallback().map(shift=>shift.id),['s9'],'emergency copy is adopted when the main key is empty');

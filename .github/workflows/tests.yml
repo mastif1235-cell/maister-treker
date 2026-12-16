@@ -24,9 +24,4 @@ jobs:
           node-version: 22
 
       - name: Run existing tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          for test_file in tests/*.test.js; do
-            node "$test_file"
-          done
+        run: npm run test:unit

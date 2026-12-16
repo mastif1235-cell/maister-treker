@@ -133,6 +133,10 @@ function storedSettings(ctx){
   await fresh.mtSettingsSecretsFlushPending();
   assert.equal((await fresh.mtSettingsSecretsVaultRead()).tgBotToken, TOKEN, 'vault отримав токен з чистого старту');
 
+  const volatile=degraded.mtSettingsSecretsPreparePersist({tgBotToken:'NEW',syncHmacSecret:'NEW',aiBearerToken:'NEW',dispatcherHmacSecret:'NEW'});
+  assert.equal(volatile.syncHmacSecret,HMAC);
+  assert.equal(volatile.tgBotToken,TOKEN);
+  assert.ok(!JSON.stringify(volatile).includes('NEW'));
   /* 6. Інтеграція: app.js відновлює секрети ДО sync engine; index.html/sw.js підключають модуль */
   const restoreIdx = appSource.indexOf('mtSettingsSecretsRestoreIntoSettings');
   const transportIdx = appSource.indexOf('MTSyncTransport.create');

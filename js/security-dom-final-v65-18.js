@@ -94,7 +94,7 @@ if(typeof startMacScan==='function'){
     const addResultButton=(rawValue)=>{
       const raw=String(rawValue||'').slice(0,512);
       if(!raw || macScanSeen.has(raw)) return;
-      const mac=String(normalizeMac(raw)||'').slice(0,64);
+      const mac=mtFullMac(raw);if(!mac)return;
       const btn=document.createElement('button');
       btn.type='button';
       btn.className='btn btn-block';
@@ -111,7 +111,7 @@ if(typeof startMacScan==='function'){
 
       btn.addEventListener('click',()=>{
         const input=document.getElementById('f_mac');
-        if(input) input.value=mac;
+        if(input){input.value=mac;input.dispatchEvent(new Event('input',{bubbles:true}));}
         showToast(`Обрано: ${mac}`);
         stopMacScan();
       });

@@ -60,9 +60,14 @@ function openImportModal(){
   `, {onOpen:()=>{
     document.getElementById('importRunBtn').onclick = async ()=>{
       const text = document.getElementById('importTextarea').value;
-      const count = await runBulkImport(text);
+      const button=document.getElementById('importRunBtn');
+      if(button.disabled)return;
+      button.disabled=true;
+      let count;
+      try{count=await runBulkImport(text);}finally{button.disabled=false;}
+      if(count===null||!button.isConnected)return;
       const stats=mtLastBulkImportStats||{imported:count,duplicates:0,rejected:0};
-      closeModal();
+      if(!stats.rejected)closeModal();
       const extras=[];
       if(stats.duplicates) extras.push(`дублікати (уже є в базі): ${stats.duplicates}`);
       if(stats.rejected) extras.push(`відхилено битих блоків: ${stats.rejected}`);
@@ -73,13 +78,26 @@ function openImportModal(){
 }
 
 
+async function mtBulkSave(){
+  let ok=false;
+  try{ok=await saveTickets();}catch(_error){}
+  if(!ok || (typeof loadPendingTicketsFallback==='function'&&loadPendingTicketsFallback())){
+    showToast(ok?'Зміни є лише в аварійній копії. Не закривайте застосунок.':'Запис не підтверджено. Не закривайте застосунок, звільніть місце й повторіть.');
+    return false;
+  }
+  if(typeof syncTicketsSnapshot!=='undefined' && syncEngine && JSON.stringify(syncTicketsSnapshot)!==JSON.stringify(tickets)){
+    showToast('Збережено локально. Запис черги не підтверджено.');return false;
+  }
+  return true;
+}
+
 async function dedupTickets(){
   if(!await openConfirmModal({title:'Прибрати дублікати заявок?',message:'Буде знайдено заявки з однаковою датою, часом і текстом та залишено тільки одну копію кожної. Перед цим створюється локальний знімок бази.',confirmLabel:'Прибрати дублікати',danger:true})) return;
-  backupLocalData();
   const result=MTTicketTime.deduplicateTickets(tickets,Date.now());
   if(result.removedIds.length === 0){ showToast(result.ambiguousCount?'Неоднозначні дублікати залишено без змін':'Дублікатів не знайдено'); return; }
+  if(!await backupLocalData())return;
   tickets = result.tickets;
-  saveTickets();
+  if(!await mtBulkSave()){renderTicketsScreen();return;}
   renderTicketsScreen();
   showToast(`Видалено дублікатів: ${result.removedIds.length}${result.ambiguousCount?`; неоднозначних залишено: ${result.ambiguousCount}`:''}. Синхронізація з хмарою...`);
   if(getScriptUrl()){
@@ -92,7 +110,7 @@ async function dedupTickets(){
 
 async function repairCorruptedTickets(){
   if(!await openConfirmModal({title:'Полагодити заявки?',message:'Буде знайдено заявки з битими id/датою (залишились від старих тестів синхронізації). Текст заявок не зміниться, але id та дата таких записів буде перезаписано.',confirmLabel:'Полагодити',danger:true})) return;
-  backupLocalData();
+  if(!await backupLocalData())return;
   // Розпізнаємо зіпсовані записи: id виглядає як рядок з toString() дати
   // JS (напр. "Fri Jul 10 2026 00:00:00 GMT+0300 (...)"). Такий рядок
   // МОЖНА розпарсити назад через new Date(...) — і саме так ми
@@ -132,7 +150,7 @@ async function repairCorruptedTickets(){
       unfixable++;
     }
   });
-  saveTickets();
+  if(!await mtBulkSave()){renderTicketsScreen();return;}
   renderTicketsScreen();
   showToast(`Полагоджено: ${repaired}${unfixable ? `, не вдалось: ${unfixable}` : ''}. Синхронізація з хмарою...`);
   if(getScriptUrl()){
@@ -144,10 +162,15 @@ async function repairCorruptedTickets(){
 }
 
 function mtBulkImportKey(t){
-  // Ключ дедуплікації для імпорту: дата+час+довжина+крапки тексту+сума.
-  // Точного хешу не треба — імпорт із буфера обміну повторює рядки 1-в-1.
-  const c=String(t&&t.content||'');
-  return [t&&t.date,t&&t.time,c.length,c.slice(0,160),c.slice(-80),String(t&&t.sum||'')].join('\u0000');
+  return JSON.stringify([t?.date,t?.time,String(t?.content||'').replace(/\r\n?/g,'\n').trim(),String(t?.sum??0)]);
+}
+function mtImportAmount(content){
+  const line=content.match(/ВСЬОГО:[ \t\u00a0]*([^\r\n]*)/iu)||content.match(/Сума:[ \t\u00a0]*([^\r\n]*)/iu);
+  if(!line)return 0;
+  const money=line[1].trim().match(/^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:грн\.?|₴|UAH)?$/iu);
+  if(!money)return null;
+  const cents=Number(money[1].replace(/\s/g,''))*100+Number((money[2]||'').padEnd(2,'0'));
+  return Number.isSafeInteger(cents)?cents/100:null;
 }
 function mtBulkImportDateIsValid(date){
   const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(date||''));
@@ -190,8 +213,8 @@ async function runBulkImport(text){
     // Реальна дата, а не лише формат: 31.02.2026 не має народити «заявку».
     if(!mtBulkImportDateIsValid(b.date)){ mtLastBulkImportStats.rejected++; return; }
     if(content.length > MT_BULK_IMPORT_MAX_CONTENT){ mtLastBulkImportStats.rejected++; return; }
-    const sumMatch = content.match(/ВСЬОГО:\s*([\d\s]+)/i) || content.match(/Сума:\s*([\d\s]+)/i);
-    const sum = sumMatch ? Number(sumMatch[1].replace(/\s/g,'')) : 0;
+    const sum=mtImportAmount(content);
+    if(sum===null){mtLastBulkImportStats.rejected++;return;}
     const timeMatch = content.match(/(\d{2}:\d{2})/);
     const t = blankTicketObject();
     // Стабільний унікальний id замість Date.now()+лічильника: числові id
@@ -213,14 +236,10 @@ async function runBulkImport(text){
   });
   mtLastBulkImportStats.imported=imported;
   mtLastBulkImportStats.duplicates=duplicates;
-  saveTickets();
-  // NEW: раніше кожна імпортована заявка відправлялась окремим addTicket без
-  // очікування відповіді й БЕЗ оновлення t.synced — вони назавжди лишались
-  // "не синхронізовано" локально, хоча текст (наприклад) уже міг піти в
-  // таблицю. Тепер після імпорту робимо один спільний синк і чесно
-  // проставляємо реальний статус усім щойно доданим заявкам.
+  if(!await mtBulkSave()){mtLastBulkImportStats.imported=0;return null;}
   if(imported && getScriptUrl() && syncEngine){
-    const ok = await syncEngine.flush();
+    try{if(!await syncEngine.flush())showToast('Збережено локально. Перевірте чергу синхронізації.');}
+    catch(_error){showToast('Збережено локально. Синхронізація не завершена.');}
   }
   return imported;
 }/* ---- Звіти ---- */
@@ -233,7 +252,8 @@ function openReportModal(){
       <button class="btn" data-rep="day">За день</button>
       <button class="btn" data-rep="week">За тиждень</button>
       <button class="btn" data-rep="month">За місяць</button>
-      <button class="btn" data-rep="all">За весь час</button>
+      <button class="btn" data-rep="year">За рік</button>
+      <button class="btn" style="grid-column:1/-1" data-rep="all">За весь час</button>
     </div>
     <div id="reportNavRow" style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
       <button type="button" class="btn" id="reportPrevBtn" aria-label="Попередній період" style="flex:0 0 46px;">←</button>
@@ -288,9 +308,12 @@ async function renderReport(range){
     list = ticketsForDate(anchorStr); title = `за ${anchorStr}`;
   } else if(range==='week'){
     const start = new Date(ref); start.setDate(start.getDate() - 6);
-    list = tickets.filter(t=>{ const d=parseDate(t.date); return d>=start && d<=ref; }); title = 'за останні 7 днів';
+    list = tickets.filter(t=>{ const d=parseDate(t.date); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='month'){
-    list = tickets.filter(t=>isSameMonth(t.date, ref)); title = 'за поточний місяць';
+    list = tickets.filter(t=>isSameMonth(t.date, ref)); title = 'за '+reportPeriodLabel(range,anchorStr);
+  } else if(range==='year'){
+    list=tickets.filter(t=>reportParseDate(t.date)?.getFullYear()===ref.getFullYear());
+    title='за '+reportPeriodLabel(range,anchorStr);
   } else {
     list = [...tickets]; title = 'за весь час';
   }

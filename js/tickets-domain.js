@@ -60,6 +60,11 @@ async function retrySyncQueue(){
   // Ручний повтор має бути видимим: показуємо стан одразу, а якщо flush уже
   // виконується — чекаємо саме його, не запускаючи другий паралельний.
   const runningLoop = syncEngine.loop || null;
+  if(!runningLoop && !syncEngine.pendingCount()){
+    showToast('У черзі немає записів · доставку змін не підтверджено');
+    renderSyncQueueBanner();
+    return;
+  }
   const previousLabel = retryBtn.textContent;
   retryBtn.disabled = true;
   retryBtn.textContent = 'Синхронізація…';
@@ -94,7 +99,9 @@ async function retrySyncQueue(){
     }
   }
   renderTicketsScreen();
-  showToast(ok ? 'Усе синхронізовано ✅' : (reason || `Залишилось не синхронізовано: ${syncEngine.pendingCount()}`), reason ? 6000 : 2200);
+  const missing=tickets.some(t=>t.localJournalMissing);
+  showToast(missing ? 'Запис частини змін у журнал не підтверджено. Перевірте локальні заявки.' :
+    ok ? 'Обробку черги завершено' : (reason || `Залишилось не синхронізовано: ${syncEngine.pendingCount()}`), reason ? 6000 : 2200);
 }
 
 function ticketFromConflictServer(serverTicket, current){
@@ -190,9 +197,10 @@ function renderMainTicketList(){
   const q = searchQuery.trim().toLowerCase();
 
   if(q){
-    const qDigits = q.replace(/\D/g,''); // NEW: пошук за цифрами телефону — окремо від тексту нижче
+    const macQuery=mtFullMac(q);
+    const qDigits = macQuery&&!/^\d+$/.test(q)?'':q.replace(/\D/g,''); // NEW: пошук за цифрами телефону — окремо від тексту нижче
     list = tickets.filter(t =>
-      (t.content||'').toLowerCase().includes(q) ||
+      (macQuery&&mtMacMatches(t,macQuery)) || (t.content||'').toLowerCase().includes(q) ||
       (t.date||'').includes(q) ||
       (t.tags||[]).some(tag=>tag.toLowerCase().includes(q)) ||
       (t.city||'').toLowerCase().includes(q) ||
@@ -586,7 +594,14 @@ async function copyTicketCardText(id){
 const MONTH_NAMES = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const DOW_NAMES = ['Пн','Вт','Ср','Чт','Пт','Сб','Нд'];
 function renderCalendar(){
-  document.getElementById('calMonthLabel').textContent = `${MONTH_NAMES[calendarViewDate.getMonth()]} ${calendarViewDate.getFullYear()}`;
+  const yearPicker=document.getElementById('ticketYear');
+  document.getElementById('calMonthLabel').textContent = MONTH_NAMES[calendarViewDate.getMonth()];
+  if(yearPicker){
+    const years=new Set([new Date().getFullYear(),calendarViewDate.getFullYear()]);
+    for(const t of tickets){const match=/[.](\d{4})$/.exec(t.date);if(match)years.add(Number(match[1]));}
+    yearPicker.replaceChildren(...[...years].sort((a,b)=>b-a).map(y=>new Option(String(y),String(y))));
+    yearPicker.value=String(calendarViewDate.getFullYear());
+  }
   const grid = document.getElementById('calGrid');
   const year = calendarViewDate.getFullYear(), month = calendarViewDate.getMonth();
   const todayStr = formatDate(new Date());

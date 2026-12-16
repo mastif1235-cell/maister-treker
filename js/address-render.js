@@ -1,11 +1,18 @@
 /* ---- Пасивний рендеринг навігатора адресів і профілю абонента ----
    Будує дані та HTML без обробників, мережі або зміни стану. */
 
-function buildAddressTree(){
+function buildAddressTree(order){
   const tree = new Map(); // city -> Map(street -> Set(house))
-  tickets.forEach(t=>{
+  tickets.forEach((t,index)=>{
     const city = (t.city||'').trim();
     const street = (t.street||'').trim();
+    if(order){
+      if(order.level==='city')order.latest.set(city,index);
+      if(city===order.city){
+        if(order.level==='street')order.latest.set(street,index);
+        if(order.level==='house'&&street===order.street)order.latest.set((t.house||'').trim()||'(без номера)',index);
+      }
+    }
     if(!city || !street) return;
     if(!tree.has(city)) tree.set(city, new Map());
     const streetsMap = tree.get(city);
@@ -37,10 +44,6 @@ function addrNavBreadcrumbHtml(){
   if(addrNavState.house && (addrNavState.level==='profiles' || addrNavState.level==='tickets')) crumbs.push(`<span class="chip addr-nav-crumb" data-crumb="profiles" style="cursor:pointer;">буд. ${escapeHtml(addrNavState.house)}</span>`);
   return `<div class="row wrap addr-nav-breadcrumb">${crumbs.join('')}</div>`;
 }
-
-function ticketInsertionKey(ticket){return tickets.indexOf(ticket);}
-function newestTicketInsertion(list=[]){return list.reduce((latest,ticket)=>Math.max(latest,ticketInsertionKey(ticket)),-1);}
-function newestAddressPartIndex(match){for(let index=tickets.length-1;index>=0;index--)if(match(tickets[index]))return index;return-1;}
 
 function addrNavTitle(){
   const tree = buildAddressTree();
@@ -205,25 +208,27 @@ function addrAbonentProfileHtml(list, keySuffix=''){
 function addrNavResultsAreaHtml(){
   const query = addrNavSearchQuery.trim().toLocaleLowerCase('uk');
   const matches = value => !query || value.toLocaleLowerCase('uk').includes(query);
-  const tree = buildAddressTree();
+  const latest=new Map();
+  const tree=buildAddressTree({...addrNavState,latest});
+  const byNewest=(a,b)=>latest.get(b)-latest.get(a);
   let bodyHtml = addrNavBreadcrumbHtml();
 
   if(addrNavState.level==='city'){
-    const cities = [...tree.keys()].filter(matches).sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===b)-newestAddressPartIndex(t=>(t.city||'').trim()===a));
+    const cities = [...tree.keys()].filter(matches).sort(byNewest);
     bodyHtml += cities.length ? cities.map(city=>`
       <button type="button" class="btn btn-block addr-nav-city-btn" data-city="${escapeHtml(city)}" style="justify-content:space-between; margin-bottom:6px;">
         <span>${escapeHtml(city)}</span><span style="opacity:.6; font-weight:400;">${tree.get(city).size} вул. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;"><div class="es-icon">🗺️</div>${query?'Населених пунктів не знайдено':'Ще немає заявок зі структурованою адресою'}</div>`;
   } else if(addrNavState.level==='street'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
-    const streets = [...streetsMap.keys()].filter(matches).sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===b)-newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===a));
+    const streets = [...streetsMap.keys()].filter(matches).sort(byNewest);
     bodyHtml += streets.length ? streets.map(street=>`
       <button type="button" class="btn btn-block addr-nav-street-btn" data-street="${escapeHtml(street)}" style="justify-content:space-between; margin-bottom:6px;">
         <span>${escapeHtml(street)}</span><span style="opacity:.6; font-weight:400;">${streetsMap.get(street).size} буд. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Вулиць не знайдено</div>`;
   } else if(addrNavState.level==='house'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
-    const houses = [...(streetsMap.get(addrNavState.street) || new Set())].filter(matches).sort((a,b)=>newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===addrNavState.street&&((t.house||'').trim()||'(без номера)')===b)-newestAddressPartIndex(t=>(t.city||'').trim()===addrNavState.city&&(t.street||'').trim()===addrNavState.street&&((t.house||'').trim()||'(без номера)')===a));
+    const houses = [...(streetsMap.get(addrNavState.street) || new Set())].filter(matches).sort(byNewest);
     bodyHtml += houses.length ? houses.map(house=>`
       <button type="button" class="btn btn-block addr-nav-house-btn" data-house="${escapeHtml(house)}" style="justify-content:space-between; margin-bottom:6px;">
         <span>буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
@@ -232,8 +237,10 @@ function addrNavResultsAreaHtml(){
     // NEW: у будинку кілька квартир з різними абонентами — показуємо список
     // профілів (не одразу картки), тап на профіль веде всередину до нього.
     const groups = getApartmentGroupsForHouse(addrNavState.city, addrNavState.street, addrNavState.house);
+    const position=new Map(tickets.map((t,i)=>[t,i]));
+    const newest=list=>position.get(list[list.length-1]);
     const entries = [...groups.entries()].filter(([apartment])=>matches(apartment)).sort((a,b)=>{
-      return newestTicketInsertion(b[1])-newestTicketInsertion(a[1]);
+      return newest(b[1])-newest(a[1]);
     });
     bodyHtml += entries.length ? entries.map(([aptKey, aptList])=>{
       const addrLabel = aptKey!=='(без кв.)' ? `кв. ${aptKey}` : `буд. ${addrNavState.house}`;

@@ -12,7 +12,7 @@ assert.match(ui,/confirmBtn\.disabled=true;cancelBtn\.disabled=true/,'double sub
 assert.match(address,/typeof mtModalCleanup==='function'/,'direct modal close removes lifecycle listeners');
 
 const clear=settings.slice(settings.indexOf("document.getElementById('clearAllBtn')"),settings.indexOf('bindSettingsCatalogControls'));
-assert.ok(clear.indexOf('await openConfirmModal')<clear.indexOf('tickets = []; shifts = []'),'cancel occurs before any wipe mutation');
+assert.ok(0<=clear.indexOf('await openConfirmModal') && clear.indexOf('await openConfirmModal')<clear.indexOf('if(!await backupLocalData())return;') && clear.indexOf('if(!await backupLocalData())return;')<clear.indexOf('tickets = [];') && clear.indexOf('tickets = [];')<clear.indexOf('shifts=[];'),'cancel occurs before any wipe mutation');
 assert.doesNotMatch(clear,/\bconfirm\s*\(/,'wipe no longer uses browser confirm');
 const lock=settings.slice(settings.indexOf("document.getElementById('appLockToggle')"),settings.indexOf("document.getElementById('appLockChangePwBtn')"));
 assert.ok(lock.indexOf('await openConfirmModal')<lock.indexOf('settings.appLockEnabled = false'),'lock state changes only after explicit confirm');

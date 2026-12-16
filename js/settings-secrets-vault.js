@@ -17,7 +17,7 @@
 
    Безпечна деградація: якщо IndexedDB/WebCrypto недоступні (приватний
    режим без IDB, дуже старий WebView), модуль НЕ витирає plaintext —
-   збереження йде старим шляхом, щоб існуючий токен не втратився.
+   нові значення залишаються в пам’яті до перевірки сховища.
    Міграція повторюється при кожному наступному старті.
    ===================================================================== */
 
@@ -94,10 +94,14 @@ function mtSettingsSecretsScheduleVaultWrite(secrets){
 }
 async function mtSettingsSecretsFlushPending(){
   if(!mtSettingsSecretsPending) return true;
-  if(mtSettingsSecretsWriting) { try{ await mtSettingsSecretsWriting; }catch(_e){} }
+  while(mtSettingsSecretsWriting){try{await mtSettingsSecretsWriting;}catch(_e){}}
+  if(!mtSettingsSecretsPending)return true;
   const values = mtSettingsSecretsPending;
   const writing = (async () => {
-    const ok = await mtSettingsSecretsVaultWrite(values);
+    const written=await mtSettingsSecretsVaultWrite(values);
+    const check=written && await mtSettingsSecretsVaultRead();
+    const ok=!!check && MT_SETTINGS_SECRET_KEYS.every(k=>check[k]===values[k]);
+    if(!ok && typeof showToast==='function')showToast('Запис ключів не підтверджено. Не закривайте застосунок.');
     // Знімаємо pending лише якщо значення не оновились поки тривав запис.
     if(ok && mtSettingsSecretsPending === values) mtSettingsSecretsPending = null;
     return ok;
@@ -106,11 +110,7 @@ async function mtSettingsSecretsFlushPending(){
   try{ return await writing; }finally{ if(mtSettingsSecretsWriting === writing) mtSettingsSecretsWriting = null; }
 }
 
-/* Синхронний хук для saveSettings(): повертає копію settings для
-   localStorage і планує запис справжніх значень у vault. Поки vault не
-   синхронізований або недоступний — повертає джерело без змін (стара
-   поведінка): plaintext витирається лише після успішної міграції, тому
-   існуючий токен не може загубитись при оновленні застосунку. */
+// Preserve only existing migration inputs until verified encryption.
 function mtSettingsSecretsPreparePersist(source){
   if(mtSettingsSecretsVaultSynced && mtSettingsSecretsVaultAvailable()){
     mtSettingsSecretsScheduleVaultWrite(mtSettingsSecretsExtract(source));
@@ -121,9 +121,12 @@ function mtSettingsSecretsPreparePersist(source){
   let old;
   try{ old=JSON.parse(localStorage.getItem('settings')||'{}'); }
   catch(_error){ throw new Error('SETTINGS_READ_FAILED'); }
-  for(const key of ['dispatcherHmacSecret','aiBearerToken']){
+  let volatile=false;
+  for(const key of MT_SETTINGS_SECRET_KEYS){
+    if((source[key]||'')!==(old?.[key]||''))volatile=true;
     if(key in persisted) persisted[key]=old?.[key]||'';
   }
+  if(volatile && typeof showToast==='function')showToast('Захищене сховище недоступне. Змінені ключі діють лише до перезапуску.');
   return persisted;
 }
 
@@ -157,9 +160,6 @@ async function mtSettingsSecretsRestoreIntoSettings(){
   const verified = written && await mtSettingsSecretsVaultRead();
   const ok = verified && MT_SETTINGS_SECRET_KEYS.every(key=>verified[key]===current[key]);
   if(!ok){
-    // Vault недоступний/зламався — лишаємось у legacy-режимі: saveSettings()
-    // продовжує писати plaintext, токен не втрачається, міграція повториться
-    // на наступному старті.
     mtSettingsSecretsVaultSynced = false;
     return false;
   }

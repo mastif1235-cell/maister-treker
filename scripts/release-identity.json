@@ -253,5 +253,10 @@
     "runtime": "runtime-9185",
     "fingerprint": "3e00fd118f78e22654242217c74b0ff568fca522764b385b3c08ddff2824864e",
     "assets": 8
+  },
+  "maister-treker-v9118-runtime-9186": {
+    "runtime": "runtime-9186",
+    "fingerprint": "ee869687bfa549d2ab4b835a4308bbdbc3d87a6c93006c50a6efef1dc28ed425",
+    "assets": 8
   }
 }
