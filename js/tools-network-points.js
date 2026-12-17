@@ -55,16 +55,53 @@ function toolsOpenNetworkPointEditor(id='',defaults={},options={}){
         const saveButton=document.getElementById('toolsPointSaveBtn');if(saveButton.disabled)return;saveButton.disabled=true;
         const now=new Date(),type=document.getElementById('toolsPointType').value,label=document.getElementById('toolsPointLabel').value.trim(),base={...existing,name:[type,label].filter(Boolean).join(' '),type,city:document.getElementById('toolsPointCity').value,street:document.getElementById('toolsPointStreet').value,house:document.getElementById('toolsPointHouse').value,label,lat:document.getElementById('toolsPointLat').value.replace(',','.'),lng:document.getElementById('toolsPointLng').value.replace(',','.'),note:document.getElementById('toolsPointNote').value};
         const normalized=MTToolsCore.normalizeNetworkPoint(base,now);if(!normalized){saveButton.disabled=false;showToast('Вкажіть коректні координати');return;}
-        const files=[...document.getElementById('toolsPointPhoto').files].slice(0,3),keys=(existing.photoKeys||[existing.photoKey]).filter(Boolean);
-        for(const file of files){const key=await toolsStoreCompressedPhoto(file);if(!key){showToast('Не вдалося зберегти фото');return;}keys.push(key);}normalized.photoKeys=[...new Set(keys)].slice(0,3);normalized.photoKey=normalized.photoKeys[0]||'';
-        const at=toolsNetworkPoints.findIndex(point=>point.id===normalized.id);if(at>=0)toolsNetworkPoints[at]=normalized;else toolsNetworkPoints.push(normalized);
-        if(!toolsSaveNetworkPoints()){saveButton.disabled=false;return;}document.getElementById('toolsScreenRoot')?.classList.remove('tools-map-editor-open');options.placement?.cancel?.();MTToolsMap.destroyPicker();closeModal();if(options.returnToLinking)toolsReturnToTicketLinking(normalized.id);else renderToolsScreen(options.returnView||'map');showToast('Точку збережено локально');await toolsSendNetworkPointTelegram(normalized,{updateExisting:!isNew});
+        const files=Array.from(document.getElementById('toolsPointPhoto').files||[]);
+        const keys=(existing.photoKeys||[existing.photoKey]).filter(Boolean);
+        const added=[];
+        let committed=false;
+        try{
+          if(keys.length+files.length>3){showToast('Об’єкт може мати до трьох фото. Виберіть менше.');return;}
+          for(const file of files){
+            const key=await toolsStoreCompressedPhoto(file);
+            if(!key)throw Error('PHOTO_FAILED');
+            added.push(key);
+          }
+          if(saveButton.isConnected===false)return;
+          normalized.photoKeys=[...new Set([...keys,...added])];
+          normalized.photoKey=normalized.photoKeys[0]||'';
+          const at=toolsNetworkPoints.findIndex(point=>point.id===normalized.id);
+          if(!isNew&&at<0)throw Error('POINT_CHANGED');
+          const next=toolsNetworkPoints.slice();
+          if(at>=0)next[at]=normalized;else next.push(normalized);
+          if(!toolsSaveNetworkPoints(next))return;
+          toolsNetworkPoints=next;
+          committed=true;
+        }catch(_error){showToast('Не вдалося зберегти точку та фото. Повторіть спробу.');return;}
+        finally{
+          saveButton.disabled=false;
+          if(!committed)for(const key of added){
+            try{if(!toolsPhotoKeyStillUsed(key,null))await deletePhotoKey(key);}catch(_error){showToast('Не вдалося очистити тимчасове фото');}
+          }
+        }
+        document.getElementById('toolsScreenRoot')?.classList.remove('tools-map-editor-open');options.placement?.cancel?.();MTToolsMap.destroyPicker();closeModal();if(options.returnToLinking)toolsReturnToTicketLinking(normalized.id);else renderToolsScreen(options.returnView||'map');showToast('Точку збережено локально');
       };
       document.getElementById('toolsPointSaveBtn').onclick=savePoint;
     }});
 }
 async function toolsSendNetworkPointTelegram(point,options={}){
   const current=toolsNetworkPoints.find(item=>String(item.id)===String(point?.id));if(!current)return false;
+  if(options.manual!==true)return false;
+  const destination=String(settings.tgBackupChatId||'').trim();
+  if(!destination||!settings.tgBotToken){showToast('Налаштуйте чат Telegram для цієї дії');return false;}
+  const linked=!!telegramNetworkMessageLink(current.telegramChatId,current.telegramMessageId);
+  if(linked&&String(current.telegramChatId)!==destination){
+    showToast('Чат змінився. Оновлення старої публікації заблоковано.');return false;
+  }
+  const snapshot=JSON.stringify(current);
+  if(!await openConfirmModal({title:'Передати мережеву точку?',message:'Чат '+destination+' отримає адресу, координати, опис і фото об’єкта «'+current.name+'».',confirmLabel:'Надіслати'}))return false;
+  if(!toolsNetworkPoints.includes(current)||snapshot!==JSON.stringify(current)||destination!==String(settings.tgBackupChatId||'').trim()){
+    showToast('Точка або одержувач змінилися. Перевірте ще раз.');return false;
+  }
   const hasReference=!!telegramNetworkMessageLink(current.telegramChatId,current.telegramMessageId);if(hasReference&&!options.updateExisting&&!options.republish)return true;
   if(toolsNetworkTelegramSending.has(current.id)){showToast('Відправлення вже виконується');return false;}toolsNetworkTelegramSending.add(current.id);
   try{
@@ -93,7 +130,7 @@ async function toolsSendNetworkPointTelegram(point,options={}){
   }finally{toolsNetworkTelegramSending.delete(current.id);}
 }
 function toolsStoreCompressedPhoto(file){
-  return new Promise(resolve=>{const reader=new FileReader();reader.onerror=()=>resolve(null);reader.onload=event=>{const image=new Image();image.onerror=()=>resolve(null);image.onload=async()=>{const scale=Math.min(1,800/image.width),canvas=document.createElement('canvas');canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);resolve(await storePhoto(canvas.toDataURL('image/jpeg',.72)));};image.src=event.target.result;};reader.readAsDataURL(file);});
+  return new Promise(resolve=>{const reader=new FileReader();reader.onabort=reader.onerror=()=>resolve(null);reader.onload=event=>{const image=new Image();image.onerror=()=>resolve(null);image.onload=async()=>{try{const scale=Math.min(1,800/image.width),canvas=document.createElement('canvas');canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);resolve(await storePhoto(canvas.toDataURL('image/jpeg',.72)));}catch(_error){resolve(null);}};image.src=event.target.result;};reader.readAsDataURL(file);});
 }
 function toolsPhotoKeyStillUsed(key,removedPointId){
   const inAnotherPoint=toolsNetworkPoints.some(point=>String(point.id)!==String(removedPointId)&&(point.photoKeys||[point.photoKey]).filter(Boolean).includes(key));
@@ -103,7 +140,7 @@ function toolsPhotoKeyStillUsed(key,removedPointId){
 async function toolsRemoveNetworkPointPhoto(pointId,key){
   const point=toolsNetworkPoints.find(item=>String(item.id)===String(pointId));if(!point||!(point.photoKeys||[point.photoKey]).filter(Boolean).includes(key))return false;
   const previous={...point,photoKeys:(point.photoKeys||[]).slice()},nextKeys=(point.photoKeys||[point.photoKey]).filter(Boolean).filter(value=>value!==key);point.photoKeys=nextKeys;point.photoKey=nextKeys[0]||'';point.updatedAt=new Date().toISOString();
-  if(!toolsSaveNetworkPoints()){Object.assign(point,previous);return false;}if(!toolsPhotoKeyStillUsed(key,pointId))await deletePhotoKey(key);await toolsSendNetworkPointTelegram(point,{updateExisting:true});closeModal();toolsOpenNetworkPointEditor(pointId);showToast('Фото видалено з об’єкта');return true;
+  if(!toolsSaveNetworkPoints()){Object.assign(point,previous);return false;}if(!toolsPhotoKeyStillUsed(key,pointId))await deletePhotoKey(key);closeModal();toolsOpenNetworkPointEditor(pointId);showToast('Фото видалено з об’єкта');return true;
 }
 function toolsDropDeletedNetworkPointFromDraft(id){
   // Заявка може бути відкрита в редакторі або лежати в чернетці: після
@@ -144,7 +181,7 @@ async function toolsOpenNetworkPhotoViewer(pointId,startIndex=0){
 }
 function toolsMoveNetworkPoint(id){
   const point=toolsNetworkPoints.find(item=>String(item.id)===String(id));if(!point)return;let picker=null;
-  openModal('Перемістити на карті',`<div id="toolsMovePointStatus" class="tools-map-status hidden"></div><div id="toolsMovePointMap" class="tools-map tools-map-picker"></div><div class="row wrap" style="margin-top:8px;"><button class="btn btn-accent" id="toolsMovePointSave" style="flex:1;">Зберегти нове місце</button><button class="btn" id="toolsMovePointCancel">Скасувати</button></div>`,{onClose:()=>{MTToolsMap.destroyPicker();closeModal();},onOpen:()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{picker=MTToolsMap.mountPicker(document.getElementById('toolsMovePointMap'),{initial:point,statusNode:document.getElementById('toolsMovePointStatus')});document.getElementById('toolsMovePointCancel').onclick=()=>{MTToolsMap.destroyPicker();closeModal();toolsShowNetworkPoint(point.id);};document.getElementById('toolsMovePointSave').onclick=async()=>{if(!picker?.hasChanged()){showToast('Перемістіть маркер або торкніться карти');return;}const next=picker.getPoint(),previous={lat:point.lat,lng:point.lng,updatedAt:point.updatedAt};point.lat=next.lat;point.lng=next.lng;point.updatedAt=new Date().toISOString();if(!toolsSaveNetworkPoints()){Object.assign(point,previous);return;}await toolsSendNetworkPointTelegram(point,{updateExisting:true});MTToolsMap.destroyPicker();closeModal();renderToolsScreen('map');showToast('✅ Нове місце збережено');};}))});
+  openModal('Перемістити на карті',`<div id="toolsMovePointStatus" class="tools-map-status hidden"></div><div id="toolsMovePointMap" class="tools-map tools-map-picker"></div><div class="row wrap" style="margin-top:8px;"><button class="btn btn-accent" id="toolsMovePointSave" style="flex:1;">Зберегти нове місце</button><button class="btn" id="toolsMovePointCancel">Скасувати</button></div>`,{onClose:()=>{MTToolsMap.destroyPicker();closeModal();},onOpen:()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{picker=MTToolsMap.mountPicker(document.getElementById('toolsMovePointMap'),{initial:point,statusNode:document.getElementById('toolsMovePointStatus')});document.getElementById('toolsMovePointCancel').onclick=()=>{MTToolsMap.destroyPicker();closeModal();toolsShowNetworkPoint(point.id);};document.getElementById('toolsMovePointSave').onclick=async()=>{if(!picker?.hasChanged()){showToast('Перемістіть маркер або торкніться карти');return;}const next=picker.getPoint(),previous={lat:point.lat,lng:point.lng,updatedAt:point.updatedAt};point.lat=next.lat;point.lng=next.lng;point.updatedAt=new Date().toISOString();if(!toolsSaveNetworkPoints()){Object.assign(point,previous);return;}MTToolsMap.destroyPicker();closeModal();renderToolsScreen('map');showToast('✅ Нове місце збережено');};}))});
 }
 function toolsShowNetworkPoint(id){
   const point=toolsNetworkPoints.find(item=>item.id===id);if(!point)return;
@@ -159,7 +196,7 @@ function toolsShowNetworkPoint(id){
     document.getElementById('toolsPointDeleteBtn').onclick=()=>toolsConfirmDeleteNetworkPoint(point.id);
     const openTelegramButton=document.getElementById('toolsPointTelegramOpenBtn');if(openTelegramButton)openTelegramButton.onclick=()=>window.open(telegramLink,'_blank','noopener');
     document.getElementById('toolsPointTelegramBtn').onclick=async event=>{
-      const button=event.currentTarget,oldText=button.textContent;button.disabled=true;button.textContent='Оновлення…';await toolsSendNetworkPointTelegram(point,{updateExisting:!!telegramLink});button.disabled=false;button.textContent=oldText;
+      const button=event.currentTarget,oldText=button.textContent;button.disabled=true;button.textContent='Оновлення…';await toolsSendNetworkPointTelegram(point,{manual:true,updateExisting:!!telegramLink});button.disabled=false;button.textContent=oldText;
     };
     document.querySelectorAll('.tools-linked-ticket').forEach(button=>button.onclick=()=>{closeModal();editTicket(button.dataset.ticketId);});
     const root=document.getElementById('toolsPointPhotoPreview'),photos=(point.photoKeys||[point.photoKey]).filter(Boolean);for(let index=0;index<photos.length;index++){const data=await resolvePhotoAsync(photos[index],null);if(root&&data)root.insertAdjacentHTML('beforeend',`<button class="tools-point-photo-view" data-photo-index="${index}" aria-label="Відкрити фото"><img src="${data}" alt="Фото точки"></button>`);}root?.querySelectorAll('.tools-point-photo-view').forEach(button=>button.onclick=()=>toolsOpenNetworkPhotoViewer(point.id,button.dataset.photoIndex));

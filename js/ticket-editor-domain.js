@@ -312,7 +312,7 @@ function updateCredParsedHint(){
   if(!hintEl) return;
   const cred = parseCredentials(document.getElementById('f_credRaw').value);
   hintEl.textContent = (cred.login || cred.password)
-    ? `✅ Логін: ${cred.login || '—'} · Пароль: ${cred.password || '—'}`
+    ? `✅ Логін: ${cred.login || '—'} · Пароль: ${cred.password ? '••••••' : '—'}`
     : '';
 }
 
@@ -680,10 +680,11 @@ function syncFormToState(){
 
 /* ---- Геолокація ---- */
 
-function setGeoLink(link,coords=null){
+function setGeoLink(link,coords=null,stamp=null){
+  Object.assign(calcState,stamp||MTToolsCore.geoStamp(coords,null,'link'));
   calcState.geoLink = String(link||'');
   if(coords){calcState.geoLat=Number(coords.lat.toFixed(6));calcState.geoLng=Number(coords.lng.toFixed(6));}
-  else if(!link){calcState.geoLat=null;calcState.geoLng=null;}
+  else{calcState.geoLat=null;calcState.geoLng=null;}
   formTouchedByUser = true; // NEW: модалка геолокації живе поза #calcForm, тож звичайний input/change-делегат її не бачить — без цього рядка чернетка з самою лише геолокацією (без інших полів) не зберігалась
   // Людиночитаний content перебудується з canonical coordinates під час
   // збереження заявки; тут змінюємо лише стан форми та його saved-state UI.
@@ -742,6 +743,34 @@ function openGeoPasteModal(headerMsg){
    на відміну від калькулятора, тут немає власного calcState, тож посилання
    застосовується одразу до всіх заявок за цією адресою (ids), як і решта
    полів профілю. */
+let mtProfileWriting=false;
+async function mtCommitProfile(ids,edit){
+  if(mtProfileWriting)return false;
+  const selected=new Set(ids.map(String));
+  const changes=[];
+  mtProfileWriting=true;
+  try{
+    for(let i=0;i<tickets.length;i++){
+      const original=tickets[i];
+      if(!selected.has(String(original.id)))continue;
+      const draft={...original};
+      edit(draft);
+      changes.push({i,original,draft});
+    }
+    if(!changes.length||changes.length!==selected.size)throw Error('PROFILE_CHANGED');
+    for(const row of changes)tickets[row.i]=row.draft;
+    if(!await saveTickets())throw Error('PROFILE_NOT_SAVED');
+    return true;
+  }catch(error){
+    for(const row of changes){
+      const i=tickets.indexOf(row.draft);
+      if(i>=0)tickets[i]=row.original;
+    }
+    showToast('Запис не підтверджено. Перевірте місце та активну вкладку. Дані форми залишено.');
+    return false;
+  }finally{mtProfileWriting=false;}
+}
+
 function openAbonentGeoEditModal(ids, currentLink){
   openModal(currentLink ? '✏️ Геолокація абонента' : '📍 Додати геолокацію', `
     <div style="font-size:13px; color:var(--text-dim); margin-bottom:10px;">
@@ -761,9 +790,8 @@ function openAbonentGeoEditModal(ids, currentLink){
     document.getElementById('abonentGeoOpenMapsBtn').onclick = ()=> window.open('https://www.google.com/maps', '_blank');
     document.getElementById('abonentGeoRefineBtn').onclick = ()=> openAbonentMapPointPicker(ids);
     const clearBtn = document.getElementById('abonentGeoClearBtn');
-    if(clearBtn) clearBtn.onclick = ()=>{
-      ids.forEach(id=>{ const t = tickets.find(x=>String(x.id)===String(id)); if(t){t.geoLink='';t.geoLat=null;t.geoLng=null;} });
-      saveTickets();
+    if(clearBtn) clearBtn.onclick = async()=>{
+      if(!await mtCommitProfile(ids,t=>{t.geoLink='';t.geoLat=null;t.geoLng=null;Object.assign(t,MTToolsCore.geoStamp(null));}))return;
       showToast('Геолокацію прибрано');
       renderAddressNav();
     };
@@ -771,8 +799,13 @@ function openAbonentGeoEditModal(ids, currentLink){
       const raw = document.getElementById('abonentGeoPasteInput').value.trim();
       if(!raw){ showToast('Встав посилання або координати'); return; }
       const result = prepareGeoInput(raw);
-      ids.forEach(id=>{ const t = tickets.find(x=>String(x.id)===String(id)); if(t){t.geoLink=result.link;if(result.coords){t.geoLat=Number(result.coords.lat.toFixed(6));t.geoLng=Number(result.coords.lng.toFixed(6));}} });
-      await saveTickets();
+      const stamp=MTToolsCore.geoStamp(result.coords,null,'link');
+      if(!await mtCommitProfile(ids,t=>{
+        t.geoLink=result.link;
+        Object.assign(t,stamp);
+        t.geoLat=result.coords?Number(result.coords.lat.toFixed(6)):null;
+        t.geoLng=result.coords?Number(result.coords.lng.toFixed(6)):null;
+      }))return;
       if(result.needsPicker){
         const status = document.getElementById('abonentGeoShortLinkStatus');
         status.textContent = 'Посилання збережено, але координати не визначено';
@@ -799,16 +832,14 @@ function openAbonentNoteEditModal(ids, currentNote){
     </div>
   `, {onClose: renderAddressNav, onOpen: ()=>{
     const clearBtn = document.getElementById('abonentNoteClearBtn');
-    if(clearBtn) clearBtn.onclick = ()=>{
-      ids.forEach(id=>{ const t = tickets.find(x=>String(x.id)===String(id)); if(t) t.abonentNote=''; });
-      saveTickets();
+    if(clearBtn) clearBtn.onclick = async()=>{
+      if(!await mtCommitProfile(ids,t=>{t.abonentNote='';}))return;
       showToast('Примітку прибрано');
       renderAddressNav();
     };
-    document.getElementById('abonentNoteSaveBtn').onclick = ()=>{
+    document.getElementById('abonentNoteSaveBtn').onclick = async()=>{
       const val = document.getElementById('abonentNoteEditInput').value.trim();
-      ids.forEach(id=>{ const t = tickets.find(x=>String(x.id)===String(id)); if(t) t.abonentNote=val; });
-      saveTickets();
+      if(!await mtCommitProfile(ids,t=>{t.abonentNote=val;}))return;
       showToast('✅ Примітку збережено');
       renderAddressNav();
     };
@@ -872,6 +903,11 @@ async function saveTicketFromForm(e){
   try{
   syncFormToState();
   if(!mtEditingTargetPresent())return;
+  const originalGeo=mtHasEditingId()?tickets.find(t=>String(t.id)===String(editingTicketId)):null;
+  if(originalGeo&&['city','street','house','apartment'].some(k=>String(originalGeo[k]||'')!==String(calcState[k]||''))&&
+     (calcState.geoLink||calcState.geoLat!=null)&&['geoLink','geoLat','geoLng'].every(k=>originalGeo[k]===calcState[k])){
+    if(!await openConfirmModal({title:'Адреса змінилася',message:'Залишити попередні координати? Якщо це інше місце, поверніться до форми й уточніть або приберіть точку.',confirmLabel:'Залишити точку'}))return;
+  }
   if(!await reconcileImportedTicketAmount())return;
   if(!await mtCheckMacBeforeSave())return;
   // прибираємо порожні рядки додаткових робіт (незаповнений рядок за

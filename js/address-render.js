@@ -117,7 +117,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
     <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-2); border:1px solid var(--accent); font-size:13.5px; line-height:1.6;">
       ${acctTicket.contractNumber ? `📄 <strong>№ дог.:</strong> ${escapeHtml(acctTicket.contractNumber)}<br>` : ''}
       ${acctTicket.login ? `👤 <strong>Логін:</strong> <span style="font-family:var(--mono);">${escapeHtml(acctTicket.login)}</span><br>` : ''}
-      ${acctTicket.password ? `🔑 <strong>Пароль:</strong> <span style="font-family:var(--mono);">${escapeHtml(acctTicket.password)}</span>` : ''}
+      ${acctTicket.password ? `🔑 <strong>Пароль:</strong> <button type="button" class="btn btn-sm mt-reveal" data-ticket-key="${escapeHtml(String(acctTicket.id))}" aria-label="Показати пароль на 10 секунд">Показати</button>` : ''}
     </div>` : '';
   // NEW: додаткові телефони абонента (окрім основного) — рівня профілю, як
   // і решта полів; беремо з найсвіжішої заявки, де вони вказані.
@@ -140,8 +140,8 @@ function addrAbonentProfileHtml(list, keySuffix=''){
     : `<button type="button" class="btn btn-sm abonent-note-edit-btn" data-ids="${noteIdsJson}" data-note="" style="margin-top:8px;">📝 Додати примітку</button>`;
   // NEW: кнопки "Договір" і "Перейти" (геолокація) тепер тут, на рівні
   // профілю — а не дублюються в кожній картці заявки нижче
-  const geoTicket = list.find(t=>typeof MTToolsCore!=='undefined'&&MTToolsCore.googleMapsUrl(t));
-  const mapPointTicket = list.find(t=>typeof MTToolsCore!=='undefined' && (MTToolsCore.parseCoordinates(`${t.geoLat??''},${t.geoLng??''}`)||MTToolsCore.parseCoordinates(t.geoLink)));
+  const mapPointTicket=globalThis.MTToolsCore?.latestPosition?.(list);
+  const geoTicket=mapPointTicket||list.find(t=>globalThis.MTToolsCore?.googleMapsUrl?.(t));
   // NEW: геолокацію тепер можна не лише переглянути ("Перейти"), а й
   // додати/виправити прямо з профілю — застосовується одразу до ВСІХ
   // заявок за цією адресою, як і решта полів профілю.
@@ -169,7 +169,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
     ids: list.map(t=>t.id),
     clientName: primary && primary.clientName || '', phone: primary && primary.phone || '',
     city: first.city||'', street: first.street||'', house: first.house||'', apartment: first.apartment||'',
-    login: acctTicket && acctTicket.login || '', password: acctTicket && acctTicket.password || '',
+    login: acctTicket && acctTicket.login || '', accountTicketKey: acctTicket ? String(acctTicket.id) : null,
     contractNumber: acctTicket && acctTicket.contractNumber || '',
     note: noteTicket && noteTicket.abonentNote || '',
     extraPhones: (extraPhonesTicket && extraPhonesTicket.extraPhones) || []
@@ -180,7 +180,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
   const newTicketPrefill = {
     city: editData.city, street: editData.street, house: editData.house, apartment: editData.apartment,
     clientName: editData.clientName, phone: editData.phone,
-    login: editData.login, password: editData.password, contractNumber: editData.contractNumber
+    login: editData.login, accountTicketKey: editData.accountTicketKey, contractNumber: editData.contractNumber
   };
   return `
     ${typeof toolsMapReturnButtonHtml==='function'?toolsMapReturnButtonHtml():''}
@@ -206,8 +206,9 @@ function addrAbonentProfileHtml(list, keySuffix=''){
 }
 
 function addrNavResultsAreaHtml(){
-  const query = addrNavSearchQuery.trim().toLocaleLowerCase('uk');
-  const matches = value => !query || value.toLocaleLowerCase('uk').includes(query);
+  const fold=value=>value.trim().toLocaleLowerCase('uk').replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+  const query=fold(addrNavSearchQuery);
+  const matches=value=>!query||fold(value).includes(query);
   const latest=new Map();
   const tree=buildAddressTree({...addrNavState,latest});
   const byNewest=(a,b)=>latest.get(b)-latest.get(a);

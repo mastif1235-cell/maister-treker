@@ -194,18 +194,19 @@ function renderMainTicketList(){
   const listEl = document.getElementById('ticketList');
   MTTicketCompactView.updateModeButton(document.getElementById('ticketViewModeBtn'));
   let list;
-  const q = searchQuery.trim().toLowerCase();
+  const normalizeQuery=v=>String(v||'').trim().toLowerCase().replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+  const q=normalizeQuery(searchQuery);
 
   if(q){
     const macQuery=mtFullMac(q);
-    const qDigits = macQuery&&!/^\d+$/.test(q)?'':q.replace(/\D/g,''); // NEW: пошук за цифрами телефону — окремо від тексту нижче
+    const qDigits=/^[+()\d\s-]+$/.test(q)?q.replace(/\D/g,''):''; // NEW: пошук за цифрами телефону — окремо від тексту нижче
     list = tickets.filter(t =>
-      (macQuery&&mtMacMatches(t,macQuery)) || (t.content||'').toLowerCase().includes(q) ||
+      (macQuery&&mtMacMatches(t,macQuery)) || normalizeQuery(t.content).includes(q) ||
       (t.date||'').includes(q) ||
       (t.tags||[]).some(tag=>tag.toLowerCase().includes(q)) ||
-      (t.city||'').toLowerCase().includes(q) ||
-      (t.address||'').toLowerCase().includes(q) ||
-      (t.clientName||'').toLowerCase().includes(q) ||
+      normalizeQuery(t.city).includes(q) ||
+      normalizeQuery(t.address).includes(q) ||
+      normalizeQuery(t.clientName).includes(q) ||
       ticketSignalMatchesQuery(t,q) ||
       // NEW: раніше пошук телефону тут не спрацьовував — t.content містить
       // номер УЖЕ ЗІ СКОБКАМИ/ДЕФІСАМИ ("(067)123-45-67"), а простий пошук

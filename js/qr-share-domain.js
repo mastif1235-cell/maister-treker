@@ -20,7 +20,7 @@ function loadQrCodeLibrary(){
 async function showVizitka(){
   const url=(settings.vizitkaUrl||'').trim();if(!url){showToast('Спершу вкажіть URL візитки в Налаштуваннях');return;}
   let dataUrl='';try{const Qr=await loadQrCodeLibrary(),qr=new Qr(0,'M');qr.addData(url);qr.make();dataUrl=qr.createDataURL(6);}catch(_e){showToast('Не вдалося завантажити генератор QR-коду');return;}
-  openModal('Візитка LNET',`<div class="qr-wrap"><img src="${dataUrl}" alt="QR візитка"><div class="qr-hint">Дайте абоненту відсканувати камерою — відкриється сторінка з контактами диспетчера: натискання на телефон відкриє дзвінок, на Viber — Viber, на пошту — лист.</div><button type="button" class="btn btn-block" id="openVizitkaLinkBtn">🔗 Відкрити контакти LNET</button></div>`,{onOpen:()=>{document.getElementById('openVizitkaLinkBtn').onclick=showVizitkaContacts;}});
+  openModal('Візитка LNET',`<div class="qr-wrap"><img src="${dataUrl}" alt="QR візитка"><strong>${escapeHtml(new URL(url).host)}</strong><div class="qr-hint">Дайте абоненту відсканувати камерою — відкриється сторінка з контактами диспетчера: натискання на телефон відкриє дзвінок, на Viber — Viber, на пошту — лист.</div><button type="button" class="btn btn-block" id="openVizitkaLinkBtn">🔗 Відкрити контакти LNET</button></div>`,{onOpen:()=>{document.getElementById('openVizitkaLinkBtn').onclick=showVizitkaContacts;}});
 }
 
 // The customer QR still uses its configured URL. This app preview only reads

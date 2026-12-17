@@ -46,6 +46,7 @@ async function saveShiftFromScreen(rows,success,retry,onSaved){
   addButton.disabled=true;
   try{
     const result=await saveShiftList(rows);
+    if(result.review)return;
     if(!result.local){
       showToast('⚠️ Не вдалося зберегти зміну. Звільніть місце й '+retry+'.',5000);
       return;

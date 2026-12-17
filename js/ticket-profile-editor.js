@@ -30,9 +30,10 @@ function showEditAbonentProfile(profileJson){
     </div>
     <div class="field" style="margin-top:10px;"><label>Примітка (про абонента)</label><textarea id="abonentEditNote" style="min-height:60px;">${escapeHtml(data.note||'')}</textarea></div>
     <div class="field" style="margin-top:10px;"><label>Логін</label><input type="text" id="abonentEditLogin" value="${escapeHtml(data.login||'')}"></div>
-    <div class="field" style="margin-top:10px;"><label>Пароль</label><input type="text" id="abonentEditPassword" value="${escapeHtml(data.password||'')}"></div>
+    <div class="field" style="margin-top:10px;"><label>Пароль</label><input type="password" autocomplete="off" id="abonentEditPassword" value="${escapeHtml(data.password||'')}"></div>
     <div class="field" style="margin-top:10px;"><label>№ договору</label><input type="text" id="abonentEditContract" value="${escapeHtml(data.contractNumber||'')}"></div>
     <div style="font-size:11.5px; color:var(--text-faint); margin-top:8px;">Застосується до всіх заявок за цією адресою (${ids.length} шт.) — де вже було заповнено, зміниться; де не було — додасться.</div>
+    <label><input type="checkbox" id="abonentResetGeo"> При зміні адреси прибрати стару точку</label>
     <button type="button" class="btn btn-block" id="abonentEditSaveBtn" style="margin-top:12px;">Зберегти</button>`;
   openModal('Редагувати абонента', bodyHtml, {onClose: renderAddressNav, onOpen: ()=>{
     // NEW: та сама маска телефону (050)555-55-55, що й у калькуляторі, плюс
@@ -89,10 +90,12 @@ function showEditAbonentProfile(profileJson){
       // скільки заявок "переїде" на нову адресу, щоб не зробити це випадково
       const addressChanged = vals.city!==(data.city||'') || vals.street!==(data.street||'') || vals.house!==(data.house||'') || vals.apartment!==(data.apartment||'');
       if(addressChanged&&!await openConfirmModal({title:'Оновити адресу профілю?',message:`Нова адреса буде застосована до ${ids.length} заявок(и) цього профілю. Якщо це інший абонент, скасуйте дію та створіть нову заявку.`,confirmLabel:'Оновити адресу',danger:true}))return;
+      const hasGeo=addressChanged&&tickets.some(t=>ids.some(id=>String(id)===String(t.id))&&(t.geoLink||t.geoLat!=null));
+      const keepGeo=!hasGeo||!document.getElementById('abonentResetGeo').checked;
+      if(hasGeo&&!await openConfirmModal({title:'Координати профілю',message:keepGeo?'Залишити попередню точку для нової адреси?':'Прибрати геолокацію для всього профілю?',confirmLabel:keepGeo?'Залишити':'Прибрати',danger:!keepGeo}))return;
       if(vals.city&&typeof mtAddressBookRemember==='function') mtAddressBookRemember(vals.city,vals.street);
-      ids.forEach(id=>{
-        const t = tickets.find(x=>String(x.id)===String(id));
-        if(t){
+      if(!await mtCommitProfile(ids,t=>{
+          if(!keepGeo){t.geoLink='';t.geoLat=null;t.geoLng=null;Object.assign(t,MTToolsCore.geoStamp(null));}
           const previousAddress={city:t.city,street:t.street};
           t.city = vals.city; t.street = vals.street; t.house = vals.house; t.apartment = vals.apartment;
           t.address = [[vals.street, vals.house].filter(Boolean).join(' '), vals.apartment ? `кв. ${vals.apartment}` : ''].filter(Boolean).join(', ');
@@ -109,11 +112,7 @@ function showEditAbonentProfile(profileJson){
             ...t,
             freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
           }, Number(t.sum)||0);
-          // Профіль змінює вже наявну заявку, тому повтор має йти update,
-          // а не add: сервер оновлює рядок по stable id без delete-вікна.
-        }
-      });
-      saveTickets();
+      }))return;
       showToast('Дані абонента оновлено');
       // NEW: якщо адресу виправили — навігатор слідує за заявками на їхню
       // нову адресу, а не лишається дивитись на порожнє місце

@@ -39,7 +39,7 @@ function toolsSaveLocal(key,value){
   try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(_e){showToast('Не вдалося зберегти локальні дані');return false;}
 }
 function toolsSaveDiagnostics(){return toolsSaveLocal(MT_TOOLS_DIAGNOSTICS_KEY,toolsDiagnostics);}
-function toolsSaveNetworkPoints(){return toolsSaveLocal(MT_TOOLS_NETWORK_POINTS_KEY,toolsNetworkPoints);}
+function toolsSaveNetworkPoints(rows=toolsNetworkPoints){return toolsSaveLocal(MT_TOOLS_NETWORK_POINTS_KEY,rows);}
 function toolsExportData(){return{diagnostics:MTToolsCore.sanitizeDiagnostics(toolsDiagnostics),networkPoints:MTToolsCore.sanitizeNetworkPoints(toolsNetworkPoints)};}
 function toolsRestoreData(data={}){
   if(Array.isArray(data.diagnostics)){
@@ -47,8 +47,10 @@ function toolsRestoreData(data={}){
     if(!toolsSaveDiagnostics())throw new Error('TOOLS_DIAGNOSTICS_WRITE_FAILED');
   }
   if(Array.isArray(data.networkPoints)){
-    toolsNetworkPoints=MTToolsCore.sanitizeNetworkPoints(data.networkPoints);
-    if(!toolsSaveNetworkPoints())throw new Error('TOOLS_POINTS_WRITE_FAILED');
+    const rows=MTToolsCore.sanitizeNetworkPoints(data.networkPoints);
+    if(rows.length!==data.networkPoints.length||new Set(rows.map(p=>p.id)).size!==rows.length)throw new Error('TOOLS_POINTS_INVALID');
+    if(!toolsSaveNetworkPoints(rows))throw new Error('TOOLS_POINTS_WRITE_FAILED');
+    toolsNetworkPoints=rows;
   }
   renderToolsScreen();
   return true;
@@ -63,7 +65,7 @@ function toolsHomeHtml(){
     <button type="button" class="btn" data-tools-view="speedtest"><span class="tools-icon">⚡</span>Speedtest</button>
     ${(settings&&settings.ai&&settings.ai.enabled&&settings.ai.showInTools)?'<button type="button" class="btn" data-tools-action="ai-assistant"><span class="tools-icon">🤖</span>AI Асистент</button>':''}
   </div>
-  <div class="card" style="margin-top:12px;font-size:12px;color:var(--text-dim);">Інструменти зберігають дані лише на цьому пристрої. Діагностика не створює записів без явного натискання «Зберегти».</div>`;
+  <div class="card" style="margin-top:12px;font-size:12px;color:var(--text-dim);">Точки зберігаються локально. Передання точки в Telegram потребує підтвердження. Прив’язки заявок та резервні копії мають окремі налаштування. Діагностика не створює записів без явного натискання «Зберегти».</div>`;
 }
 function toolsBackButton(){return appNavigationCanGoBack()?appBackButtonHtml(toolsView==='offline'&&toolsOfflineReturnSettings?'Налаштування':'Назад'):'';}
 function toolsNavigate(view){
@@ -124,8 +126,7 @@ function openToolsDiagnosticsFromProfile(ids=[]){
   toolsOpenDiagnostics({...MTToolsCore.profileFromTickets(list),ticketId:String(list[0].id)},'tickets');
 }
 
-function toolsMapHtml(){
-  const objects=MTToolsCore.mapObjects(tickets,toolsNetworkPoints);
+function toolsMapHtml(objects=MTToolsCore.mapObjects(tickets,toolsNetworkPoints)){
   const filters=MTToolsCore.MAP_CATEGORIES.map(category=>{
     const meta=MTToolsMap.CATEGORY_META[category];
     return `<button type="button" class="tools-map-filter active" data-map-filter="${escapeHtml(category)}" aria-pressed="true">${meta.icon} ${escapeHtml(meta.label)}</button>`;
@@ -174,12 +175,12 @@ function toolsBindAddressFromMap(){
   }});
 }
 function toolsOpenAddressBindingPicker(profile){
-  const list=tickets.filter(ticket=>MTToolsCore.profileId(ticket)===profile.id),source=list.find(ticket=>MTToolsCore.parseCoordinates(`${ticket.geoLat??''},${ticket.geoLng??''}`)||MTToolsCore.parseCoordinates(ticket.geoLink)),initial=source&&(MTToolsCore.parseCoordinates(`${source.geoLat??''},${source.geoLng??''}`)||MTToolsCore.parseCoordinates(source.geoLink));let picker=null;
+  const list=tickets.filter(ticket=>MTToolsCore.profileId(ticket)===profile.id),source=MTToolsCore.latestPosition(list),initial=source&&(MTToolsCore.parseCoordinates(`${source.geoLat??''},${source.geoLng??''}`)||MTToolsCore.parseCoordinates(source.geoLink));let picker=null,lastGps=null;
   openModal('Вкажіть точку на карті',`<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">${escapeHtml(profile.address)}. Натисніть карту або перетягніть маркер. GPS використовується лише після окремого натискання.</div><div id="toolsAddressPickerStatus" class="tools-map-status hidden"></div><div id="toolsAddressPicker" class="tools-map tools-map-picker"></div><div class="row wrap" style="margin-top:8px;"><button type="button" class="btn" id="toolsAddressPickerGps" style="flex:1;">🎯 Моє місце</button><button type="button" class="btn btn-accent" id="toolsAddressPickerSave" style="flex:1;">Зберегти координати</button><button type="button" class="btn" id="toolsAddressPickerCancel">Скасувати</button></div>`,{onClose:()=>MTToolsMap.destroyPicker(),onOpen:()=>{
     picker=MTToolsMap.mountPicker(document.getElementById('toolsAddressPicker'),{initial,statusNode:document.getElementById('toolsAddressPickerStatus')});
     document.getElementById('toolsAddressPickerCancel').onclick=closeModal;
-    document.getElementById('toolsAddressPickerGps').onclick=async()=>{try{const point=await MTToolsCore.requestCurrentPosition(navigator.geolocation);picker?.setPoint(point);showToast(point.accuracy?`Точність GPS ≈ ${Math.round(point.accuracy)} м`:'Точку GPS визначено');}catch(_error){showToast('Не вдалося отримати геолокацію');}};
-    document.getElementById('toolsAddressPickerSave').onclick=async()=>{const point=picker?.getPoint();if(!point){showToast('Вкажіть точку на карті');return;}list.forEach(ticket=>{ticket.geoLat=Number(point.lat.toFixed(6));ticket.geoLng=Number(point.lng.toFixed(6));});await saveTickets();closeModal();renderToolsScreen('map');showToast('✅ Координати адреси збережено');};
+    document.getElementById('toolsAddressPickerGps').onclick=async()=>{try{const point=await MTToolsCore.requestCurrentPosition(navigator.geolocation);lastGps=point;picker?.setPoint(point);showToast(point.accuracy?`Точність GPS ≈ ${Math.round(point.accuracy)} м`:'Точку GPS визначено');}catch(_error){showToast('Не вдалося отримати геолокацію');}};
+    document.getElementById('toolsAddressPickerSave').onclick=async()=>{if(initial&&!picker?.hasChanged()){showToast('Поставте або перемістіть маркер');return;}const point=picker?.getPoint();if(!point){showToast('Вкажіть точку на карті');return;}const stamp=MTToolsCore.geoStamp(point,lastGps);if(!await mtCommitProfile(list.map(t=>t.id),ticket=>{ticket.geoLat=Number(point.lat.toFixed(6));ticket.geoLng=Number(point.lng.toFixed(6));ticket.geoLink=MTToolsCore.googleMapsUrl(ticket);Object.assign(ticket,stamp);}))return;closeModal();renderToolsScreen('map');showToast('✅ Координати адреси збережено');};
   }});
 }
 function toolsEditOfflineArea(id){const area=toolsLoadOfflineAreas().find(item=>item.id===id);if(!area)return;toolsOfflineEditingAreaId=id;toolsOfflinePendingBounds={...area};renderToolsScreen('offline');}
@@ -212,20 +213,21 @@ function toolsOpenMapObject(item){
 function openAbonentMapPointPicker(ids=[]){
   const list=tickets.filter(ticket=>ids.some(id=>String(id)===String(ticket.id)));
   if(!list.length){showToast('Профіль не знайдено');return;}
-  const source=list.find(ticket=>MTToolsCore.parseCoordinates(`${ticket.geoLat??''},${ticket.geoLng??''}`)||MTToolsCore.parseCoordinates(ticket.geoLink));
+  const source=MTToolsCore.latestPosition(list);
   const initial=source&&(MTToolsCore.parseCoordinates(`${source.geoLat??''},${source.geoLng??''}`)||MTToolsCore.parseCoordinates(source.geoLink));
-  let picker=null;
+  let picker=null,lastGps=null;
   const closePicker=()=>{MTToolsMap.destroyPicker();closeModal();renderAddressNav();};
   openModal(initial?'📍 Уточнити точку':'📍 Додати на карту',`<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">Поставте маркер або перетягніть його. Google Maps посилання залишиться без змін.</div><div id="abonentMapPointStatus" class="tools-map-status hidden"></div><div id="abonentMapPointPicker" class="tools-map tools-map-picker"></div><div class="row wrap" style="margin-top:8px;"><button type="button" class="btn" id="abonentMapPointGps" style="flex:1;">🎯 Моє місце</button><button type="button" class="btn btn-accent" id="abonentMapPointSave" style="flex:1;">Зберегти точку</button><button type="button" class="btn" id="abonentMapPointCancel">Скасувати</button></div>`,{onClose:closePicker,onOpen:()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
     picker=MTToolsMap.mountPicker(document.getElementById('abonentMapPointPicker'),{initial,statusNode:document.getElementById('abonentMapPointStatus')});
     document.getElementById('abonentMapPointCancel').onclick=closePicker;
-    document.getElementById('abonentMapPointGps').onclick=async()=>{try{picker?.setPoint(await MTToolsCore.requestCurrentPosition(navigator.geolocation));}catch(_error){showToast('Не вдалося отримати геолокацію');}};
+    document.getElementById('abonentMapPointGps').onclick=async()=>{try{lastGps=await MTToolsCore.requestCurrentPosition(navigator.geolocation);picker?.setPoint(lastGps);showToast(lastGps.accuracy?'Точність GPS ≈ '+Math.round(lastGps.accuracy)+' м':'Точність GPS невідома');}catch(_error){showToast('Не вдалося отримати геолокацію');}};
     document.getElementById('abonentMapPointSave').onclick=async()=>{
       if(!picker?.hasChanged()){showToast('Поставте або перемістіть маркер');return;}
       const point=picker?.getPoint();if(!point){showToast('Натисніть потрібне місце на карті');return;}
-      const previous=list.map(ticket=>({ticket,geoLat:ticket.geoLat,geoLng:ticket.geoLng}));
-      list.forEach(ticket=>{ticket.geoLat=Number(point.lat.toFixed(6));ticket.geoLng=Number(point.lng.toFixed(6));});
-      if(!await saveTickets()){previous.forEach(item=>{item.ticket.geoLat=item.geoLat;item.ticket.geoLng=item.geoLng;});showToast('Не вдалося зберегти точку');return;}
+      const stamp=MTToolsCore.geoStamp(point,lastGps);if(!await mtCommitProfile(list.map(t=>t.id),ticket=>{
+        ticket.geoLat=Number(point.lat.toFixed(6));ticket.geoLng=Number(point.lng.toFixed(6));
+        ticket.geoLink=MTToolsCore.googleMapsUrl(ticket);Object.assign(ticket,stamp);
+      }))return;
       closePicker();showToast('✅ Точку збережено');
     };
   }))});
@@ -233,20 +235,21 @@ function openAbonentMapPointPicker(ids=[]){
 
 function openTicketGeoPointPicker(){
   const draft=MTToolsCore.createGeoDraft(calcState),initial=draft.get();
-  let picker=null;
+  let picker=null,lastGps=null;
   const closePicker=()=>{MTToolsMap.destroyPicker();closeModal();};
   openModal('📍 Уточнити точку',`<div class="ticket-geo-picker-layout"><div class="ticket-geo-picker-help">Поставте маркер або перетягніть його. GPS працює лише після натискання. До збереження заявка не змінюється.</div><div id="ticketGeoPointStatus" class="tools-map-status hidden"></div><div id="ticketGeoPointPicker" class="tools-map tools-map-picker ticket-geo-picker-map"></div><div class="ticket-geo-picker-footer"><div id="ticketGeoPointCoords" class="ticket-geo-picker-coords">${initial?`${initial.lat.toFixed(6)}, ${initial.lng.toFixed(6)}`:'Точку ще не вибрано'}</div><div class="row wrap ticket-geo-picker-actions"><button type="button" class="btn" id="ticketGeoPointGps">🎯 Моє місцезнаходження</button><button type="button" class="btn btn-accent" id="ticketGeoPointSave">Зберегти точку</button><button type="button" class="btn" id="ticketGeoPointCancel">Скасувати</button></div></div></div>`,{overlayClass:'ticket-geo-picker-overlay',onClose:closePicker,onOpen:()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
     const showPoint=point=>{draft.set(point);const node=document.getElementById('ticketGeoPointCoords');if(node&&point)node.textContent=`${Number(point.lat).toFixed(6)}, ${Number(point.lng).toFixed(6)}`;};
     picker=MTToolsMap.mountPicker(document.getElementById('ticketGeoPointPicker'),{engine:'maplibre',initial,statusNode:document.getElementById('ticketGeoPointStatus'),onChange:showPoint});
     document.getElementById('ticketGeoPointCancel').onclick=closePicker;
     document.getElementById('ticketGeoPointGps').onclick=async()=>{
-      try{const point=await MTToolsCore.requestCurrentPosition(navigator.geolocation);picker?.setPoint(point);showToast(point.accuracy?`Точність GPS ≈ ${Math.round(point.accuracy)} м`:'Точку GPS визначено');}
+      try{const point=await MTToolsCore.requestCurrentPosition(navigator.geolocation);lastGps=point;picker?.setPoint(point);showToast(point.accuracy?`Точність GPS ≈ ${Math.round(point.accuracy)} м`:'Точку GPS визначено');}
       catch(error){const code=Number(error?.code);showToast(code===1?'Доступ до геолокації заборонено':code===3?'Час очікування GPS вичерпано':'Не вдалося визначити місцезнаходження');}
     };
     document.getElementById('ticketGeoPointSave').onclick=()=>{
       if(!picker?.hasChanged()){showToast('Поставте або перемістіть маркер');return;}
       const point=picker.getPoint();if(!point){showToast('Натисніть потрібне місце на карті');return;}
-      draft.set(point);const committed=draft.commit();setGeoLink(committed.geoLink,{lat:committed.geoLat,lng:committed.geoLng});
+      draft.set(point);const committed=draft.commit();if(MTToolsCore.parseCoordinates(committed.geoLink))committed.geoLink=MTToolsCore.googleMapsUrl(committed);
+      setGeoLink(committed.geoLink,{lat:committed.geoLat,lng:committed.geoLng},MTToolsCore.geoStamp(point,lastGps));
       closePicker();showToast('✅ Точку збережено');
     };
   }))});
@@ -325,8 +328,10 @@ function renderToolsScreen(view){
   else if(toolsView==='ping')root.innerHTML=toolsPingHtml();
   else if(toolsView==='speedtest')root.innerHTML=toolsSpeedtestHtml();
   else if(toolsView==='map'){
-    root.innerHTML=toolsMapHtml();
-    requestAnimationFrame(()=>MTToolsMap.mount(document.getElementById('toolsLeafletMap'),MTToolsCore.mapObjects(tickets,toolsNetworkPoints),{
+    const objects=MTToolsCore.mapObjects(tickets,toolsNetworkPoints);
+    root.innerHTML=toolsMapHtml(objects);
+    const container=document.getElementById('toolsLeafletMap');
+    requestAnimationFrame(()=>container&&container.isConnected!==false&&MTToolsMap.mount(container,objects,{
       filterRoot:document.getElementById('toolsMapFilters'),statusNode:document.getElementById('toolsMapStatus'),emptyStateNode:document.getElementById('toolsMapEmptyState'),markerPreset:settings.mapMarkerPreset,markerPreferences:settings.mapMarkerPreferences,onSelect:toolsOpenMapObject,onAddHere:point=>toolsStartMapAddMode(point)
     }));
   }

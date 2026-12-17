@@ -59,12 +59,14 @@ vm.createContext(backupContext);vm.runInContext(read('js/backup-system.js'),back
 
   const editor=read('js/ticket-editor-domain.js'),calculator=read('js/calculator-render.js'),tools=require('./helpers/tools-source').readToolsSource(),html=read('index.html'),styles=read('styles.css'),securityDom=read('js/security-dom-final-v65-18.js');
   const setGeoSource=editor.slice(editor.indexOf('function setGeoLink'),editor.indexOf('/* Розпізнає координати'));
-  const editorContext={calcState:{},formTouchedByUser:false,renderGeoBadge(){}};vm.createContext(editorContext);vm.runInContext(setGeoSource,editorContext);
+  const editorContext={MTToolsCore:require('../js/tools-core'),calcState:{},formTouchedByUser:false,renderGeoBadge(){}};vm.createContext(editorContext);vm.runInContext(setGeoSource,editorContext);
   editorContext.setGeoLink('',{lat:48.4323894,lng:34.8122384});assert.equal(editorContext.calcState.geoLat,48.432389);assert.equal(editorContext.calcState.geoLng,34.812238,'GEO-DATA-1 Save commits canonical numeric coordinates');
   editorContext.setGeoLink('');assert.equal(editorContext.calcState.geoLat,null);assert.equal(editorContext.calcState.geoLng,null,'explicit Remove clears canonical coordinates');
-  assert.match(editor,/setGeoLink\(link,coords=null\)[\s\S]*calcState\.geoLat=Number[\s\S]*calcState\.geoLng=Number/,'GEO-DATA-1 picker commit writes form coordinates');
+  assert.match(editor,/setGeoLink\(link,coords=null,stamp=null\)[\s\S]*calcState\.geoLat=Number[\s\S]*calcState\.geoLng=Number/,'GEO-DATA-1 picker commit writes form coordinates');
   assert.match(editor,/loadTicketIntoForm\(t\)[\s\S]*calcState\s*=\s*JSON\.parse\(JSON\.stringify\(t\)\)/,'GEO-DATA-2 edit reload restores ticket coordinates');
-  assert.match(editor,/else if\(!link\)\{calcState\.geoLat=null;calcState\.geoLng=null;\}/,'explicit Remove clears both canonical coordinates');
+  editorContext.setGeoLink('',{lat:10,lng:20});
+  editorContext.setGeoLink('https://maps.app.goo.gl/example');
+  assert.equal(editorContext.calcState.geoLat,null);assert.equal(editorContext.calcState.geoLng,null);
   assert.match(html,/geoCoordinates[\s\S]*Відкрити в Google Maps/,'GEO-UI-2 saved-state exposes coordinates and Maps action');
   assert.match(calculator,/btn\.textContent='📍 Уточнити'/,'GEO-UI-2 saved-state changes the primary action');
   assert.match(editor,/explicitCoordinates\(calcState\)\)\{openTicketGeoPointPicker\(\);return;\}/,'saved-state Clarify opens the existing picker directly');

@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.34 · 2026-12-17';
+const APP_VERSION = 'v92.35 · 2026-12-17';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9187';
+globalThis.MTAppRuntimeRevision = 'runtime-9190';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -142,9 +142,8 @@ let coworkerSelection = new Set();
 // адресний збіг — лише "можливий", ніколи не точний.
 
 /* ---------- 2. Синхронізація з Google Sheets ----------
-   Заявки завжди йдуть на settings.scriptUrl.
-   Зміни йдуть на settings.shiftsScriptUrl, якщо він заданий (окрема таблиця/Excel-файл),
-   інакше — туди ж, куди й заявки (одна спільна таблиця, як було раніше). */
+   Заявки й зміни надходять на settings.scriptUrl. Основний GAS обирає таблицю.
+   shiftsScriptUrl збережено для міграції. Звіт диспетчера має окремий dispatcherReportEndpoint. */
 function getScriptUrl(){ return (settings.scriptUrl || DEFAULT_SCRIPT_URL || '').trim(); }
 async function migrateLegacySyncState(){
   if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn()) return false;
@@ -214,6 +213,7 @@ function ticketToSyncPayload(t){
     connectMasters:t.connectMasters,
     note:t.note, otherNote:t.otherNote, abonentNote:t.abonentNote, extraPhones:t.extraPhones, masterNote:t.masterNote,
     signal:t.signal, geoLat:t.geoLat, geoLng:t.geoLng, geoLink:t.geoLink,
+    geoRecordedAt:t.geoRecordedAt, geoSource:t.geoSource, geoAccuracy:t.geoAccuracy,
     networkPointIds:typeof MTToolsCore!=='undefined'?MTToolsCore.networkPointIds(t.networkPointIds):(Array.isArray(t.networkPointIds)?t.networkPointIds:[]),
     diagnosticHistory:typeof MTToolsCore!=='undefined'&&typeof MTToolsCore.sanitizeDiagnostics==='function'?MTToolsCore.sanitizeDiagnostics(t.diagnosticHistory||[]):(Array.isArray(t.diagnosticHistory)?t.diagnosticHistory:[])
   };
@@ -423,6 +423,7 @@ async function init(){
   if(syncEngine){
     try{ await migrateLegacySyncState(); }
     catch(migrateError){ globalThis.MTSafeError?.reportError?.(migrateError,{scope:'legacy-sync-migration'}); }
+    if(typeof mtRecoverShiftIntent==='function')await mtRecoverShiftIntent();
   }
 
   try{

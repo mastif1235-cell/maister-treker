@@ -105,25 +105,34 @@ ensureAppUnlocked = function(){
   });
 };
 
+let mtLockGeneration=0;
 showLockScreen = function(onUnlock){
+  ++mtLockGeneration;
   const screen = document.getElementById('lockScreen');
   const bioBtn = document.getElementById('lockBiometricBtn');
   const pwInput = document.getElementById('lockPasswordInput');
   const errMsg = document.getElementById('lockErrorMsg');
   const unlockBtn = document.getElementById('lockUnlockBtn');
   screen.classList.remove('hidden');
+  if(document.body)document.body.classList.add('mt-session-locked');
+  screen.style.zIndex='2147483647';
   errMsg.textContent = '';
   pwInput.value = '';
 
   let finished = false;
-  const finishUnlock = ()=>{
-    if(finished) return;
+  const finishUnlock = generation=>{
+    if(finished||document.hidden||generation!==mtLockGeneration)return false;
     finished = true;
+    pwInput.value='';
     screen.classList.add('hidden');
+    if(document.body)document.body.classList.remove('mt-session-locked');
     onUnlock();
+    return true;
   };
 
   const tryPassword = async ()=>{
+    if(finished||document.hidden||unlockBtn.disabled)return;
+    const generation=mtLockGeneration;
     const val = pwInput.value;
     if(!val){ errMsg.textContent = 'Введіть пароль'; return; }
     const waitMs=MTAppLockCore.remainingMs(securityLoadThrottle());
@@ -132,7 +141,9 @@ showLockScreen = function(onUnlock){
     errMsg.textContent = 'Перевіряю…';
     const ok = await securityVerifyPassword(val);
     unlockBtn.disabled = false;
-    if(ok){ securityResetThrottle();finishUnlock(); }
+    if(finished)return;
+    if(document.hidden||generation!==mtLockGeneration){pwInput.value='';errMsg.textContent='Повторіть вхід';return;}
+    if(ok){ securityResetThrottle();finishUnlock(generation); }
     else{
       const state=MTAppLockCore.recordFailure(securityLoadThrottle());securitySaveThrottle(state);
       const delay=MTAppLockCore.remainingMs(state);errMsg.textContent=delay?`❌ Невірний пароль. Пауза ${Math.ceil(delay/1000)} с`:'❌ Невірний пароль';
@@ -144,6 +155,8 @@ showLockScreen = function(onUnlock){
   pwInput.onkeydown = e=>{ if(e.key==='Enter') tryPassword(); };
 
   const tryBiometric = async ()=>{
+    if(finished||document.hidden)return false;
+    const generation=mtLockGeneration;
     if(!settings.appLockBiometricEnabled || !settings.appLockCredentialId) return false;
     try{
       const credId = securityBase64ToBytes(settings.appLockCredentialId);
@@ -153,7 +166,10 @@ showLockScreen = function(onUnlock){
         userVerification:'required',
         timeout:30000
       }});
-      if(cred){ finishUnlock(); return true; }
+      if(cred&&cred.rawId&&settings.appLockBiometricEnabled&&
+         securityBytesToBase64(new Uint8Array(cred.rawId))===settings.appLockCredentialId){
+        return finishUnlock(generation);
+      }
     }catch(err){ /* скасовано або не підтримується — лишається пароль */ }
     return false;
   };
@@ -166,3 +182,63 @@ showLockScreen = function(onUnlock){
     bioBtn.classList.add('hidden');
   }
 };
+
+
+// Keep the draft mounted while the foreground session is locked.
+if(typeof document!=='undefined'&&document.addEventListener){
+  (()=>{
+    let idle,hiddenAt=null,locking=false,visibleSecret=null,maskTimer;
+    function mask(){
+      clearTimeout(maskTimer);
+      if(visibleSecret)visibleSecret.textContent='Показати';
+      visibleSecret=null;
+      document.getElementById('f_credRaw')?.classList.remove('mt-show-credentials');
+    }
+    function enabled(){return settings.appLockEnabled&&!!(settings.appLockPasswordVerifier||settings.appLockPasswordHash);}
+    function arm(){
+      clearTimeout(idle);
+      if(!document.hidden&&enabled())idle=setTimeout(lock,5*60*1000);
+    }
+    function lock(){
+      mask();
+      const screen=document.getElementById('lockScreen');
+      if(locking||!enabled()||!screen?.classList.contains('hidden'))return;
+      locking=true;
+      showLockScreen(()=>{locking=false;arm();});
+    }
+    function hide(){
+      mask();clearTimeout(idle);
+      const input=document.getElementById('lockPasswordInput');
+      if(input)input.value='';
+      if(hiddenAt===null)hiddenAt=Date.now();
+      if(enabled())document.body.classList.add('mt-background');
+    }
+    function resume(){
+      if(document.hidden)return;
+      const expired=hiddenAt!==null&&Date.now()-hiddenAt>=30000;
+      hiddenAt=null;
+      if(expired){++mtLockGeneration;lock();}
+      document.body.classList.remove('mt-background');
+      arm();
+    }
+    document.addEventListener('visibilitychange',()=>document.hidden?hide():resume());
+    globalThis.addEventListener?.('pagehide',hide);
+    globalThis.addEventListener?.('pageshow',resume);
+    for(const event of ['pointerdown','keydown','input'])document.addEventListener(event,arm,{passive:true,capture:true});
+    document.addEventListener('click',event=>{
+      const button=event.target.closest?.('.mt-reveal');
+      if(!button||document.hidden||document.body.classList.contains('mt-session-locked'))return;
+      const close=visibleSecret===button;
+      mask();if(close)return;
+      if(button.id==='mtRevealCredentials'){
+        document.getElementById('f_credRaw')?.classList.add('mt-show-credentials');
+        button.textContent='Сховати';
+      }else{
+        const t=tickets.find(row=>String(row.id)===button.dataset.ticketKey);
+        if(!t?.password)return;
+        button.textContent=t.password;
+      }
+      visibleSecret=button;maskTimer=setTimeout(mask,10000);
+    });
+  })();
+}

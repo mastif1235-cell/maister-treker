@@ -21,8 +21,16 @@
     return signedGetUrl(url,'getEntityState',mutation.entity,mutation.id,secret,random,now);
   }
   async function fetchTimed(fetchImpl, url, options, timeoutMs){
-    const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(), timeoutMs);
-    try{return await fetchImpl(url, Object.assign({}, options, {signal:controller.signal}));} finally{clearTimeout(timer);}
+    const controller=new AbortController();
+    let timer;
+    const deadline=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller.abort();reject(new Error('SYNC_TIMEOUT'));},timeoutMs);
+    });
+    try{
+      const response=await Promise.race([fetchImpl(url,{...options,signal:controller.signal}),deadline]);
+      const body=await Promise.race([response.json(),deadline]);
+      return {ok:response.ok,body};
+    }finally{clearTimeout(timer);}
   }
   async function semanticFingerprint(mutation){
     const value=[mutation.entity,String(mutation.id),mutation.action,String(mutation.revision),JSON.stringify(mutation.body)].map(contract.field).join('\n');
@@ -40,7 +48,7 @@
           const url=await signedStateUrl(options.url(mutation),mutation,options.secret(),random,now);
           const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
           if(!response.ok) continue;
-          const data=await response.json(); const state=data && data.state;
+          const data=response.body; const state=data && data.state;
           if(state && Number(state.revision)>mutation.revision) return {ok:true,state};
           if(state && Number(state.revision)===mutation.revision){
             if(state.fingerprint===expectedFingerprint) return {ok:true,state};
@@ -62,7 +70,7 @@
         const url=await signedStateUrl(options.url(mutation),mutation,options.secret(),random,now);
         const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
         if(!response.ok) return {status:'unknown'};
-        const data=await response.json(); const state=data&&data.state;
+        const data=response.body; const state=data&&data.state;
         if(!state||Number(state.revision)!==Number(mutation.revision)) return {status:'unknown'};
         const expectedFingerprint=await semanticFingerprint(mutation);
         if(String(state.fingerprint||'')===String(expectedFingerprint)) return {status:'applied',state};
@@ -73,7 +81,7 @@
       const envelope=await signedEnvelope(mutation,options.secret(),random,now);
       try{
         const response=await fetchTimed(fetchImpl,options.url(mutation),{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(envelope)},options.postTimeoutMs||5000);
-        const result=await response.json();
+        const result=response.body;
         if(response.ok && result.status==='ok') return {ok:true,state:result.state,result};
         return {ok:false,result};
       }catch(err){ return verify(mutation); }
@@ -82,7 +90,7 @@
       try{
         const url=await signedGetUrl(options.url({entity,id}),action,entity,id,options.secret(),random,now);
         const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},timeoutMs||options.verifyTimeoutMs||4000);
-        const result=await response.json();
+        const result=response.body;
         return response.ok && result.status==='ok' ? {ok:true,result} : {ok:false,result};
       }catch(_err){return {ok:false,result:{status:'error',code:'NETWORK'}};}
     }

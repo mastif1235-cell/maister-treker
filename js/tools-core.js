@@ -29,9 +29,10 @@
     return [p.city,p.street,p.house,p.apartment?`кв. ${p.apartment}`:''].filter(Boolean).join(', ');
   }
   function parseCoordinates(value){
-    const raw=text(value);
+    let raw=text(value);
     if(!raw)return null;
-    const patterns=[/[?&](?:q|ll)=(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/i,/@(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/, /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/];
+    try{raw=decodeURIComponent(raw);}catch(_){return null;}
+    const patterns=[/[?&](?:query|q|ll)=(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)(?=$|[&,#\s/])/i,/@(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)(?=$|[&,#\s/])/, /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/];
     for(const pattern of patterns){
       const match=raw.match(pattern);
       if(!match)continue;
@@ -41,7 +42,9 @@
     return null;
   }
   function explicitCoordinates(source={}){
-    const lat=Number(source?.geoLat??source?.lat),lng=Number(source?.geoLng??source?.lng);
+    const a=source?.geoLat??source?.lat,b=source?.geoLng??source?.lng;
+    if(![a,b].every(n=>typeof n==='number'||(typeof n==='string'&&n.trim())))return null;
+    const lat=Number(a),lng=Number(b);
     return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?{lat,lng}:null;
   }
   function googleMapsUrl(source={}){
@@ -209,17 +212,40 @@
     if(r.jitterMs!==null)lines.push(`Стабільність відгуку: ${r.jitterMs} мс`);
     return lines.join('\n');
   }
+  function positionOf(t){return explicitCoordinates(t)||parseCoordinates(t?.geoLink);}
+  function geoStamp(point,gps=null,source='manual',now=Date.now()){
+    if(!point)return {geoRecordedAt:null,geoSource:null,geoAccuracy:null};
+    const same=gps&&Math.abs(gps.lat-point.lat)<1e-6&&Math.abs(gps.lng-point.lng)<1e-6;
+    return {geoRecordedAt:now,geoSource:same?'gps':source,
+      geoAccuracy:same&&Number.isFinite(gps.accuracy)&&gps.accuracy>0?gps.accuracy:null};
+  }
+  function pointRank(t){
+    // The ticket date is a fallback only. Prefer a confirmed pin over a coarse GPS reading.
+    const stamp=Number.isSafeInteger(t.geoRecordedAt)&&t.geoRecordedAt>0&&t.geoRecordedAt<=8640000000000000?t.geoRecordedAt:0;
+    const coarse=t.geoSource==='gps'&&(!(t.geoAccuracy>0)||t.geoAccuracy>50);
+    const priority=stamp?(coarse?'1':'2'):'0';
+    const day=text(t.date).split('.').reverse().join('-');
+    return [priority,String(stamp).padStart(16,'0'),day,text(t.time),text(t.id),text(t.geoLink),text(t.geoLat),text(t.geoLng)].join('|');
+  }
+  function latestPosition(items){
+    let best=null;
+    for(const t of items)if(positionOf(t)&&(!best||pointRank(t)>pointRank(best)))best=t;
+    return best;
+  }
   function mapObjects(tickets=[],networkPoints=[]){
     const homes=new Map();
-    listProfiles(tickets).forEach(profile=>{
-      const ticket=profile.tickets.find(item=>parseCoordinates(`${item.geoLat??''},${item.geoLng??''}`)||parseCoordinates(item.geoLink));
-      const coords=ticket&&(parseCoordinates(`${ticket.geoLat??''},${ticket.geoLng??''}`)||parseCoordinates(ticket.geoLink));
-      if(!coords)return;
-      const id=houseId(profile),existing=homes.get(id)||{kind:'home',id,...coords,city:profile.city,street:profile.street,house:profile.house,profiles:[]};
-      existing.profiles.push({id:profile.id,address:profile.address,apartment:profile.apartment});
-      homes.set(id,existing);
-    });
-    homes.forEach(home=>{home.category=home.profiles.length>1?'apartment':'private';});
+    for(const profile of listProfiles(tickets)){
+      const id=houseId(profile);
+      const home=homes.get(id)||{kind:'home',id,city:profile.city,street:profile.street,house:profile.house,profiles:[],category:'private'};
+      const ticket=latestPosition(profile.tickets);
+      if(ticket&&(!home.rank||pointRank(ticket)>home.rank)){
+        Object.assign(home,positionOf(ticket));home.rank=pointRank(ticket);
+      }
+      if(profile.apartment)home.category='apartment';
+      home.profiles.push({id:profile.id,address:profile.address,apartment:profile.apartment});
+      homes.set(id,home);
+    }
+    for(const [id,home] of homes){if(!home.rank)homes.delete(id);else delete home.rank;}
     const points=networkPoints.flatMap(point=>{
       const coords=parseCoordinates(`${point?.lat??''},${point?.lng??''}`);
       const type=NETWORK_POINT_TYPES.includes(point?.type)?point.type:'Інше';
@@ -328,8 +354,8 @@
   }
   function sanitizeNetworkPoints(value){
     if(!Array.isArray(value))return[];
-    return value.slice(0,5000).flatMap((item,index)=>{const known=Date.parse(text(item?.createdAt)||text(item?.updatedAt)),fallback=new Date(Number.isFinite(known)?known:index);const point=normalizeNetworkPoint(item,fallback);return point?[point]:[];});
+    return value.flatMap((item,index)=>{const known=Date.parse(text(item?.createdAt)||text(item?.updatedAt)),fallback=new Date(Number.isFinite(known)?known:index);const point=normalizeNetworkPoint(item,fallback);return point?[point]:[];});
   }
 
-  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,houseId,addressLabel,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
+  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
 });

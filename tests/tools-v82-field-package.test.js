@@ -31,7 +31,7 @@ assert.match(domain,/toolsSelectedNetworkPointId/);assert.match(domain,/toolsHig
 assert.match(domain,/toolsAddressSearch/);assert.match(domain,/profile\.apartment/);assert.match(domain,/profile\.address/);
 
 // Telegram is durable, deduplicated and updates the existing publication after local save.
-assert.ok(domain.indexOf('toolsSaveNetworkPoints()')<domain.indexOf('await toolsSendNetworkPointTelegram(normalized'));
+assert.doesNotMatch(domain,/await toolsSendNetworkPointTelegram\(normalized/,'never transmit on save');
 assert.match(domain,/const toolsNetworkTelegramSending=new Set\(\)/);
 assert.match(domain,/toolsNetworkTelegramSending\.has\(current\.id\)/);
 assert.match(domain,/toolsNetworkTelegramSending\.add\(current\.id\)/);
@@ -69,6 +69,6 @@ assert.doesNotMatch(read('js/ui-orchestration.js'),/toolsStopConnectionCheck/);
 assert.match(domain,/tools-router-grid/);assert.match(read('styles.css'),/\.tools-router-grid\{display:grid; grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 assert.equal((domain.match(/data-router-ip=/g)||[]).length,1,'router grid renders from one canonical list');
 
-assert.match(sw,/maister-treker-v9119-runtime-9187/);
-assert.match(read('app.js'),/v92\.34 · 2026-12-17/);
+assert.match(sw,/maister-treker-v9119-runtime-9190/);
+assert.match(read('app.js'),/v92\.35 · 2026-12-17/);
 console.log('PASS v82 map hierarchy, point Telegram/photo lifecycle, naryad UX, backup and compact diagnostics screen');

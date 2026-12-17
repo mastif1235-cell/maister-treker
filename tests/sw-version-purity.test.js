@@ -47,7 +47,7 @@ function harness({seed,network,offline=false}){
       const bodyText=Object.prototype.hasOwnProperty.call(network,k)?network[k]:undefined;
       return bodyText===undefined?Promise.reject(new Error('404'))
         :Promise.resolve({status:200,body:bodyText,clone(){return this;}});},
-    self:{location:{origin:'https://app.test'},addEventListener:(n,f)=>{handlers[n]=f;},skipWaiting:async()=>{}}
+    self:{location:{origin:'https://app.test',href:'https://app.test/sw.js'},addEventListener:(n,f)=>{handlers[n]=f;},skipWaiting:async()=>{}}
   };
   context.self.clients=context.clients;
   vm.createContext(context);

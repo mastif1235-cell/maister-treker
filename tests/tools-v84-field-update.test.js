@@ -15,7 +15,8 @@ assert.match(map,/if\(initial\)setPoint\(initial,false,false\)/);assert.match(do
 assert.match(domain,/const closePicker=\(\)=>\{MTToolsMap\.destroyPicker\(\);closeModal\(\);renderAddressNav\(\);\}/);
 
 // D-K: local-first Telegram single send/update, durable ref, no silent duplicate.
-assert.ok(domain.indexOf('toolsSaveNetworkPoints()')<domain.indexOf('await toolsSendNetworkPointTelegram(normalized'));
+assert.doesNotMatch(domain,/await toolsSendNetworkPointTelegram\(normalized/);
+assert.match(domain,/await toolsSendNetworkPointTelegram\(point,\{manual:true/);
 assert.match(domain,/toolsNetworkTelegramSending=new Set/);assert.match(domain,/editTelegramTextMessage\(current\.telegramChatId,current\.telegramMessageId,text\)/);
 assert.match(telegram,/async function editTelegramTextMessage/);assert.doesNotMatch(domain,/Створити ще одне повідомлення/);
 assert.match(domain,/telegramMediaUpdatePending/);assert.match(domain,/Telegram-медіа без message ID неможливо безпечно змінити/);
@@ -38,5 +39,5 @@ assert.match(read('js/pricing/pricing-storage.js'),/settings\.freeRepairCallThre
 assert.match(domain,/name="mt-internal-profile-search"/);assert.match(domain,/role="searchbox"/);assert.match(domain,/autocomplete="off"/);
 const point=core.normalizeNetworkPoint({id:'stable',type:'Муфта',lat:48,lng:37,telegramChatId:'-1001',telegramMessageId:7,photoKeys:['idb:p']},new Date('2026-09-01T12:00:00Z'));assert.equal(point.id,'stable');assert.equal(point.telegramMessageId,7);assert.deepEqual(point.photoKeys,['idb:p']);
 assert.match(styles,/tools-point-editor-overlay textarea,.tools-point-editor-modal textarea\{width:100%/);assert.match(styles,/tools-point-editor-footer\{position:sticky/);
-assert.match(app,/v92\.34 · 2026-12-17/);assert.match(read('sw.js'),/maister-treker-v9119-runtime-9187/);
+assert.match(app,/v92\.35 · 2026-12-17/);assert.match(read('sw.js'),/maister-treker-v9119-runtime-9190/);
 console.log('PASS v84 network tree/viewer/Telegram update/links, repair threshold and coordinate-modal regressions');

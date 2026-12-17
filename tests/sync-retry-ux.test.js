@@ -34,7 +34,7 @@ function harness(options){
   };
   const context = {
     console, Date, JSON, Array, Object, Promise, Error, String, Number, Math, Boolean, setTimeout, clearTimeout,
-    syncEngine:engine, navigator:{onLine:options.online !== false},
+    tickets:[],syncEngine:engine, navigator:{onLine:options.online !== false},
     getScriptUrl:()=>'https://example.test/exec',
     document:{getElementById:id=>nodes[id]||null},
     renderTicketsScreen(){ context.rendered = (context.rendered || 0) + 1; },
@@ -65,7 +65,11 @@ const queued = (id, content='x')=>core.enqueue({records:{}}, {entity:'ticket', i
   assert.equal(idle.nodes.syncQueueRetryBtn.textContent, 'Повторити', 'підпис кнопки повертається');
   assert.equal(idle.sent.length, 1, 'елемент надіслано рівно один раз');
   assert.equal(idle.engine.pendingCount(), 0);
-  assert.match(idle.context.toasts.join(' | '), /Усе синхронізовано ✅/, 'користувач бачить результат');
+  assert.match(idle.context.toasts.join(' | '), /Обробку черги завершено/, 'користувач бачить результат');
+
+  idle.context.tickets=[{localJournalMissing:true}];
+  await idle.context.retrySyncQueue();
+  assert.match(idle.context.toasts.at(-1),/не підтверджено/);
 
   /* 2. повтор під час активного flush: другий flush не запускається */
 
@@ -85,7 +89,7 @@ const queued = (id, content='x')=>core.enqueue({records:{}}, {entity:'ticket', i
   await Promise.all([running, manual]);
   assert.equal(busy.sent.length, 1, 'елемент не відправлено двічі');
   assert.equal(busy.engine.pendingCount(), 0);
-  assert.match(busy.context.toasts.join(' | '), /Усе синхронізовано ✅/);
+  assert.match(busy.context.toasts.join(' | '), /Обробку черги завершено/);
 
   /* 3. офлайн: нічого не відправляється, користувач бачить залишок */
 

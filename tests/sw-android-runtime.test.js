@@ -4,7 +4,7 @@ const source=fs.readFileSync('sw.js','utf8'),handlers={},current=new Map(),other
 const cacheName=source.match(/const CACHE_NAME = '([^']+)'/)[1];
 const wrap=map=>({match:async r=>map.get(String(r.url||r)),put:async()=>{throw Error('UNEXPECTED_WRITE');}});
 let globalLookups=0,storageTouches=0;
-const context={URL,crypto:webcrypto,Uint8Array,console,self:{location:{origin:'https://app.test'},addEventListener:(name,fn)=>{handlers[name]=fn;}},caches:{open:async name=>{assert.equal(name,cacheName);return wrap(current);},match:async r=>{globalLookups++;return other.get(String(r.url||r));}},fetch:async()=>{throw Error('OFFLINE');},indexedDB:new Proxy({},{get(){storageTouches++;}}),localStorage:new Proxy({},{get(){storageTouches++;}})};
+const context={URL,crypto:webcrypto,Uint8Array,console,self:{location:{origin:'https://app.test',href:'https://app.test/sw.js'},addEventListener:(name,fn)=>{handlers[name]=fn;}},caches:{open:async name=>{assert.equal(name,cacheName);return wrap(current);},match:async r=>{globalLookups++;return other.get(String(r.url||r));}},fetch:async()=>{throw Error('OFFLINE');},indexedDB:new Proxy({},{get(){storageTouches++;}}),localStorage:new Proxy({},{get(){storageTouches++;}})};
 vm.runInNewContext(source,context);
 async function request(url,mode){let response;handlers.fetch({request:{url,method:'GET',mode},respondWith:p=>{response=p;}});return response;}
 (async()=>{

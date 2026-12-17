@@ -39,8 +39,107 @@ function persistShiftList(rows){
   }
 }
 
+// Keep only the affected shifts. An unfinished journal write may survive a restart.
+const mtShiftIntentKey='mtPendingShiftDiffV1';
+function mtShiftBase(id){
+  const r=syncEngine?.state?.records?.['shift:'+id];
+  return JSON.stringify([r?.committedRevision||0,!!r?.tombstone,r?.head?.requestId,r?.tail?.requestId,r?.conflict?.code]);
+}
+function mtPrepareShiftIntent(rows){
+  const old=new Map(syncShiftsSnapshot.map(s=>[String(s.id),s]));
+  const next=new Map(rows.map(s=>[String(s.id),s]));
+  const edits=[];
+  for(const id of new Set([...old.keys(),...next.keys()])){
+    const from=old.get(id)||null,to=next.get(id)||null;
+    if(JSON.stringify(from)!==JSON.stringify(to))edits.push({id,from,to,base:syncEngine?mtShiftBase(id):null});
+  }
+  return edits;
+}
+function mtClearShiftIntent(raw){
+  try{if(localStorage.getItem(mtShiftIntentKey)===raw)localStorage.removeItem(mtShiftIntentKey);}catch(_){}
+}
+// A second save must not destroy the first intent before its own local write.
+function mtIntentForRows(raw,rows){
+  const saved=JSON.parse(raw);
+  if(Array.isArray(saved))return saved;
+  const current=new Map(rows.map(s=>[String(s.id),s]));
+  const matches=edits=>edits.every(e=>JSON.stringify(current.get(e.id)||null)===JSON.stringify(e.to));
+  const complete=(group,other)=>{
+    const ids=new Set(group.map(e=>e.id));
+    return matches(group)&&other.every(e=>ids.has(e.id)||JSON.stringify(current.get(e.id)||null)===JSON.stringify(e.from));
+  };
+  if(complete(saved.next,saved.prior))return saved.next;
+  if(complete(saved.prior,saved.next))return saved.prior;
+  throw Error('SHIFT_INTENT_REVIEW');
+}
+function mtAlreadyQueued(e){
+  const r=syncEngine.state.records['shift:'+e.id];
+  const op=r?.tail||r?.head;
+  if(!op||r.conflict||!e.base||e.base===mtShiftBase(e.id))return false;
+  if(!e.to)return op.action==='deleteShift';
+  return ['addShift','updateShift'].includes(op.action)&&String(op.body.id)===e.id&&
+    ['hours','date','coworker'].every(k=>op.body[k]===e.to[k]);
+}
+async function mtRecoverShiftIntent(){
+  if(!syncEngine||typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn())return;
+  try{
+    const raw=localStorage.getItem(mtShiftIntentKey);
+    if(!raw)return;
+    const edits=mtIntentForRows(raw,shifts);
+    const current=new Map(shifts.map(s=>[String(s.id),s]));
+    if(!Array.isArray(edits)||!edits.length||current.size!==shifts.length)throw Error('SHIFT_INTENT_INVALID');
+    const matches=field=>edits.every(e=>JSON.stringify(current.get(e.id)||null)===JSON.stringify(e[field]));
+    if(matches('from')){mtClearShiftIntent(raw);return;}
+    if(matches('to')&&edits.every(mtAlreadyQueued)){mtClearShiftIntent(raw);return;}
+    if(!matches('to')||edits.some(e=>!e.id||(!e.from&&!e.to)||[e.from,e.to].some(s=>s&&String(s.id)!==e.id)||
+       e.base!==mtShiftBase(e.id)||syncEngine.state.records['shift:'+e.id]?.conflict))throw Error('SHIFT_INTENT_REVIEW');
+    const before=edits.map(e=>e.from).filter(Boolean),after=edits.map(e=>e.to).filter(Boolean);
+    try{await syncEngine.recordDiff('shift',before,after);}
+    catch(error){
+      // The next edit in this session must include the unjournaled rows.
+      for(const e of edits){if(e.from)current.set(e.id,e.from);else current.delete(e.id);}
+      syncShiftsSnapshot=[...current.values()];
+      throw error;
+    }
+    mtClearShiftIntent(raw);
+  }catch(error){
+    globalThis.MTSafeError?.reportError?.(error,{scope:'shift-recovery'});
+    showToast('⚠️ Не підтверджено чергу робочих змін. Звірте години та видалення перед повтором.',9000);
+  }
+}
+
 async function saveShiftList(rows){
+  if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn())return {local:false,queued:false};
+  let raw=null,previous=null;
+  if(typeof localStorage!=='undefined'){
+    try{
+      previous=localStorage.getItem(mtShiftIntentKey);
+      const edits=mtPrepareShiftIntent(rows);
+      if(edits.length){
+        let prior=null;
+        if(previous){
+          const pending=mtIntentForRows(previous,shifts);
+          const old=new Map(syncShiftsSnapshot.map(s=>[String(s.id),s]));
+          if(!pending.every(e=>JSON.stringify(old.get(e.id)||null)===JSON.stringify(e.from))){
+            const dates=pending.map(e=>e.to?.date||e.from?.date||e.id).slice(0,5).join(', ');
+            if(!globalThis.confirm?.('Черга попередніх змін не підтверджена ('+dates+'). Ви вже звірили години та видалення вручну? ОК прибере попередження без повторної відправки. Скасувати залишить усе як є.'))throw Error('SHIFT_INTENT_REVIEW');
+          }else prior=pending;
+        }
+        raw=JSON.stringify(prior?{prior,next:edits}:edits);
+        localStorage.setItem(mtShiftIntentKey,raw);
+      }
+    }catch(error){
+      globalThis.MTSafeError?.reportError?.(error,{scope:'shift-intent'});
+      if(previous){showToast('⚠️ Спочатку звірте незавершену зміну.',8000);return {local:false,queued:false,review:true};}
+      // No durable recovery marker means the form must remain editable.
+      return {local:false,queued:false};
+    }
+  }
   const local=persistShiftList(rows);
+  if(!local&&raw){
+    if(previous){try{localStorage.setItem(mtShiftIntentKey,previous);}catch(_){}}
+    else mtClearShiftIntent(raw);
+  }
   if(!local)return {local:false,queued:false};
   shifts=rows;
   shiftsRevision++;
@@ -50,6 +149,12 @@ async function saveShiftList(rows){
   try{
     await syncEngine.recordDiff('shift',before,after);
     syncShiftsSnapshot=after;
+    if(raw)mtClearShiftIntent(raw);
+    else if(previous&&JSON.stringify(before)===JSON.stringify(after)){
+      const pending=mtIntentForRows(previous,rows);
+      const current=new Map(rows.map(s=>[String(s.id),s]));
+      if(pending.every(e=>JSON.stringify(current.get(e.id)||null)===JSON.stringify(e.from)))mtClearShiftIntent(previous);
+    }
     return {local,queued:true};
   }catch(error){
     // Retain the last journaled snapshot so a later save in this session can retry.

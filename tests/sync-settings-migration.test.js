@@ -46,3 +46,9 @@ complete.syncHmacSecret = '';
 context.migrateSyncSettingsV66(complete, complete, '2026-08-23T12:00:00.000Z');
 assert.equal(complete.syncV66Migration.status, 'complete', 'completed marker is one-time and durable');
 console.log('PASS safe one-time v66 sync settings migration marker and legacy endpoint retention');
+
+context.document={baseURI:'https://example.org/test/index.html#route'};
+assert.equal(context.mtCardUrl(),'https://example.org/test/lnet-card.html');
+assert.equal(context.mtCardUrl('https://on-b6a966.netlify.app/'),context.mtCardUrl());
+assert.equal(context.mtCardUrl('https://custom.invalid/'),'https://custom.invalid/');
+assert.equal(context.mtCardUrl(''),'');

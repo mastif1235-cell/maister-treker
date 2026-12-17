@@ -41,11 +41,7 @@ function parseCredentials(raw){
 
 function parseMapsLink(text){
   if(!text) return null;
-  const patterns = [/@(-?\d+\.\d+),(-?\d+\.\d+)/, /[?&](?:q|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/, /^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/];
-  for(const re of patterns){
-    const m = text.match(re);
-    if(m) return {lat:m[1], lng:m[2]};
-  }
+  if(typeof MTToolsCore!=='undefined'&&MTToolsCore.parseCoordinates)return MTToolsCore.parseCoordinates(text);
   return null;
 }
 
@@ -66,7 +62,7 @@ function prepareGeoInput(text){
     raw,
     coords,
     link: coords ? `https://www.google.com/maps?q=${coords.lat},${coords.lng}` : raw,
-    needsPicker: !coords && isGoogleMapsShortLink(raw)
+    needsPicker: !!raw && !coords
   };
 }
 

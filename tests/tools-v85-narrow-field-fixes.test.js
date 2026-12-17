@@ -22,7 +22,8 @@ assert.deepEqual(legacy.telegramMediaRefs,[]);
 // J-N: close/cancel/save restore the same address profile; unchanged marker does not save.
 const picker=domain.slice(domain.indexOf('function openAbonentMapPointPicker'),domain.indexOf('function toolsNetworkHtml'));
 assert.match(picker,/closeModal\(\);renderAddressNav\(\)/);assert.match(picker,/if\(!picker\?\.hasChanged\(\)\)/);
-assert.match(picker,/if\(!await saveTickets\(\)\)/);assert.match(picker,/showToast\('✅ Точку збережено'\)/);
+assert.match(picker,/if\(!await mtCommitProfile\([\s\S]*?\}\)\)return;[\s\S]*?closePicker\(\);showToast\('✅ Точку збережено'\)/);
+assert.match(read('js/ticket-editor-domain.js'),/if\(!await saveTickets\(\)\)throw Error\('PROFILE_NOT_SAVED'\)/);
 
 // O-Q: all internal searches/address inputs opt out of postal autofill, editor is symmetric and scrollable.
 assert.match(domain,/name="mt-internal-point-city" autocomplete="off"/);assert.match(domain,/name="mt-internal-point-street" autocomplete="off"/);
@@ -32,6 +33,6 @@ assert.match(html,/id="f_city" name="mt-f-a"[^>]+autocomplete="one-time-code"/);
 assert.match(domain,/options\.placement\?'tools-point-editor-overlay':'tools-point-editor-modal'/);
 assert.match(styles,/tools-point-editor-modal #modalBody\{[^}]*padding:2px 6px[^}]*overflow-x:hidden/);
 assert.match(styles,/tools-point-editor-footer\{position:sticky/);
-assert.match(app,/v92\.34 · 2026-12-17/);assert.match(sw,/maister-treker-v9119-runtime-9187/);
+assert.match(app,/v92\.35 · 2026-12-17/);assert.match(sw,/maister-treker-v9119-runtime-9190/);
 
 console.log('PASS v85 viewer, Telegram media refs, profile coordinate flow, autofill semantics and mobile editor regressions');

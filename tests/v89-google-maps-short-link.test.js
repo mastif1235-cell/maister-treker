@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const data=read('js/data-utils.js'),editor=read('js/ticket-editor-domain.js'),tools=require('./helpers/tools-source').readToolsSource(),core=require('../js/tools-core.js');
-const context={URL};vm.createContext(context);vm.runInContext(data,context);
+const context={URL,MTToolsCore:core};vm.createContext(context);vm.runInContext(data,context);
 
 const raw='48.4501, 34.9833',direct=context.prepareGeoInput(raw);
 assert.equal(direct.needsPicker,false);assert.equal(direct.coords.lat,48.4501);assert.equal(direct.link,'https://www.google.com/maps?q=48.4501,34.9833');
@@ -15,14 +15,14 @@ const short='https://maps.app.goo.gl/AbCdEf123',fallback=context.prepareGeoInput
 assert.equal(fallback.link,short,'short link is retained unchanged');assert.equal(fallback.coords,null,'no coordinates are fabricated');assert.equal(fallback.needsPicker,true);
 assert.equal(context.isGoogleMapsShortLink('https://example.com/maps.app.goo.gl/x'),false,'arbitrary hosts are not treated as Google short links');
 assert.equal(context.isGoogleMapsShortLink('javascript:maps.app.goo.gl/x'),false);
-const other=context.prepareGeoInput('https://example.com/location');assert.equal(other.needsPicker,false);assert.equal(other.coords,null);assert.equal(other.link,'https://example.com/location');
+const other=context.prepareGeoInput('https://example.com/location');assert.equal(other.needsPicker,true);assert.equal(other.coords,null);assert.equal(other.link,'https://example.com/location');
 
 assert.doesNotMatch(editor,/fetch\s*\([^)]*maps\.app\.goo\.gl/,'geo fallback never resolves short links over the network');
 assert.match(editor,/Посилання збережено, але координати не визначено/);
 assert.match(editor,/geoPasteRefineBtn[\s\S]*openTicketGeoPointPicker/,'draft fallback opens the existing map-picker flow directly');
 assert.match(editor,/abonentGeoRefineBtn[\s\S]*openAbonentMapPointPicker\(ids\)/,'profile fallback opens its existing picker without address search');
 assert.match(editor,/setGeoLink\(result\.link,result\.coords\)/,'ordinary coordinates keep the immediate local path');
-assert.match(editor,/if\(coords\)\{calcState\.geoLat=/,'missing coordinates do not erase an existing confirmed point');
+assert.match(editor,/else\{calcState\.geoLat=null;calcState\.geoLng=null;/,'opaque replacement link clears stale coordinates');
 assert.match(tools,/function openTicketGeoPointPicker\(\)[\s\S]*MTToolsMap\.mountPicker/);
 assert.match(tools,/draft\.commit\(\)[\s\S]*setGeoLink\(committed\.geoLink/,'picker confirms the point while retaining the short link');
 assert.match(tools,/if\(!picker\?\.hasChanged\(\)\)/,'an existing point is not overwritten without explicit movement and save');

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8').replace(/\r\n/g,'\n');
 const source=read('js/ticket-profile-editor.js'),html=read('index.html');
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('// NEW: редагування')).trim()).digest('hex'),
-  'd369a62fe145b76ac6b32426803f734648a2d91803973ed16834e87369f743f2');
+  '2d00cf8dc63deaabe1720492a0365d639c1a2cbe9b9cb1d30e8fa2f6f756de65');
 assert.doesNotMatch(read('js/ticket-address-domain.js'),/function showEditAbonentProfile\(/);
 assert.ok(html.indexOf('src="js/ticket-profile-editor.js"')>html.indexOf('src="js/ticket-address-domain.js"'));
 assert.equal((read('sw.js').match(/'\.\/js\/ticket-profile-editor\.js'/g)||[]).length,1);
@@ -11,11 +11,11 @@ let elements={},opens=0,saves=0,renders=0,confirmed=false;
 const data={ids:['a'],city:'City',street:'Street',house:'1',apartment:'2',clientName:'Client',phone:'123',note:'Note',login:'',password:'',contractNumber:''};
 const fields={City:'city',Street:'street',House:'house',Apartment:'apartment',Name:'clientName',Phone:'phone',Note:'note',Login:'login',Password:'password',Contract:'contractNumber'};
 const context={tickets:[{id:'a',city:'City',street:'Street',sum:10},{id:'b',city:'Other',sum:20}],settings:{cities:['City'],streets:{City:['Street']}},
-  escapeHtml:s=>String(s),formatPhoneInput(){},renderAddressNav(){renders++;},confirm:()=>confirmed,openConfirmModal:async()=>confirmed,saveTickets(){saves++;},showToast(){},buildTicketContent:t=>t.clientName,
+  escapeHtml:s=>String(s),formatPhoneInput(){},renderAddressNav(){renders++;},confirm:()=>confirmed,openConfirmModal:async()=>confirmed,saveTickets(){saves++;return true;},showToast(){},buildTicketContent:t=>t.clientName,
   document:{getElementById:id=>elements[id]||(elements[id]={value:'',innerHTML:'',events:{},addEventListener(type,fn){assert.equal(this.events[type],undefined,'one listener per modal element');this.events[type]=fn;}}),querySelectorAll:()=>[]},
   openModal(title,body,options){opens++;elements={};for(const [suffix,key] of Object.entries(fields))context.document.getElementById('abonentEdit'+suffix).value=data[key];options.onOpen();}
 };
-vm.createContext(context);vm.runInContext('let addrNavState = {};',context);vm.runInContext(source,context);
+vm.createContext(context);vm.runInContext(read('js/ticket-editor-domain.js'),context);vm.runInContext('let addrNavState = {};',context);vm.runInContext(source,context);
 ;(async()=>{
 const before=JSON.stringify(context.tickets);
 assert.equal(opens,0,'loading script does not open modal');

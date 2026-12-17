@@ -9,14 +9,14 @@
 :root[data-theme="dark"]{
   --bg:#14181C; --surface:#1E242A; --surface-2:#262E36; --surface-3:#2E3742;
   --border:#323B44; --accent:#FF8A3D; --accent-ink:#1A1006;
-  --text:#E8ECEF; --text-dim:#9DA7B2; --text-faint:#6C7680; /* NEW: трохи світліше — краще читається на сонці */
+  --text:#E8ECEF; --text-dim:#9DA7B2; --text-faint:#AAB5C0; /* NEW: трохи світліше — краще читається на сонці */
   --success:#4CAF7D; --danger:#E5575C; --warn:#E5B93D;
   --overlay: rgba(8,10,12,.6);
 }
 :root[data-theme="light"]{
   --bg:#EEF1F3; --surface:#FFFFFF; --surface-2:#F4F6F8; --surface-3:#E9EDF0;
-  --border:#D8DEE3; --accent:#E06A1F; --accent-ink:#FFFFFF;
-  --text:#1A2027; --text-dim:#4A545E; --text-faint:#757E8A; /* NEW: трохи темніше — краще читається на сонці */
+  --border:#D8DEE3; --accent:#B64C0C; --accent-ink:#FFFFFF;
+  --text:#1A2027; --text-dim:#4A545E; --text-faint:#58616E; /* NEW: трохи темніше — краще читається на сонці */
   --success:#2E8B57; --danger:#C8373D; --warn:#A6790A;
   --overlay: rgba(20,24,28,.45);
 }
@@ -210,7 +210,7 @@ nav.tabbar{
 .btn-ghost{background:transparent;}
 .btn-block{width:100%;}
 .btn-icon{width:44px; height:44px; padding:0; flex:0 0 44px; font-size:18px;}
-.btn-sm{min-height:34px; padding:0 12px; font-size:13px; border-radius:8px;}
+.btn-sm{min-height:44px; padding:0 12px; font-size:13px; border-radius:8px;}
 
 /* Базове оформлення для УСІХ текстових полів, навіть поза .field —
    без цього правила поля в кабелях/додаткових роботах лишаються білими з білим текстом */
@@ -604,3 +604,7 @@ details.instructions pre{white-space:pre-wrap; font-size:12px; background:var(--
 #cameraZoomControls:not([hidden]) { display: flex; align-items: center; gap: 0.5rem; }
 #cameraZoomRange { flex: 1; min-width: 0; }
 .camera-window-actions { flex: none; }
+
+body.mt-session-locked > :not(#lockScreen), body.mt-background > :not(#lockScreen){visibility:hidden!important;pointer-events:none!important}
+body.mt-background{background:var(--bg)}
+#f_credRaw:not(.mt-show-credentials){-webkit-text-security:disc}

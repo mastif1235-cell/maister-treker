@@ -37,7 +37,7 @@ function createExporter(tickets, shifts){
       const realBlob = context.Blob;
       let captured = null;
       context.Blob = class { constructor(parts){ captured = parts.join(''); this.parts = parts; } };
-      context.downloadExport(format, includeStats, hidePhones);
+      context.downloadExport(format, includeStats, hidePhones, false);
       context.Blob = realBlob;
       return captured;
     },

@@ -585,7 +585,8 @@ function attachAddressNavHandlers(rootEl){
     // прямо з профілю — застосується одразу до всіх заявок за цією адресою
     const editProfileBtn = e.target.closest('.abonent-edit-btn');
     if(editProfileBtn){
-      showEditAbonentProfile(editProfileBtn.dataset.profile);
+      const profile=mtReadProfileFields(editProfileBtn.dataset.profile);
+      if(profile)showEditAbonentProfile(JSON.stringify(profile));
       return;
     }
     const diagnosticsBtn = e.target.closest('.abonent-diagnostics-btn');
@@ -600,8 +601,8 @@ function attachAddressNavHandlers(rootEl){
     // підставленими даними абонента; повертаємось сюди ж після збереження
     const newTicketBtn = e.target.closest('.abonent-new-ticket-btn');
     if(newTicketBtn){
-      let prefill = {};
-      try{ prefill = JSON.parse(newTicketBtn.dataset.prefill || '{}'); }catch(err){ prefill = {}; }
+      const prefill=mtReadProfileFields(newTicketBtn.dataset.prefill);
+      if(!prefill)return;
       showTicketTypePicker(type=> startNewTicketFlow(type, prefill, {...addrNavState}), renderAddressNav);
       return;
     }
@@ -684,4 +685,18 @@ function attachAddressNavHandlers(rootEl){
       expBtn.textContent = collapsed ? '▼ Розгорнути' : '▲ Згорнути';
     }
   });
+}
+
+function mtReadProfileFields(raw){
+  let fields;
+  try{fields=JSON.parse(raw);}catch(_){return null;}
+  if(!fields||typeof fields!=='object')return null;
+  if(Object.hasOwn(fields,'accountTicketKey')){
+    const key=fields.accountTicketKey;
+    const source=key===null?null:tickets.find(t=>String(t.id)===key);
+    if(key!==null&&!source){showToast('Відкрийте профіль повторно');return null;}
+    fields.password=source?.password||'';
+    delete fields.accountTicketKey;
+  }
+  return fields;
 }

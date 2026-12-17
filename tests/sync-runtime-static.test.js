@@ -13,9 +13,9 @@ assert.match(app,/shiftsMigrationKey='mtSyncV3ShiftsMigrated'[\s\S]*syncEngine\.
 const ticketStorage=fs.readFileSync('js/ticket-state-storage.js','utf8');
 assert.match(ticketStorage,/syncEngine\.recordDiff\('ticket'/);assert.match(storage,/syncEngine\.recordDiff\('shift'/);
 const saveTicketsSource=ticketStorage.slice(ticketStorage.indexOf('function saveTickets(reportId)'));
-const saveShiftsSource=storage.slice(storage.indexOf('function saveShifts()'));
+const saveShiftsSource=storage.slice(storage.indexOf('async function saveShiftList(rows)'));
 assert.ok(saveTicketsSource.indexOf("syncEngine.recordDiff('ticket'")<saveTicketsSource.indexOf('ticketsDbPut(tickets)'),'ticket journal is persisted before ticket storage');
-assert.ok(saveShiftsSource.indexOf("syncEngine.recordDiff('shift'")<saveShiftsSource.indexOf("localStorage.setItem('shifts'"),'shift journal is persisted before shift storage');
+assert.match(saveShiftsSource,/const local=persistShiftList\(rows\);[\s\S]*if\(!local\)return[\s\S]*await syncEngine.recordDiff\('shift',before,after\)/,'failed local shift writes must never be queued');
 const journalStorage=fs.readFileSync('js/sync-journal-storage.js','utf8');
 assert.match(journalStorage,/DB_NAME='maisterTrackerSync'/);assert.match(journalStorage,/STORE='journal'/);assert.match(journalStorage,/KEY='state-v1'/);
 for(const file of ['sync-contract.js','sync-engine-core.js','sync-journal-storage.js','sync-transport.js','sync-engine-runtime.js']){

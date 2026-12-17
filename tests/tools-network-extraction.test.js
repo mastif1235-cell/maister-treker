@@ -32,7 +32,7 @@ function fill(overrides={}){for(const [id,value] of Object.entries({toolsPointTy
  assert.equal(state().length,1);const id=state()[0].id;
  assert.equal(state()[0].name,'FOB 03');assert.equal(state()[0].city,'City');
  assert.equal(JSON.parse(store.get('mtNetworkPointsV1'))[0].id,id);
- assert.deepEqual(sent,[id],'existing Telegram action still follows local save');
+ assert.deepEqual(sent,[],'local save does not transmit coordinates');
  state()[0].photoKeys=['shared','private'];state()[0].photoKey='shared';state()[0].profileId='profile-a';
  ctx.toolsOpenNetworkPointEditor(id);fill({toolsPointNote:'Edited'});
  await element('toolsPointSaveBtn').onclick();
@@ -61,7 +61,11 @@ function fill(overrides={}){for(const [id,value] of Object.entries({toolsPointTy
  ctx.settings.tgBotToken='fixture-only';ctx.settings.tgBackupChatId='fixture-chat';
  let messages=0;ctx.sendToTelegramChat=async(chat,text)=>{messages++;assert.match(text,/NETWORK_POINT_JSON/);return{ok:true,chatId:chat,messageId:1};};
  ctx.telegramNetworkMessageLink=(chat,id)=>chat&&id?'fixture-link':'';
- assert.equal(await ctx.toolsSendNetworkPointTelegram(state()[0]),true);assert.equal(messages,1);
+ assert.equal(await ctx.toolsSendNetworkPointTelegram(state()[0]),false);
+ ctx.openConfirmModal=async()=>false;
+ assert.equal(await ctx.toolsSendNetworkPointTelegram(state()[0],{manual:true}),false);assert.equal(messages,0);
+ ctx.openConfirmModal=async()=>true;
+ assert.equal(await ctx.toolsSendNetworkPointTelegram(state()[0],{manual:true}),true);assert.equal(messages,1);
  assert.ok(writes.every(key=>key==='mtNetworkPointsV1'),'same storage key');
  console.log('PASS network extraction: exact bodies/globals, create/edit/cancel/delete, search/grouping, photos, persistence, Telegram and marker refresh');
 })().catch(error=>{console.error(error);process.exitCode=1;});

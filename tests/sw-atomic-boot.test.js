@@ -106,7 +106,7 @@ function makeCaches({network,failures={},offline=false}){
       Request:class Request{constructor(url,options){this.url=new URL(url,'https://app.test/').href;this.cache=options&&options.cache;}},
       fetch:doFetch,
       clients,
-      self:{location:{origin:'https://app.test'},addEventListener:(name,fn)=>{handlers[name]=fn;},skipWaiting:async()=>{log.skipWaiting++;}},
+      self:{location:{origin:'https://app.test',href:'https://app.test/sw.js'},addEventListener:(name,fn)=>{handlers[name]=fn;},skipWaiting:async()=>{log.skipWaiting++;}},
     };
     context.self.clients=clients;
     vm.createContext(context);

@@ -7,7 +7,7 @@
   const MAPTILER_LOGO_URL='https://api.maptiler.com/resources/logo.svg';
   const DEFAULT_CENTER=[48.45,31.2];
   const CATEGORY_META={
-    private:{label:'Приватні',icon:'🏠',className:'private'},
+    private:{label:'Без квартири',icon:'🏠',className:'private'},
     apartment:{label:'Багатоквартирні',icon:'🏢',className:'apartment'},
     FOB:{label:'FOB',icon:'📦',className:'fob'},
     'Муфта':{label:'Муфти',icon:'🔗',className:'splice'},

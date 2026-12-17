@@ -8,25 +8,34 @@ function openExportModal(){
     </div>
     <div class="settings-row"><span class="sr-title">Включити статистику</span>
       <input type="checkbox" id="exportStats" checked style="width:20px;height:20px;"></div>
+    <div class="settings-row"><label for="exportSafe">Лише тип робіт і сума без тексту заявок</label>
+      <input type="checkbox" id="exportSafe" checked></div>
     <div class="settings-row"><span class="sr-title">Приховати телефони</span>
-      <input type="checkbox" id="exportHidePhones" style="width:20px;height:20px;"></div>
+      <input type="checkbox" id="exportHidePhones" checked style="width:20px;height:20px;"></div>
     <button class="btn btn-accent btn-block" id="exportDownloadBtn" style="margin-top:14px;">Завантажити файл</button>
   `, {onOpen:(body)=>{
-    document.getElementById('exportDownloadBtn').onclick = ()=>{
+    document.getElementById('exportDownloadBtn').onclick = async()=>{
       const format = document.getElementById('exportFormat').value;
       const includeStats = document.getElementById('exportStats').checked;
       const hidePhones = document.getElementById('exportHidePhones').checked;
-      downloadExport(format, includeStats, hidePhones);
+      const safe=document.getElementById('exportSafe').checked;
+      if(!safe&&!await openConfirmModal({title:'Повний експорт',message:'Текст може містити імена, адреси, телефони й обладнання навіть із фільтром номерів. Зберегти файл?',confirmLabel:'Зберегти'}))return;
+      downloadExport(format, includeStats, hidePhones, safe);
       closeModal();
     };
   }});
 }
 
-function downloadExport(format, includeStats, hidePhones){
+function downloadExport(format, includeStats, hidePhones, safe=true){
   const md = format==='md';
   let out = md ? `# Реєстр заявок — Майстер-Трекер\n\n` : `РЕЄСТР ЗАЯВОК — МАЙСТЕР-ТРЕКЕР\n\n`;
   const sorted = [...tickets].sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
   sorted.forEach(t=>{
+    if(safe){
+      const kind=['Ремонт','Підключення','Інше','Монтаж','Діагностика'].includes(t.type)?t.type:'Інше';
+      out+=(md?'- ':'')+kind+' — '+fmtMoney(Number(t.sum)||0)+'\n';
+      return;
+    }
     let content = t.content || '';
     if(hidePhones) content = content.replace(/(\+?\d[\d\s\-\(\)]{6,}\d)/g, '[прихований номер]');
     // Порожні дата, час і тип не мають потрапляти в файл як «undefined».

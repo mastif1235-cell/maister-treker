@@ -7,7 +7,7 @@ const crypto=require('node:crypto');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8').replace(/\r\n/g,'\n');
 const source=read('js/ticket-editor-photos.js');
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function renderPhotoPreview(){')).trim()).digest('hex'),
-  'c07cd7e2eef79eab9b6f36197853dbbd2105ca5c853ae53a94e0dfd519beb598');
+  '5a0b60edfae59e13232531cc32d62891fd0b6d144d9be8931661bb9b19d26af5');
 for(const name of ['renderPhotoPreview','handlePhotoFile']) {
   assert.doesNotMatch(read('js/ticket-editor-domain.js'),new RegExp('function '+name+'\\('));
   assert.match(source,new RegExp('function '+name+'\\('));
