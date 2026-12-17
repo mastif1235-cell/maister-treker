@@ -18,6 +18,25 @@ load('reports-domain');load('restore-from-sheets');load('core-utils');
   assert.equal(c.mtImportAmount('Сума: 1 234.5 грн'),1234.5);
   assert.equal(c.mtImportAmount('Сума: 1.234,56'),null);
   assert.equal(c.fmtMoney(123.45),'123.45 грн');
+  load('finance-utils');c.normalizeOnuSignal=()=>'';
+  const printed=c.buildTicketContent({type:'Ремонт',baseCallFee:0},123.45);
+  const amounts=[printed,'💵 ІТОГО: 1 234,05 ₴','Итого: 12.5 UAH','ВСЬОГО: 0 грн','Сума: 1,01 грн',
+    '💵 ІТОГО: 1.234,56 грн','ІТОГО:','ІТОГО: 12 грн\nСума: 13 грн','💵 ІТОГО 123 грн'];
+  c.tickets=[];
+  const batch=amounts.map((x,i)=>'01.01.2027 09:0'+i+'\n'+x).join('\n');
+  assert.equal(await c.runBulkImport(batch),5);
+  assert.deepEqual(c.tickets.map(t=>t.sum),[123.45,1234.05,12.5,0,1.01]);
+  assert.equal(vm.runInContext('mtLastBulkImportStats.rejected',c),4);
+  assert.equal(await c.runBulkImport(batch),0);
+  const crewA={...row,connectMasters:[{name:'A',letter:'A'}]};
+  let backups=0;c.backupLocalData=async()=>{backups++;return true;};
+  for(const crew of [[{name:'B',letter:'B'}],['B'],[]]){
+    c.tickets=[crewA,{...row,id:'b',connectMasters:crew}];
+    assert.equal(time.deduplicateTickets(c.tickets).ambiguousCount,1);
+    await c.dedupTickets();assert.equal(c.tickets.length,2);assert.equal(backups,0);
+  }
+  c.tickets=[crewA,{...crewA,id:'b',connectMasters:[{letter:'A',name:'A'}]}];
+  await c.dedupTickets();assert.equal(c.tickets.length,1);assert.equal(backups,1);
   c.tickets=[row,{...row,id:'b'}];
   c.backupLocalData=async()=>false;await c.dedupTickets();assert.equal(c.tickets.length,2);
   const backup=c.MTSheetsRestoreRuntime.mtCreatePreRestoreBackup;

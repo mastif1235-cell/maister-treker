@@ -620,9 +620,11 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9186',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9187',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
-  const bridge=createBridge(),cfg=()=>typeof settings==='object'?settings:{};
+  // Keep the transport on its last confirmed configuration while the vault commits.
+  let confirmedDuringSave=null;
+  const bridge=createBridge(),cfg=()=>confirmedDuringSave||(typeof settings==='object'?settings:{});
   // v91.95 transport router: a configured dispatcher HMAC secret switches the
   // NORMAL send path to signed direct fetch (popupCount stays 0). Without the
   // secret the legacy Google bridge remains available as a rollback/debug path.
@@ -674,7 +676,7 @@
       try{
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);let proof;
         try{const response=await fetch('./runtime-proof.json',{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('RUNTIME_PROOF_UNAVAILABLE');proof=await response.json();}finally{clearTimeout(timer);}
-        payload.runtime_verified=proof.cacheName==='maister-treker-v9118-runtime-9186'&&payload.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&payload.runtime.assets?.[asset]===hash)&&Object.values(payload.loaded_modules).every(revision=>revision==='runtime-9186');
+        payload.runtime_verified=proof.cacheName==='maister-treker-v9119-runtime-9187'&&payload.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&payload.runtime.assets?.[asset]===hash)&&Object.values(payload.loaded_modules).every(revision=>revision==='runtime-9187');
       }catch(e){payload.runtime_verified=false;payload.runtime_proof_reason=/^[A-Z_]+$/.test(e?.message)?e.message:'RUNTIME_PROOF_UNAVAILABLE';}
     }else{payload.runtime_verified=false;}
     return payload;
@@ -726,13 +728,43 @@
           try{
             const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);let proof;
             try{const response=await fetch('./runtime-proof.json',{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('RUNTIME_PROOF_UNAVAILABLE');proof=await response.json();}finally{clearTimeout(timer);}
-            diagnostics.runtime_verified=proof.cacheName==='maister-treker-v9118-runtime-9186'&&diagnostics.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&diagnostics.runtime.assets?.[asset]===hash)&&Object.values(diagnostics.loaded_modules).every(revision=>revision==='runtime-9186');
+            diagnostics.runtime_verified=proof.cacheName==='maister-treker-v9119-runtime-9187'&&diagnostics.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&diagnostics.runtime.assets?.[asset]===hash)&&Object.values(diagnostics.loaded_modules).every(revision=>revision==='runtime-9187');
           }catch(e){diagnostics.runtime_verified=false;diagnostics.runtime_proof_reason=/^[A-Z_]+$/.test(e?.message)?e.message:'RUNTIME_PROOF_UNAVAILABLE';}
         }
         try{const remote=await sendRequest(cfg().dispatcherReportEndpoint,{action:'report_status',request_id:crypto.randomUUID()});if(!remote?.ok)throw new Error(remote?.code||'REPORT_NETWORK_ERROR');diagnostics.report={written_tickets:remote.active_count,earliest_report:remote.earliest_date||'UNKNOWN',latest_report:remote.latest_date||'UNKNOWN'};}catch(e){diagnostics.connection=/^[A-Z_]+$/.test(e?.message)?e.message:'REPORT_NETWORK_ERROR';}
         message(JSON.stringify(diagnostics));return;
       }
-      if(action==='save'){const value=document.getElementById('dispatcherReportEndpoint').value.trim();const enabled=document.getElementById('dispatcherReportEnabled').checked;const secret=String(document.getElementById('dispatcherHmacSecret')?.value||'').trim();if(secret&&secret.length<32)throw new Error('HMAC_SECRET_TOO_SHORT');const validated=value?endpoint(value):'';if(enabled&&!validated)throw new Error('REPORT_NOT_CONFIGURED');const changed=cfg().dispatcherReportEndpoint!==validated||String(cfg().dispatcherHmacSecret||'')!==secret;cfg().dispatcherReportEndpoint=validated;cfg().dispatcherReportEnabled=enabled;cfg().dispatcherHmacSecret=secret;saveSettings();if(changed)bridge.close();outbox.reconfigure();renderSettings();message(directMode()?'Прямий підписаний канал збережено. Стару синхронізацію не змінено.':'Окремі налаштування збережено. Стару синхронізацію не змінено.');return;}
+      if(action==='save'){
+        const value=document.getElementById('dispatcherReportEndpoint').value.trim();
+        const enabled=document.getElementById('dispatcherReportEnabled').checked;
+        const secret=String(document.getElementById('dispatcherHmacSecret')?.value||'').trim();
+        if(secret&&secret.length<32)throw new Error('HMAC_SECRET_TOO_SHORT');
+        const validated=value?endpoint(value):'';
+        if(enabled&&!validated)throw new Error('REPORT_NOT_CONFIGURED');
+        const previous={dispatcherReportEndpoint:settings.dispatcherReportEndpoint,
+          dispatcherReportEnabled:settings.dispatcherReportEnabled,dispatcherHmacSecret:settings.dispatcherHmacSecret};
+        const verifyKey=!!(secret||previous.dispatcherHmacSecret);
+        const changed=previous.dispatcherReportEndpoint!==validated||String(previous.dispatcherHmacSecret||'')!==secret;
+        message('Збереження налаштувань…');
+        if(verifyKey&&(typeof mtSettingsSecretsVaultSynced==='undefined'||!mtSettingsSecretsVaultSynced||!mtSettingsSecretsVaultAvailable())){
+          message('Захищене сховище недоступне. Налаштування не збережено.');return;
+        }
+        confirmedDuringSave={...settings,dispatcherReportEnabled:enabled&&previous.dispatcherReportEnabled};
+        try{
+          Object.assign(settings,{dispatcherReportEndpoint:validated,dispatcherReportEnabled:enabled,dispatcherHmacSecret:secret});
+          if(saveSettings()===false){Object.assign(settings,previous);message('Налаштування не збережено. Перевірте активну вкладку.');return;}
+          if(verifyKey&&!await mtSettingsSecretsConfirmDispatcher(secret))throw new Error('KEY_NOT_VERIFIED');
+        }catch(_error){
+          Object.assign(settings,previous);
+          // Replace any failed pending write too: pagehide must not retry the rejected key.
+          if(verifyKey)mtSettingsSecretsCancelDispatcherWrite(previous.dispatcherHmacSecret);
+          try{saveSettings();if(verifyKey)await mtSettingsSecretsFlushPending();}catch(_rollback){}
+          message('Збереження налаштувань не підтверджено. Перевірте сховище та повторіть спробу.');return;
+        }finally{confirmedDuringSave=null;}
+        if(changed)bridge.close();
+        outbox.reconfigure();renderSettings();
+        message(directMode()?'Прямий підписаний канал збережено. Стару синхронізацію не змінено.':'Окремі налаштування збережено. Стару синхронізацію не змінено.');return;
+      }
       if(action==='authorize'){
         // Legacy Google-bridge fallback (rollback/debug). The normal send path
         // never opens this: direct mode hides the button entirely.

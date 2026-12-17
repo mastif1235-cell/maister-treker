@@ -184,3 +184,56 @@ test('E: lost response replays the SAME request_id receipt — one server mutati
   // The retry carried the same request_id — the receipt was replayed, not re-executed.
   expect(server.requests()).toBeGreaterThanOrEqual(2);
 });
+
+test('dispatcher save waits for durable key, reloads immediately and rejects failed replacements',async({page,context,appEnv})=>{
+  let requests=0;
+  await context.route(ENDPOINT,route=>{requests++;return route.abort();});
+  const errors=await gotoApp(page,appEnv.url);
+  const result=page.locator('#dispatcherReportResult');
+  const save=page.locator('[data-dispatcher-action="save"]');
+  async function openChannel(){
+    await page.click('.tab-btn[data-tab="settings"]');
+    await page.locator('[data-settings-hub="sync"]').click();
+    await page.evaluate(()=>{for(let p=document.getElementById('dispatcherReportEndpoint').parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;});
+  }
+  await openChannel();
+  await page.locator('#dispatcherReportEndpoint').fill(ENDPOINT);
+  await page.locator('#dispatcherHmacSecret').fill(SECRET);
+  await page.locator('#dispatcherReportEnabled').uncheck();
+  await page.evaluate(async()=>{
+    await mtSettingsSecretsFlushPending();
+    const put=backupDbPut;
+    backupDbPut=async(key,value)=>{
+      if(key===MT_SETTINGS_SECRETS_RECORD)await new Promise(resolve=>window.releaseKeyWrite=resolve);
+      return put(key,value);
+    };
+  });
+  await save.click();
+  await page.waitForFunction(()=>!!window.releaseKeyWrite);
+  await expect(result).toContainText('Збереження налаштувань…');
+  await expect(save).toBeDisabled();
+  await page.evaluate(()=>window.releaseKeyWrite());
+  await expect(result).toContainText('Прямий підписаний канал збережено');
+  await page.reload();await waitAppReady(page);
+  const preserved=()=>page.evaluate(async secret=>settings.dispatcherHmacSecret===secret&&
+    (await mtSettingsSecretsVaultRead())?.dispatcherHmacSecret===secret&&
+    !localStorage.getItem('settings').includes(secret),SECRET);
+  expect(await preserved()).toBe(true);
+  for(const mode of ['write','readback','unavailable']){
+    await openChannel();
+    await page.evaluate(async mode=>{
+      await mtSettingsSecretsFlushPending();
+      const put=backupDbPut,read=mtSettingsSecretsVaultRead;
+      if(mode==='write')backupDbPut=(key,value)=>key===MT_SETTINGS_SECRETS_RECORD?Promise.resolve(false):put(key,value);
+      if(mode==='readback')mtSettingsSecretsVaultRead=async()=>{mtSettingsSecretsVaultRead=read;return null;};
+      if(mode==='unavailable')mtSettingsSecretsVaultSynced=false;
+    },mode);
+    await page.locator('#dispatcherHmacSecret').fill(SECRET+'-replacement');
+    await save.click();
+    await expect(result).toContainText(mode==='unavailable'?'недоступне':'не підтверджено');
+    expect(await preserved()).toBe(true);
+    await page.reload();await waitAppReady(page);
+    expect(await preserved()).toBe(true);
+  }
+  expect(requests).toBe(0);expect(errors).toEqual([]);
+});

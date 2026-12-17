@@ -14,8 +14,8 @@
   function tokens(ticket){const result=[];IMPORTANT.forEach(key=>{const value=ticket?.[key];if(value===null||value===undefined||value===''||(Array.isArray(value)&&!value.length))return;result.push(`${key}:${JSON.stringify(stable(value))}`);});return new Set(result);}
   const contains=(left,right)=>[...right].every(value=>left.has(value));
   function chooseDuplicate(left,right,now=Date.now()){
-    // Structured financial data wins even if the formatted text is identical.
-    for(const key of ['sum','payment','cashAmount','cardAmount','itemPayments','type','city','street','house','apartment','address','contractNumber','tariff','baseCallFee','callFee','rawSum','tags','onuAccountingVersion','macHistory']){
+    // Distinct crews and financial details can produce identical printed text.
+    for(const key of ['sum','payment','cashAmount','cardAmount','itemPayments','type','city','street','house','apartment','address','contractNumber','tariff','baseCallFee','callFee','rawSum','tags','onuAccountingVersion','macHistory','connectMasters','contractNumberMastersKey']){
       if(JSON.stringify(stable(left[key]))!==JSON.stringify(stable(right[key])))return {keep:null,remove:null,ambiguous:true};
     }
     const leftTime=ticketCreatedAtMs(left,now),rightTime=ticketCreatedAtMs(right,now),leftTokens=tokens(left),rightTokens=tokens(right);

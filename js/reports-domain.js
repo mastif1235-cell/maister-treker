@@ -92,7 +92,7 @@ async function mtBulkSave(){
 }
 
 async function dedupTickets(){
-  if(!await openConfirmModal({title:'Прибрати дублікати заявок?',message:'Буде знайдено заявки з однаковою датою, часом і текстом та залишено тільки одну копію кожної. Перед цим створюється локальний знімок бази.',confirmLabel:'Прибрати дублікати',danger:true})) return;
+  if(!await openConfirmModal({title:'Прибрати дублікати заявок?',message:'Буде знайдено заявки з однаковою датою, часом і текстом та прибрано лише однозначні дублікати. Заявки з різними майстрами залишаться. Перед цим створюється локальний знімок бази.',confirmLabel:'Прибрати дублікати',danger:true})) return;
   const result=MTTicketTime.deduplicateTickets(tickets,Date.now());
   if(result.removedIds.length === 0){ showToast(result.ambiguousCount?'Неоднозначні дублікати залишено без змін':'Дублікатів не знайдено'); return; }
   if(!await backupLocalData())return;
@@ -165,12 +165,22 @@ function mtBulkImportKey(t){
   return JSON.stringify([t?.date,t?.time,String(t?.content||'').replace(/\r\n?/g,'\n').trim(),String(t?.sum??0)]);
 }
 function mtImportAmount(content){
-  const line=content.match(/ВСЬОГО:[ \t\u00a0]*([^\r\n]*)/iu)||content.match(/Сума:[ \t\u00a0]*([^\r\n]*)/iu);
-  if(!line)return 0;
-  const money=line[1].trim().match(/^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:грн\.?|₴|UAH)?$/iu);
-  if(!money)return null;
-  const cents=Number(money[1].replace(/\s/g,''))*100+Number((money[2]||'').padEnd(2,'0'));
-  return Number.isSafeInteger(cents)?cents/100:null;
+  // The app prints «💵 ІТОГО». An invalid or conflicting total is not a free job.
+  let total=null;
+  for(const line of content.split(/\r?\n/)){
+    const marker=/(?:^|[^\p{L}\p{N}_])(?:ВСЬОГО|Сума|[ІИ]ТОГО)\s*:/iu.exec(line);
+    if(!marker){
+      if(/(?:^|[^\p{L}\p{N}_])[ІИ]ТОГО(?:$|[^\p{L}])/iu.test(line))return null;
+      continue;
+    }
+    const amount=line.slice(marker.index+marker[0].length).trim();
+    const money=amount.match(/^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:грн\.?|₴|UAH)?$/iu);
+    if(!money)return null;
+    const cents=Number(money[1].replace(/\s/g,''))*100+Number((money[2]||'').padEnd(2,'0'));
+    if(!Number.isSafeInteger(cents)||(total!==null&&total!==cents))return null;
+    total=cents;
+  }
+  return (total??0)/100;
 }
 function mtBulkImportDateIsValid(date){
   const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(date||''));

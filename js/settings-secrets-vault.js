@@ -50,6 +50,8 @@ function mtSettingsSecretsSanitize(source){
 async function mtSettingsSecretsVaultKey(){
   const existing = await backupDbGet(MT_SETTINGS_SECRETS_KEY_RECORD);
   if(existing && existing.type === 'secret' && existing.algorithm && existing.algorithm.name === 'AES-GCM') return existing;
+  // A synced vault already has a key. A failed read is not a new installation.
+  if(mtSettingsSecretsVaultSynced)return null;
   try{
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     return (await backupDbPut(MT_SETTINGS_SECRETS_KEY_RECORD, key)) ? key : null;
@@ -108,6 +110,19 @@ async function mtSettingsSecretsFlushPending(){
   })();
   mtSettingsSecretsWriting = writing;
   try{ return await writing; }finally{ if(mtSettingsSecretsWriting === writing) mtSettingsSecretsWriting = null; }
+}
+
+// The dispatcher save button must wait for an actual encrypted read-back, even
+// when a concurrent lifecycle flush has already consumed the pending write.
+async function mtSettingsSecretsConfirmDispatcher(secret){
+  if(!mtSettingsSecretsVaultSynced||!await mtSettingsSecretsFlushPending())return false;
+  const stored=await mtSettingsSecretsVaultRead();
+  return !!stored&&stored.dispatcherHmacSecret===secret;
+}
+function mtSettingsSecretsCancelDispatcherWrite(previous){
+  if(mtSettingsSecretsPending){
+    mtSettingsSecretsPending={...mtSettingsSecretsPending,dispatcherHmacSecret:previous||''};
+  }
 }
 
 // Preserve only existing migration inputs until verified encryption.
