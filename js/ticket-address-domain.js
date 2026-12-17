@@ -98,6 +98,9 @@ function pruneCompletedNaryads(now=Date.now()){
   naryadQueue=naryadQueue.filter(item=>!(item&&item.done===true&&Number.isFinite(Number(item.completedAt))&&Number(item.completedAt)>0&&Number(item.completedAt)<=cutoff));
   return before-naryadQueue.length;
 }
+function activeNaryadCount(){
+  return naryadQueue.filter(item=>item && !item.done).length;
+}
 function updateNaryadQueueBtn(){
   const btn = document.getElementById('naryadQueueBtn');
   if(!btn) return;
@@ -131,11 +134,12 @@ function showNaryadQueue(date){
       <button type="button" class="btn btn-icon" id="naryadQueueNextDayBtn">›</button>
     </div>
     <button type="button" class="btn btn-block" id="naryadQueueAddBtn">➕ Додати наряд</button>
-    <div style="font-size:12.5px; color:var(--text-dim); margin-top:8px;">До ${NARYAD_QUEUE_MAX} активних нарядів. Виконані записи зберігаються 30 днів.</div>
+    <div style="font-size:12.5px; color:var(--text-dim); margin-top:8px;"><span id="naryadActiveCount">Активних за всі дати: ${activeNaryadCount()} з ${NARYAD_QUEUE_MAX}.</span> Виконані не займають місця в ліміті.</div>
     <div id="naryadQueueListArea" style="margin-top:14px;">${naryadQueueListHtml(naryadQueue, viewDate, tickets, formatDate, escapeHtml)}</div>`;
   openModal('Наряди від диспетчера', bodyHtml, {overlayClass:'naryad-queue-overlay',onOpen: (rootEl)=>{
     positionFieldSheet();
     const refresh = ()=>{
+      document.getElementById('naryadActiveCount').textContent = `Активних за всі дати: ${activeNaryadCount()} з ${NARYAD_QUEUE_MAX}.`;
       document.getElementById('naryadQueueDateLabel').textContent = viewDate;
       document.getElementById('naryadQueueListArea').innerHTML = naryadQueueListHtml(naryadQueue, viewDate, tickets, formatDate, escapeHtml);
     };
@@ -163,9 +167,20 @@ function showNaryadQueue(date){
       if(doneBtn){
         const n = naryadQueue.find(x=>String(x.id)===doneBtn.dataset.id);
         if(n){
+          if(n.done && activeNaryadCount()>=NARYAD_QUEUE_MAX){
+            document.getElementById('naryadActiveCount').textContent='Ліміт активних нарядів вичерпано. Спочатку завершіть один із них.';
+            return;
+          }
+          const previous={...n};
           n.done=!n.done;
           if(n.done)n.completedAt=Date.now();else delete n.completedAt;
-          saveNaryadQueue(); refresh(); updateNaryadQueueBtn();
+          if(!saveNaryadQueue()){
+            delete n.completedAt;
+            Object.assign(n,previous);
+            document.getElementById('naryadActiveCount').textContent='Не вдалося зберегти статус. Перевірте вільне місце.';
+            return;
+          }
+          refresh(); updateNaryadQueueBtn();
         }
         return;
       }
@@ -218,6 +233,7 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
         <input type="date" id="addNaryadDateInput" value="${ddmmyyyyToIso(initialDate)}">
       </div>
     </div>
+    <div id="naryadEditorError" role="alert" hidden style="flex:none;font-size:14px;font-weight:600;overflow:auto;max-height:22vh"></div>
     <button type="button" class="btn btn-block btn-accent" id="addNaryadSaveBtn">${isEditing ? '✅ Зберегти зміни' : '✅ Додати в чергу'}</button>`;
   openModal(isEditing ? 'Редагувати наряд' : 'Новий наряд', bodyHtml, {overlayClass:'naryad-editor-overlay',initialFocus:'#addNaryadInput',onClose: ()=> showNaryadQueue(initialDate), onOpen: ()=>{
     positionFieldSheet();
@@ -226,16 +242,25 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
     });
     document.getElementById('addNaryadSaveBtn').addEventListener('click', ()=>{
       const text = document.getElementById('addNaryadInput').value.trim();
-      if(!text){ showToast('Встав текст наряду'); return; }
+      const errorBox=document.getElementById('naryadEditorError');
+      const warn=message=>{errorBox.textContent=message;errorBox.hidden=false;};
+      const storageError='Не збережено. Скопіюйте текст, перевірте вільне місце й повторіть спробу.';
+      if(!text){ warn('Встав текст наряду'); return; }
       const chosenDate = isoToDdmmyyyy(document.getElementById('addNaryadDateInput').value) || initialDate;
       if(editingNaryad){
         const duplicate=findPendingNaryadDuplicate(text,chosenDate,editingNaryad.id);
-        if(duplicate){ showToast('Такий активний наряд уже є в черзі'); return; }
+        if(duplicate){ warn('Такий активний наряд уже є в черзі'); return; }
         // Зберігаємо той самий об'єкт: ID, createdAt, done і ticketId не
         // змінюються. Оновлюються лише поля, доступні у формі створення.
+        const previous={...editingNaryad};
         editingNaryad.text = text;
         editingNaryad.date = chosenDate;
-        saveNaryadQueue();
+        if(!saveNaryadQueue()){
+          delete editingNaryad.date;
+          Object.assign(editingNaryad,previous);
+          warn(storageError);
+          return;
+        }
         updateNaryadQueueBtn();
         showToast('Наряд оновлено');
         showNaryadQueue(chosenDate);
@@ -248,21 +273,32 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
         showNaryadQueue(chosenDate);
         return;
       }
-      if(naryadQueue.length>=NARYAD_QUEUE_MAX){
-        showToast(`Черга заповнена (${NARYAD_QUEUE_MAX}). Активні наряди не видалено — завершіть або приберіть непотрібний запис.`);
+      if(activeNaryadCount()>=NARYAD_QUEUE_MAX){
+        warn(`Уже є ${NARYAD_QUEUE_MAX} активних нарядів за всі дати. Скопіюйте текст і завершіть один з попередніх нарядів.`);
         return;
       }
       const now = new Date();
-      naryadQueue.push({id: `${Date.now()}_${Math.random().toString(36).slice(2,8)}`, text, date: chosenDate, createdAt: `${formatDate(now)} ${formatTime(now)}`, done: false});
-      saveNaryadQueue();
+      const beforeAdd=naryadQueue;
+      naryadQueue=beforeAdd.concat({id: `${Date.now()}_${Math.random().toString(36).slice(2,8)}`, text, date: chosenDate, createdAt: `${formatDate(now)} ${formatTime(now)}`, done: false});
+      if(!saveNaryadQueue()){
+        naryadQueue=beforeAdd;
+        warn(storageError);
+        return;
+      }
       updateNaryadQueueBtn();
       // NEW: одразу перевіряємо, чи це вже знайомий абонент (за телефоном
       // чи адресою з тексту наряду) — наряд у будь-якому разі вже додано,
       // це лише підказка з можливістю одразу перейти в профіль і глянути
       // попередні заявки, перш ніж їхати на об'єкт.
-      const matches = findNaryadMatches(text);
-      if(matches.length){ showNaryadMatchResultsModal(matches, chosenDate); }
-      else{ showNaryadQueue(chosenDate); }
+      try{
+        const matches = findNaryadMatches(text);
+        if(matches.length){ showNaryadMatchResultsModal(matches, chosenDate); return; }
+      }catch(_){
+        showNaryadQueue(chosenDate);
+        document.getElementById('naryadActiveCount').textContent='Наряд додано. Перевірити збіги не вдалося.';
+        return;
+      }
+      showNaryadQueue(chosenDate);
     });
   }});
 }

@@ -16,6 +16,6 @@ assert.equal(context.findPendingNaryadDuplicate('вул. Миру 1',day,'active
 context.naryadQueue=Array.from({length:200},(_,i)=>({id:i,text:'active '+i,date:day,done:false}));
 assert.equal(context.pruneCompletedNaryads(now),0,'a full queue never silently drops active naryads');
 assert.equal(context.naryadQueue.length,200,'active queue stays at its explicit cap');
-assert.match(source,/naryadQueue\.length>=NARYAD_QUEUE_MAX/,'new active naryads are refused at the explicit cap');
+assert.match(source,/activeNaryadCount\(\)>=NARYAD_QUEUE_MAX/,'new active naryads are refused at the explicit cap');
 assert.doesNotMatch(source,/\.splice\([^\n]*NARYAD_QUEUE_MAX|\.pop\(\)[^\n]*NARYAD_QUEUE_MAX/,'no count-based eviction silently loses a naryad');
 console.log('PASS naryad queue is deduplicated, bounded and never evicts active work');
