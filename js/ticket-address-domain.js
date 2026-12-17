@@ -124,9 +124,10 @@ globalThis.addEventListener?.('resize', positionFieldSheet);
 
 // Головний список — з навігацією по днях (як і на екрані "Заявки"), щоб
 // можна було глянути наперед чи назад, не виходячи звідси.
-function showNaryadQueue(date){
+function showNaryadQueue(date,all=false){
   if(pruneCompletedNaryads()) saveNaryadQueue();
   let viewDate = date || currentTicketDate;
+
   const bodyHtml = `
     <div class="row" style="gap:6px; align-items:center; margin-bottom:12px;">
       <button type="button" class="btn btn-icon" id="naryadQueuePrevDayBtn">‹</button>
@@ -134,20 +135,42 @@ function showNaryadQueue(date){
       <button type="button" class="btn btn-icon" id="naryadQueueNextDayBtn">›</button>
     </div>
     <button type="button" class="btn btn-block" id="naryadQueueAddBtn">➕ Додати наряд</button>
-    <div style="font-size:12.5px; color:var(--text-dim); margin-top:8px;"><span id="naryadActiveCount">Активних за всі дати: ${activeNaryadCount()} з ${NARYAD_QUEUE_MAX}.</span> Виконані не займають місця в ліміті.</div>
-    <div id="naryadQueueListArea" style="margin-top:14px;">${naryadQueueListHtml(naryadQueue, viewDate, tickets, formatDate, escapeHtml)}</div>`;
+    <button type="button" class="btn btn-block" style="margin-top:8px" id="naryadAllBtn"></button>
+    <div id="naryadActiveCount" role="status" style="margin-top:8px"></div>
+    <div id="naryadQueueListArea" style="margin-top:10px;"></div>`;
   openModal('Наряди від диспетчера', bodyHtml, {overlayClass:'naryad-queue-overlay',onOpen: (rootEl)=>{
     positionFieldSheet();
-    const refresh = ()=>{
-      document.getElementById('naryadActiveCount').textContent = `Активних за всі дати: ${activeNaryadCount()} з ${NARYAD_QUEUE_MAX}.`;
-      document.getElementById('naryadQueueDateLabel').textContent = viewDate;
-      document.getElementById('naryadQueueListArea').innerHTML = naryadQueueListHtml(naryadQueue, viewDate, tickets, formatDate, escapeHtml);
+    const toggle=document.getElementById('naryadAllBtn');
+    const list=document.getElementById('naryadQueueListArea');
+    const refresh=()=>{
+      const count=activeNaryadCount();
+      const today=formatDate(new Date());
+      const daily=naryadQueue.filter(n=>!n.done&&naryadItemDate(n,formatDate,today)===viewDate).length;
+      document.getElementById('naryadActiveCount').textContent=all
+        ? `Активних за всі дати: ${count} з ${NARYAD_QUEUE_MAX}`
+        : `На ${viewDate} активних: ${daily}`;
+      document.getElementById('naryadQueueDateLabel').textContent=all?'Усі активні':viewDate;
+      toggle.textContent=all?'До списку на сьогодні':`Усі активні за всі дати (${count})`;
+      for(const id of ['naryadQueuePrevDayBtn','naryadQueueNextDayBtn']){
+        document.getElementById(id).disabled=all;
+      }
+      list.innerHTML=naryadQueueListHtml(naryadQueue,viewDate,tickets,formatDate,escapeHtml,all);
     };
+    list.onLocalDayChanged=(prev,today)=>{
+      if(viewDate===prev)viewDate=today;
+      refresh();
+    };
+    toggle.addEventListener('click',()=>{
+      all=!all;
+      if(!all)viewDate=formatDate(new Date());
+      refresh();
+    });
+    refresh();
     document.getElementById('naryadQueuePrevDayBtn').addEventListener('click', ()=>{ viewDate = shiftDate(viewDate,-1); refresh(); });
     document.getElementById('naryadQueueNextDayBtn').addEventListener('click', ()=>{ viewDate = shiftDate(viewDate,1); refresh(); });
     // NEW: поле вводу — окрема "на весь екран" модалка (див. showAddNaryadModal
     // нижче), а не тісний textarea поруч зі списком
-    document.getElementById('naryadQueueAddBtn').addEventListener('click', ()=> showAddNaryadModal(viewDate));
+    document.getElementById('naryadQueueAddBtn').addEventListener('click', ()=> showAddNaryadModal(all?formatDate(new Date()):viewDate));
     rootEl.addEventListener('click', async e=>{
       const editTicketBtn = e.target.closest('.naryad-queue-edit-ticket-btn');
       if(editTicketBtn){
@@ -172,10 +195,13 @@ function showNaryadQueue(date){
             return;
           }
           const previous={...n};
+          if(n.done)delete n.completedDay;
+          else n.completedDay=naryadItemDate(n,formatDate);
           n.done=!n.done;
           if(n.done)n.completedAt=Date.now();else delete n.completedAt;
           if(!saveNaryadQueue()){
             delete n.completedAt;
+            delete n.completedDay;
             Object.assign(n,previous);
             document.getElementById('naryadActiveCount').textContent='Не вдалося зберегти статус. Перевірте вільне місце.';
             return;
@@ -186,10 +212,13 @@ function showNaryadQueue(date){
       }
       const delBtn = e.target.closest('.naryad-queue-delete-btn');
       if(delBtn){
-        if(!await openConfirmModal({title:'Прибрати наряд з черги?',message:'Наряд буде видалено з локальної черги. Це не впливає на вже створену заявку.',confirmLabel:'Прибрати',danger:true})) return;
+        if(!await openConfirmModal({title:'Прибрати наряд з черги?',message:'Наряд буде видалено з локальної черги. Це не впливає на вже створену заявку.',confirmLabel:'Прибрати',danger:true})) return showNaryadQueue(viewDate,all);
+        const previous=naryadQueue;
         naryadQueue = naryadQueue.filter(x=>String(x.id)!==delBtn.dataset.id);
-        saveNaryadQueue();
-        refresh();
+        const saved=saveNaryadQueue();
+        if(!saved)naryadQueue=previous;
+        showNaryadQueue(viewDate,all);
+        if(!saved)document.getElementById('naryadActiveCount').textContent='Не вдалося видалити наряд.';
         updateNaryadQueueBtn();
         return;
       }
@@ -246,7 +275,8 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
       const warn=message=>{errorBox.textContent=message;errorBox.hidden=false;};
       const storageError='Не збережено. Скопіюйте текст, перевірте вільне місце й повторіть спробу.';
       if(!text){ warn('Встав текст наряду'); return; }
-      const chosenDate = isoToDdmmyyyy(document.getElementById('addNaryadDateInput').value) || initialDate;
+      const selected=isoToDdmmyyyy(document.getElementById('addNaryadDateInput').value)||initialDate;
+      const chosenDate=naryadItemDate({date:selected},formatDate);
       if(editingNaryad){
         const duplicate=findPendingNaryadDuplicate(text,chosenDate,editingNaryad.id);
         if(duplicate){ warn('Такий активний наряд уже є в черзі'); return; }
@@ -254,7 +284,7 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
         // змінюються. Оновлюються лише поля, доступні у формі створення.
         const previous={...editingNaryad};
         editingNaryad.text = text;
-        editingNaryad.date = chosenDate;
+        if(selected!==initialDate)editingNaryad.date=selected;
         if(!saveNaryadQueue()){
           delete editingNaryad.date;
           Object.assign(editingNaryad,previous);
@@ -279,7 +309,7 @@ function showAddNaryadModal(defaultDate, editingNaryadId){
       }
       const now = new Date();
       const beforeAdd=naryadQueue;
-      naryadQueue=beforeAdd.concat({id: `${Date.now()}_${Math.random().toString(36).slice(2,8)}`, text, date: chosenDate, createdAt: `${formatDate(now)} ${formatTime(now)}`, done: false});
+      naryadQueue=beforeAdd.concat({id: `${Date.now()}_${Math.random().toString(36).slice(2,8)}`, text, date: selected, createdAt: `${formatDate(now)} ${formatTime(now)}`, done: false});
       if(!saveNaryadQueue()){
         naryadQueue=beforeAdd;
         warn(storageError);
@@ -347,11 +377,25 @@ function showRescheduleNaryadModal(id){
     document.getElementById('rescheduleNaryadSaveBtn').addEventListener('click', ()=>{
       const newDate = isoToDdmmyyyy(document.getElementById('rescheduleNaryadDateInput').value);
       if(!newDate){ showToast('Оберіть дату'); return; }
+      const target=naryadItemDate({date:newDate},formatDate);
+      if(!n.done && findPendingNaryadDuplicate(n.text,target,n.id)){
+        showNaryadQueue(target);
+        document.getElementById('naryadActiveCount').textContent='Там уже є такий наряд. Дату не змінено.';
+        return;
+      }
+      const previous={...n};
       n.date = newDate;
-      saveNaryadQueue();
+      if(n.done)n.completedDay=newDate;
+      if(!saveNaryadQueue()){
+        delete n.date;
+        delete n.completedDay;
+        Object.assign(n,previous);
+        showNaryadQueue(curDate);
+        document.getElementById('naryadActiveCount').textContent='Не вдалося зберегти нову дату.';
+        return;
+      }
       updateNaryadQueueBtn();
-      showToast('Наряд перенесено на ' + newDate);
-      showNaryadQueue(newDate);
+      showNaryadQueue(naryadItemDate(n,formatDate));
     });
   }});
 }

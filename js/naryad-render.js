@@ -21,14 +21,24 @@ function naryadMatchesHtml(matches, escapeHtmlValue){
   }).join('');
 }
 
-function naryadItemDate(n, formatDateValue){
-  return n.date || (n.createdAt||'').split(' ')[0] || formatDateValue(new Date());
+function naryadScheduledDate(n){
+  return n.date || String(n.createdAt||'').split(' ')[0];
+}
+function naryadSortDay(day){
+  return String(day).split('.').reverse().join('-');
+}
+// A carried order is the original row. No midnight writes or copies.
+function naryadItemDate(n, formatDateValue, today=formatDateValue(new Date())){
+  const date=naryadScheduledDate(n)||today;
+  if(n.done)return n.completedDay||date;
+  return naryadSortDay(date)<naryadSortDay(today)?today:date;
 }
 
-function naryadQueueItemHtml(n, ticketList, escapeHtmlValue){
+function naryadQueueItemHtml(n, ticketList, escapeHtmlValue, label=''){
   const hasLinkedTicket = !!n.ticketId && ticketList.some(t=>String(t.id)===String(n.ticketId));
   return `
     <div class="card" style="margin-bottom:10px; padding:12px 14px; ${n.done ? 'opacity:.55;' : ''}">
+      ${label ? `<strong style="display:block;margin-bottom:6px;color:var(--accent)">${escapeHtmlValue(label)}</strong>` : ''}
       <div style="white-space:pre-wrap; font-size:13.5px; ${n.done ? 'text-decoration:line-through;' : ''}">${escapeHtmlValue(n.text)}</div>
       <div style="font-size:12px; color:var(--text-dim); margin:4px 0 8px;">додано ${escapeHtmlValue(n.createdAt||'')}</div>
       <div class="row" style="gap:6px; flex-wrap:wrap;">
@@ -42,10 +52,18 @@ function naryadQueueItemHtml(n, ticketList, escapeHtmlValue){
     </div>`;
 }
 
-function naryadQueueListHtml(queue, date, ticketList, formatDateValue, escapeHtmlValue){
-  const forDate = queue.filter(n=>naryadItemDate(n, formatDateValue)===date);
-  if(!forDate.length) return `<div style="font-size:12.5px; color:var(--text-faint); text-align:center; margin-top:10px;">На цю дату нарядів нема</div>`;
-  const pending = forDate.filter(n=>!n.done).sort((a,b)=>b.id-a.id);
-  const done = forDate.filter(n=>n.done).sort((a,b)=>b.id-a.id);
-  return [...pending, ...done].map(n=>naryadQueueItemHtml(n, ticketList, escapeHtmlValue)).join('');
+function naryadQueueListHtml(queue, date, ticketList, formatDateValue, escapeHtmlValue, all=false){
+  const today=formatDateValue(new Date());
+  const day=n=>naryadItemDate(n,formatDateValue,today);
+  const rows=queue.filter(n=>all?!n.done:day(n)===date);
+  if(!rows.length)return `<div class="empty-state">${all?'Активних нарядів немає':'На цю дату нарядів нема'}</div>`;
+  rows.sort((a,b)=>Number(!!a.done)-Number(!!b.done) ||
+    naryadSortDay(naryadScheduledDate(a)).localeCompare(naryadSortDay(naryadScheduledDate(b))) ||
+    String(b.id).localeCompare(String(a.id),'en',{numeric:true}));
+  return rows.map(n=>{
+    const original=naryadScheduledDate(n);
+    const label=!n.done && original && original!==day(n)
+      ? `На сьогодні · перенесено з ${original}` : all ? `На ${day(n)}` : '';
+    return naryadQueueItemHtml(n,ticketList,escapeHtmlValue,label);
+  }).join('');
 }

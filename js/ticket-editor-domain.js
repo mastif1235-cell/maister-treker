@@ -1101,7 +1101,7 @@ async function saveTicketFromForm(e){
   if(savedTicketRef && naryadPendingCompletionId){
     const naryad = naryadQueue.find(n=>String(n.id)===String(naryadPendingCompletionId));
     if(naryad){
-      if(!naryad.done)naryad.completedAt=Date.now();
+      if(!naryad.done){naryad.completedAt=Date.now();naryad.completedDay=naryadItemDate(naryad,formatDate);}
       naryad.done = true;
       // Зберігаємо стабільний зв'язок із щойно створеною заявкою. До цього
       // моменту черга містила лише сирий текст наряду, тому після перезапуску
