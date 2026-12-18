@@ -189,7 +189,7 @@ function resetCalcForm(presetDate, overrides){
   // навігатора адрес) у щойно відкриту порожню форму — застосовується ДО
   // логіки тегу за типом нижче, щоб автотег теж підхопив правильний тип.
   if(overrides) Object.assign(calcState, overrides);
-  if(overrides&&overrides.type&&overrides.type!=='Підключення'&&!Object.prototype.hasOwnProperty.call(overrides,'equipment')){
+  if(overrides&&(overrides._voiceDirectoryOnly||overrides.type&&overrides.type!=='Підключення')&&!Object.hasOwn(overrides,'equipment')){
     for(const e of calcState.equipment)if(isTicketOnuEquipment(e))e.checked=false;
   }
   if(overrides && !Object.prototype.hasOwnProperty.call(overrides,'baseCallFee') && Object.prototype.hasOwnProperty.call(overrides,'callFee')){
@@ -198,6 +198,7 @@ function resetCalcForm(presetDate, overrides){
   editingTicketId = null;
   feeIsAutoDefault = true; // NEW: нова заявка — ціну можна підставляти автоматично за типом
   tariffIsAutoDefault = true;
+  if(overrides?._voiceDirectoryOnly){feeIsAutoDefault=false;tariffIsAutoDefault=false;}
   formTouchedByUser = false; // NEW: нова (можливо, підставлена з наряду/профілю) форма — ще не "чернетка", доки самі не почнете її заповнювати
   // NEW: нова заявка стартує з типом "Підключення" — одразу вмикаємо тег "підключення"
   const defTag = TYPE_TAG_MAP[calcState.type];
@@ -322,7 +323,9 @@ function fillFormFromState(){
   const imported = calcState.type === 'Імпорт';
   typeField.querySelector('[value="Імпорт"]').hidden = !imported;
   typeField.disabled = imported;
-  typeField.value = calcState.type || 'Підключення';
+  typeField.value = calcState._voiceDirectoryOnly ? (calcState.type||'') : (calcState.type||'Підключення');
+  const voiceText=document.getElementById('voiceDraftTranscript');
+  if(voiceText){voiceText.classList.add('hidden');voiceText.open=false;voiceText.querySelector('textarea').value='';}
   document.getElementById('f_otherNote').value = calcState.otherNote || '';
   renderMasterChips();
   toggleTypeOtherField();
@@ -340,6 +343,7 @@ function fillFormFromState(){
     document.getElementById('f_house').value = '';
     document.getElementById('f_apartment').value = '';
   }
+  mtRefreshVoiceAddressReview();
   document.getElementById('f_client').value = calcState.clientName || '';
   document.getElementById('f_phone').value = calcState.phone || '';
   syncPhoneFieldMaskState(); // NEW: див. коментар біля оголошення функції
@@ -539,10 +543,10 @@ function applyDefaultTypeTag(){
     if(!calcState.tags.includes(newTag)) calcState.tags.push(newTag);
   }
   calcState.type = newType;
-  if(newType==='Підключення'&&prevType!==newType&&!mtHasEditingId()&&!calcState.cloudImported){
+  if(newType==='Підключення'&&prevType!==newType&&!mtHasEditingId()&&!calcState.cloudImported&&!calcState._voiceDirectoryOnly){
     const onu=(calcState.equipment||[]).find(isTicketOnuEquipment);if(onu)onu.checked=true;
   }
-  if(prevType==='Підключення'&&newType!=='Підключення'&&!mtHasEditingId()&&!calcState.cloudImported){
+  if(prevType==='Підключення'&&newType!=='Підключення'&&!mtHasEditingId()&&!calcState.cloudImported&&!calcState._voiceDirectoryOnly){
     for(const e of calcState.equipment||[])if(isTicketOnuEquipment(e))e.checked=false;
   }
   renderEquipmentList();
@@ -610,6 +614,28 @@ function pricingAutofillFor(type){
   return {callFee:0, tariff:0};
 }
 
+// Voice suggestions are displayed in the normal editor and never write input values.
+function mtRefreshVoiceAddressReview(){
+  const review=document.getElementById('voiceDraftReview');
+  if(!review)return;
+  review.replaceChildren();
+  if(!calcState._voiceDirectoryOnly){review.classList.add('hidden');return;}
+  const fields={...calcState,_voiceAddressQueries:calcState._voiceAddressQueries};
+  for(const key of ['city','street','house','apartment'])fields[key]=document.getElementById('f_'+key)?.value.trim()||'';
+  const issue=globalThis.MTTicketVoice?.draftAddressIssue(fields)||'';
+  const hints=[...new Set((calcState._voiceReview||[]).filter(x=>!['місто','вулиця'].includes(String(x).toLowerCase())))];
+  if(issue){
+    const button=document.createElement('button');
+    button.type='button';button.className='btn btn-sm btn-ghost';
+    button.textContent=issue==='city'?'Уточнити місто':'Уточнити вулицю';
+    button.addEventListener('click',()=>{
+      document.getElementById('f_'+issue)?.focus();renderAddressSuggestionMenu(issue);
+    });
+    review.append(button);
+  }
+  if(hints.length)review.append(document.createTextNode((issue?' ':'')+'Перевірте: '+hints.join(', ')+'.'));
+  review.classList.toggle('hidden',!issue&&!hints.length);
+}
 function syncFormToState(){
   calcState.networkPointIds=typeof MTToolsCore!=='undefined'?MTToolsCore.networkPointIds(calcState.networkPointIds):(Array.isArray(calcState.networkPointIds)?calcState.networkPointIds:[]);
   calcState.type = getEffectiveType();
@@ -909,6 +935,14 @@ async function saveTicketFromForm(e){
     if(!await openConfirmModal({title:'Адреса змінилася',message:'Залишити попередні координати? Якщо це інше місце, поверніться до форми й уточніть або приберіть точку.',confirmLabel:'Залишити точку'}))return;
   }
   if(!await reconcileImportedTicketAmount())return;
+  if(calcState._voiceDirectoryOnly&&!['Підключення','Ремонт','Інше'].includes(calcState.type)){
+    showToast('Оберіть тип роботи.');document.getElementById('f_type').focus();return;
+  }
+  if(calcState._voiceDirectoryOnly&&!((await mtLoadTicketVoice().catch(()=>null))?.validateDraftAddress(calcState))){
+
+    showToast('У голосовій заявці оберіть відомі місто й вулицю або залиште адресу порожньою.');
+    return;
+  }
   if(!await mtCheckMacBeforeSave())return;
   // прибираємо порожні рядки додаткових робіт (незаповнений рядок за
   // замовчуванням не повинен потрапляти у збережену заявку)
@@ -916,9 +950,9 @@ async function saveTicketFromForm(e){
   // NEW: автопрописка міста та вулиці — якщо введеного немає в довідниках,
   // додаємо автоматично (без походу в Налаштування), за зразком автопрописки
   // імен напарників у теги вище (calcMasterChips click-хендлер)
-  if(calcState.city&&typeof MTAddressBook!=='undefined'){
+  if(!calcState._voiceDirectoryOnly && calcState.city&&typeof MTAddressBook!=='undefined'){
     mtAddressBookRemember(calcState.city,calcState.street);renderCityDatalist();
-  }else if(calcState.city){
+  }else if(!calcState._voiceDirectoryOnly && calcState.city){
     if(!settings.cities) settings.cities = [];
     if(!settings.cities.includes(calcState.city)){
       settings.cities.push(calcState.city);
@@ -937,7 +971,7 @@ async function saveTicketFromForm(e){
   /* Stage 2B: аддитивна прив'язка заявки до довідника — лише cityId/streetId і
      лише за однозначного збігу. Історичні city/street/house/apartment та id
      заявки не змінюються; неоднозначний чи невідомий адрес лишається без ID. */
-  if(typeof mtTicketAddressApply==='function'){
+  if(!calcState._voiceDirectoryOnly && typeof mtTicketAddressApply==='function'){
     // Збережена версія заявки — базова лінія: незмінна адреса зберігає пару id,
     // змінена — переобчислюється (чужі/неповні id при цьому знімаються).
     const previousTicket=mtHasEditingId()?tickets.find(t=>String(t.id)===String(editingTicketId))||null:null;
@@ -1038,6 +1072,11 @@ async function saveTicketFromForm(e){
     // UUID identifies the ticket; creation/order time is stored separately above.
     calcState.id = MTSyncEngineRuntime.uuid();
     const newTicket = JSON.parse(JSON.stringify(calcState));
+    delete newTicket._voiceDirectoryOnly;
+    delete newTicket._voiceReview;
+    delete newTicket._voiceAddressSelection;
+    delete newTicket._voiceStreetNeedsPick;
+    delete newTicket._voiceAddressQueries;
     tickets.push(newTicket);
     savedTicketRef = tickets.find(t=>t.id===newTicket.id);
     // Якщо локальне сховище тимчасово недоступне, повторне натискання має

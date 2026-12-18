@@ -476,13 +476,37 @@ function returnAfterTicketEdit(){
 // NEW: маленький пікер типу заявки — використовується і на головній кнопці
 // "+ Заявка", і на кнопці створення заявки в профілі абонента, і на кнопці
 // створення заявки прямо з екрана пошуку навігатора адрес.
-function showTicketTypePicker(onPick, onCancel){
+let mtTicketVoiceLoad;
+function mtLoadTicketVoice(){
+  if(globalThis.MTTicketVoice)return Promise.resolve(globalThis.MTTicketVoice);
+  if(mtTicketVoiceLoad)return mtTicketVoiceLoad;
+  mtTicketVoiceLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='js/ticket-voice.js?runtime='+encodeURIComponent(globalThis.MTAppRuntimeRevision||'');
+    script.onload=()=>globalThis.MTTicketVoice?resolve(globalThis.MTTicketVoice):reject(new Error('Voice module unavailable'));
+    script.onerror=()=>{script.remove();reject(new Error('Voice module unavailable'));};
+    document.head.appendChild(script);
+  }).catch(e=>{mtTicketVoiceLoad=null;throw e;});
+  return mtTicketVoiceLoad;
+}
+function showTicketTypePicker(onPick, onCancel, {voice=false}={}){
   openModal('Оберіть тип заявки', `
     <div style="display:flex; flex-direction:column; gap:10px;">
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Підключення">🔌 Підключення</button>
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Ремонт">🛠️ Ремонт</button>
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Інше">📋 Інше</button>
+      ${voice ? '<button type="button" class="btn btn-block ticket-voice-launch" id="voiceTicketFab">🎙 Надиктувати заявку</button>' : ''}
     </div>`, {onClose: onCancel || closeModal, onOpen: (rootEl)=>{
+    const voiceButton=rootEl.querySelector('#voiceTicketFab');
+    voiceButton?.addEventListener('click',async()=>{
+      voiceButton.disabled=true;
+      try{
+        const voice=await mtLoadTicketVoice();
+        if(!voiceButton.isConnected)return;
+        closeModal();voice.open();
+      }catch{if(voiceButton.isConnected)showToast('Диктування недоступне. Ручна заявка працює як звичайно.');}
+      finally{voiceButton.disabled=false;}
+    });
     rootEl.querySelectorAll('.ticket-type-pick-btn').forEach(btn=>{
       btn.addEventListener('click', ()=>{ closeModal(); onPick(btn.dataset.type); });
     });

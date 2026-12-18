@@ -171,7 +171,7 @@ function bindTicketsScreen(){
   document.getElementById('showVizitkaBtn').addEventListener('click', showVizitka);
   document.getElementById('addTicketFab').addEventListener('click', ()=>{
     // NEW: спершу обираємо тип заявки, а не одразу відкриваємо порожню форму
-    showTicketTypePicker(type=> startNewTicketFlow(type, null, null));
+    showTicketTypePicker(type=> startNewTicketFlow(type, null, null),null,{voice:true});
   });
   // NEW: свайп для зміни дня прибрано навмисно — занадто легко смикнути
   // випадково під час скролу списку і опинитись не на тій даті. Дата
@@ -302,8 +302,27 @@ const cityAddressInput=document.getElementById('f_city'),streetAddressInput=docu
 const addressAutocompleteForm=document.getElementById('calcForm');
 if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocompleteBound){
   addressAutocompleteForm.dataset.addressAutocompleteBound='1';
-  cityAddressInput.addEventListener('input',()=>renderAddressSuggestionMenu('city'));
-  streetAddressInput.addEventListener('input',()=>renderAddressSuggestionMenu('street'));
+  function addressEdited(kind){
+    if(calcState._voiceDirectoryOnly){
+      const old=calcState._voiceAddressSelection||(calcState._voiceAddressSelection={});
+      const q=calcState._voiceAddressQueries;
+      if(q)delete q[kind];
+      if(kind==='city'){
+        delete old.city;delete old.street;delete calcState.cityId;delete calcState.streetId;
+        calcState._voiceStreetNeedsPick=!!streetAddressInput.value.trim();
+      }else{
+        delete old.street;delete calcState.streetId;
+        calcState._voiceStreetNeedsPick=false;
+      }
+      mtRefreshVoiceAddressReview();
+    }
+    renderAddressSuggestionMenu(kind);
+  }
+  cityAddressInput.addEventListener('input',()=>addressEdited('city'));
+  streetAddressInput.addEventListener('input',()=>addressEdited('street'));
+  ['f_house','f_apartment'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{
+    if(calcState._voiceDirectoryOnly)mtRefreshVoiceAddressReview();
+  }));
   cityAddressInput.addEventListener('focus',()=>renderAddressSuggestionMenu('city'));
   streetAddressInput.addEventListener('focus',()=>renderAddressSuggestionMenu('street'));
   addressAutocompleteForm.addEventListener('focusout',event=>{
@@ -320,6 +339,21 @@ if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocomplete
     const option=event.target.closest('[data-address-suggestion]');if(!option)return;
     event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
     const kind=option.dataset.addressSuggestion,input=document.getElementById(`f_${kind}`),value=option.dataset.value;
+    if(calcState._voiceDirectoryOnly&&option.dataset.addressId){
+      const ids=calcState._voiceAddressSelection||(calcState._voiceAddressSelection={});
+      const q=calcState._voiceAddressQueries;
+      if(kind==='city'&&(input.value!==value||ids.city&&ids.city!==option.dataset.addressId)){
+        delete ids.street;delete calcState.cityId;delete calcState.streetId;
+        calcState._voiceStreetNeedsPick=!!streetAddressInput.value.trim();
+      }
+      if(kind==='street')calcState._voiceStreetNeedsPick=false;
+      ids[kind]=option.dataset.addressId;
+      if(q)delete q[kind];
+      input.value=value;formTouchedByUser=true;
+      syncFormToState();closeAddressSuggestionMenus();mtRefreshVoiceAddressReview();
+      if(kind==='street')document.getElementById('f_house')?.focus();
+      return;
+    }
     if(kind==='city'){
       const street=document.getElementById('f_street');input.value=value;street.value=MTAddressSuggestions.streetAfterCitySelection(settings,tickets,value,street.value);closeAddressSuggestionMenus();
       // NEW (💰 Ціни): значення присвоєно програмно, тому браузер не надішле

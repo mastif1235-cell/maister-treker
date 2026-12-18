@@ -422,10 +422,34 @@ function closeSettingsHubSection(){
   if(screens) screens.scrollTop = 0;
 }
 function renderAddressSuggestionMenu(kind){
+  const target=document.getElementById('f_'+kind);
+  if(calcState?._voiceDirectoryOnly&&!globalThis.MTTicketVoice){
+    const state=calcState;
+    mtLoadTicketVoice().then(()=>{
+      if(calcState===state&&document.activeElement===target)renderAddressSuggestionMenu(kind);
+    }).catch(()=>{});
+    return;
+  }
   const cityInput=document.getElementById('f_city'),input=document.getElementById(kind==='city'?'f_city':'f_street'),menu=document.getElementById(kind==='city'?'citySuggestions':'streetSuggestions');
   if(!input||!menu||!globalThis.MTAddressSuggestions)return;
-  const values=kind==='city'?MTAddressSuggestions.cities(settings,tickets,input.value):MTAddressSuggestions.streets(settings,tickets,cityInput?.value,input.value);
-  menu.innerHTML=values.map(value=>`<button type="button" role="option" data-address-suggestion="${kind}" data-value="${escapeHtml(value)}">${escapeHtml(value)}</button>`).join('');
+  if(calcState?._voiceDirectoryOnly){
+    const chosen=calcState._voiceAddressSelection?.city;
+    const query=(input.value.trim()||calcState._voiceAddressQueries?.[kind]||'').slice(0,110);
+    const values=MTTicketVoice.draftOptions(kind,{city:cityInput.value,street:input.value,query,selectedCity:chosen});
+    menu.replaceChildren(...values.map((item,i)=>{
+      const button=document.createElement('button');
+      button.type='button';button.setAttribute('role','option');
+      button.dataset.addressSuggestion=kind;button.dataset.value=item.name;button.dataset.addressId=item.id;
+      const aliases=(item.aliases||[]).slice(0,2).join(', ');
+      const duplicate=values.some(o=>o.id!==item.id&&o.name===item.name);
+      button.textContent=item.name+(aliases?' · '+aliases:'')+(duplicate?' (#'+(i+1)+')':'');
+      return button;
+    }));
+  }else{
+    const values=kind==='city'?MTAddressSuggestions.cities(settings,tickets,input.value):MTAddressSuggestions.streets(settings,tickets,cityInput?.value,input.value);
+    menu.innerHTML=values.map(value=>`<button type="button" role="option" data-address-suggestion="${kind}" data-value="${escapeHtml(value)}">${escapeHtml(value)}</button>`).join('');
+  }
+  const values=menu.children;
   menu.classList.toggle('hidden',!values.length);input.setAttribute('aria-expanded',String(values.length>0));
   if(values.length)positionAddressSuggestionMenu(menu);
 }
