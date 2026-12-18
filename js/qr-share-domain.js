@@ -27,15 +27,18 @@ async function showVizitka(){
 // the bundled public card and keeps the original tickets screen underneath it.
 function showVizitkaContacts(){
   openModal('Контакти LNET',`
-    <button type="button" class="btn btn-block" id="vizitkaBackBtn">← Назад до заявок</button>
     <div id="vizitkaContacts" class="vizitka-contacts" aria-live="polite">Завантаження контактів…</div>
-  `,{onOpen:body=>{
-    body.querySelector('#vizitkaBackBtn').onclick=()=>{
+  `,{
+    overlayClass:'vizitka-overlay',
+    onClose:()=>{
       closeModal();document.getElementById('showVizitkaBtn')?.focus({preventScroll:true});
-    };
-    const contacts=body.querySelector('#vizitkaContacts');
-    void loadVizitkaContacts(contacts);
-  }});
+    },
+    onOpen:body=>{
+      const back=document.getElementById('modalCloseBtn');
+      back.textContent='←';back.setAttribute('aria-label','Назад до заявок');
+      void loadVizitkaContacts(body.querySelector('#vizitkaContacts'));
+    }
+  });
 }
 
 async function loadVizitkaContacts(container){
@@ -57,7 +60,14 @@ async function loadVizitkaContacts(container){
       if(!external&&!['tel:','viber:','mailto:'].includes(url.protocol))throw new Error('CARD_LINK_INVALID');
       const anchor=document.createElement('a');
       anchor.href=url.href;
-      anchor.textContent=[...item.childNodes].map(node=>node.textContent.trim()).filter(Boolean).join(' · ');
+      const label=item.querySelector('.label'),phone=item.querySelector('.phone-number');
+      if(url.protocol==='tel:')anchor.classList.add('vizitka-primary');
+      if(label&&url.hostname!=='maps.app.goo.gl'){
+        const caption=document.createElement('span'),value=document.createElement('strong');
+        caption.textContent=label.textContent.trim();
+        value.textContent=phone?.textContent.trim()||[...item.childNodes].filter(node=>node!==label).map(node=>node.textContent.trim()).filter(Boolean).join(' ');
+        anchor.append(caption,value);
+      }else anchor.textContent=[...item.childNodes].map(node=>node.textContent.trim()).filter(Boolean).join(' · ');
       if(external){anchor.target='_blank';anchor.rel='noopener noreferrer';}
       return anchor;
     });

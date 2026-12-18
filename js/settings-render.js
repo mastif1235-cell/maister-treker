@@ -20,6 +20,7 @@ function renderSyncLastConfirmation(confirmedAt){
 
 // Only navigation-relative timings. No credential data or persistent telemetry.
 function renderSettingsScreen(){
+  if(typeof mtRenderBackupRecoveryState==='function')mtRenderBackupRecoveryState();
   renderSyncLastConfirmation();
   // NEW (💰 Ціни): розділ додається в DOM ДО побудови хаба, щоб потрапити
   // у групу «Калькулятор і ціни», а не в «Інше».

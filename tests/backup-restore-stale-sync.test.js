@@ -216,7 +216,7 @@ async function cloudView(device, id){
     assert.equal(Object.prototype.hasOwnProperty.call(A.encrypted.at(-1), 'syncJournal'), false, 'without an engine no empty journal is written into the backup');
     A.ctx.syncEngine = savedEngine;
 
-    // Restoring a journal snapshot that has a pending (unsent) mutation keeps it pending and sends it after restore.
+    // Restoring a journal snapshot that has a pending (unsent) mutation keeps it pending until the user explicitly resumes.
     const A2 = await createDevice({server, name: 'A2', modules: ['backup'], online: false});
     A2.ctx.tickets = [clone(A.ticket('X'))]; A2.ctx.syncTicketsSnapshot = clone(A2.ctx.tickets);
     await A2.engine.seedBaselines([{entity: 'ticket', id: 'X', revision: 3, tombstone: false}]);
@@ -228,6 +228,10 @@ async function cloudView(device, id){
     const B2 = await createDevice({server, name: 'B2', modules: ['backup']});
     await B2.restoreFileBackup(withPending);
     assert.equal(B2.engine.pendingCount(), 1, 'restored journal keeps the pending mutation');
+    await B2.flush();
+    assert.equal(B2.sendLog.length,0,'ordinary retry cannot send work imported from a backup');
+    assert.equal(B2.engine.state.restorePaused,true);
+    assert.equal(await B2.engine.resumeRestoredQueue(),true);
     await B2.flush();
     assert.deepEqual({action: B2.sendLog.at(-1).action, revision: B2.sendLog.at(-1).revision, outcome: B2.sendLog.at(-1).outcome}, {action: 'updateTicket', revision: 4, outcome: 'APPLIED'}, 'pending mutation from the backup is delivered after restore');
     assert.equal(server.ticketRow('X').content, 'offline edit');

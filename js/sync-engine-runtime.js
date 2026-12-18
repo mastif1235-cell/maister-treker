@@ -65,10 +65,15 @@
         return snapshot;
       },options);
     }
+    async resumeRestoredQueue(){
+      if(this.state.restorePaused!==true)return false;
+      await this.persistTransition(state=>{const next=clone(state);delete next.restorePaused;return next;});
+      return true;
+    }
     cancelRetryTimer(){if(this.retryTimer!==null){this.clearTimer(this.retryTimer);this.retryTimer=null;}}
     resetBackoff(){this.cancelRetryTimer();this.retryStep=0;}
     scheduleRetry(){if(this.retryTimer!==null||!this.online()||!this.pendingCount())return;const pending=this.core.pending(this.state);if(this.retryPolicy&&!this.retryPolicy(pending)){this.onChange(this.pendingCount());return;}const delay=this.retryDelays[Math.min(this.retryStep,this.retryDelays.length-1)];this.retryStep=Math.min(this.retryStep+1,this.retryDelays.length-1);this.retryTimer=this.setTimer(()=>{this.retryTimer=null;this.flush();},delay);}
-flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return this.loop;this.cancelRetryTimer();if(!this.online())return Promise.resolve(false);this.lastFailureCode=null;let failed=false;
+flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.resolve(false);if(this.loop)return this.loop;this.cancelRetryTimer();if(!this.online())return Promise.resolve(false);this.lastFailureCode=null;let failed=false;
       const maxParallel=this.concurrency;const failedEntities=new Set();const inFlight=new Map();
       const keyOf=item=>`${item.entity}:${item.id}`;
       const settleOne=async item=>{

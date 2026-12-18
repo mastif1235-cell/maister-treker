@@ -267,3 +267,30 @@ test('9213: unknown city does not borrow a street, queries are not selected',()=
   const b={...addressTestBook,streets:[...addressTestBook.streets,{id:'t3',cityId:'t',name:'Тестова',active:true}]};
   assert.equal(addressDraft('Таромское, Тестова улица 7',b).fields.street,undefined);
 });
+
+test('An unlabelled Ukrainian contact on its own line reaches the voice draft',()=>{
+  const {draftFromLocalText}=globalThis.MTTicketVoice;
+  for(const phone of ['067 123 45-67','+380 (67) 123-45-67','0671234567','067 123 45–67']){
+    const r=draftFromLocalText(`Іваненко Іван Петрович\n${phone}\nТестава 3 квартира 17 пайка оптики\nгород Таромское`,directory,list);
+    assert.equal(r.fields.phone,'(067)123-45-67');
+    assert.equal(r.fields.clientName,'Іваненко Іван Петрович');
+    assert.equal(r.fields.apartment,'17');
+    assert.deepEqual(r.workIds,['optic_splice']);
+  }
+});
+
+test('Standalone phone detection does not guess a conflicting, unrelated or partial number',()=>{
+  const {draftFromLocalText}=globalThis.MTTicketVoice;
+  for(const input of [
+    'Ремонт\n067 123 45\nквартира 17',
+    'Ремонт\n067 123 45-67\n099 123 45-67',
+    'Ремонт\n067 123 45-67\nтелефон 099 123 45-67',
+    'Ремонт\nномер договора:\n0671234567',
+    'Ремонт\nкоментар:\n067 123 45-67',
+    'Ремонт\nмак\n380671234567',
+  ])assert.equal(draftFromLocalText(input,directory,list).fields.phone,undefined,input);
+  for(const input of [
+    'Ремонт\n067 123 45-67\nтелефон +380 67 123 45 67',
+    'телефон 067 123 45-67\nнеизвестная улица',
+  ])assert.equal(draftFromLocalText(input,directory,list).fields.phone,'(067)123-45-67');
+});

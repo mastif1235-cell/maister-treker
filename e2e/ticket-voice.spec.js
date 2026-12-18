@@ -376,3 +376,15 @@ test('9214: unknown street stays empty and an absent router is not guessed',asyn
   expect(await page.evaluate(()=>calcState.equipment.filter(x=>x.checked))).toEqual([]);
   expect(await page.evaluate(()=>tickets.length)).toBe(0);
 });
+
+test('voice text fills a standalone phone in the offline draft without saving',async({page,appEnv})=>{
+  await useDirectory(page);
+  await gotoApp(page,appEnv.url);
+  await voice(page);
+  await page.context().setOffline(true);
+  await page.locator('#ticketVoiceText').fill('Іваненко Іван Петрович\n067 123 45-67\nТестова 3 квартира 17 пайка оптики\nгород Днепр');
+  await page.locator('#ticketVoiceApply').click();
+  await expect(page.locator('#f_phone')).toHaveValue('(067)123-45-67');
+  await expect(page.locator('#f_apartment')).toHaveValue('17');
+  expect(await page.evaluate(()=>tickets.length)).toBe(0);
+});

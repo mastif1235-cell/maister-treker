@@ -29,7 +29,7 @@
   function valueFor(k,v){
     if(k==='type')return typeOf(v);
     if(k==='phone'){
-      const tokens=v.toLowerCase().replace(/[()+-]/g,' ').split(/\s+/).filter(Boolean);
+      const tokens=v.toLowerCase().replace(/[()+‐‑–—-]/g,' ').split(/\s+/).filter(Boolean);
       if(tokens.some(part=>!/^\d+$/.test(part)&&!Object.hasOwn(digits,part)))return null;
       const n=tokens.map(part=>digits[part]??part).join('');
       const local=/^(?:38)?(0\d{9})$/.exec(n)?.[1];
@@ -774,6 +774,7 @@
       const start=m.index+m[0].length;
       const end=Math.min(valueCues[i+1]?.index??s.length,...occupied.map(x=>x[0]).filter(a=>a>=start));
       let raw=trim(s.slice(start,end));
+      if(k==='phone')raw=trim(raw.split(/\n/u,1)[0]);
       if(k==='clientName'){
         raw=trim(raw.split(/[,;.!?\n]/u,1)[0]);
         raw=trim(raw.split(boundary(String.raw`адреса|адрес|за адресою|по адресу|${equipmentVerb}|буде|будет`),1)[0]);
@@ -783,6 +784,16 @@
       if(val!=null&&k==='clientName')mark(start,end);
       if(val!=null&&k==='macAddress')warnings.add('звірте MAC ONU');
       if(val!=null&&k==='phone')warnings.add('звірте телефон');
+    }
+    // A digits-only line can be a contact even if speech-to-text omitted
+    // the label. Keep it scoped to a complete line, outside notes and IDs.
+    for(const m of hits(/^[^\S\r\n]*(\+?\(?\d[\d()+‐‑–—\-\t ]*)[^\S\r\n]*$/gmu)){
+      const start=m.index,end=start+m[1].length,raw=m[1].trim();
+      if(taken(start,end))continue;
+      const cue=valueCues.filter(c=>c.index+c[0].length<=start).at(-1);
+      if(cue&&/^[\s:;,-]*$/u.test(s.slice(cue.index+cue[0].length,start)))continue;
+      const phone=valueFor('phone',raw);
+      if(phone!=null){put('phone',phone);warnings.add('звірте телефон');}
     }
     // A label is optional when a three-word name includes a patronymic and
     // sits between recognised fields or sentence boundaries. Never use a

@@ -43,6 +43,9 @@
     if(data.settings!==undefined&&!isPlainObject(data.settings))return false;
     if(data.photoData!==undefined){if(!isPlainObject(data.photoData)||Object.keys(data.photoData).length>MAX_PHOTOS)return false;for(const [key,value] of Object.entries(data.photoData)){if(!String(key).startsWith('idb:')||typeof value!=='string'||!value.startsWith('data:image/')||value.length>MAX_PHOTO_CHARS)return false;}}
     if(data.syncJournal!==undefined&&!isPlainObject(data.syncJournal))return false;
+    if(data.dispatcherPending!==undefined&&(!validCollection(data.dispatcherPending)||data.dispatcherPending.length>10000||
+        data.dispatcherPending.some(x=>typeof x.id!=='string'||x.id.length<1||x.id.length>128||
+          !['upsert','delete'].includes(x.action)||!Number.isSafeInteger(x.version)||x.version<0)))return false;
     try{if(enc.encode(JSON.stringify(data)).byteLength>MAX_PLAIN_BYTES)return false;}catch(_e){return false;}
     // Run only after the 120 MiB payload cap; that cap also bounds this depth-limited walk.
     if(hasOversizedDataUrl(data))return false;
@@ -117,7 +120,41 @@ if(typeof window!=='undefined'){
   // Без рушія (деградований режим) поле не пишемо: порожній журнал у бекапі
   // при відновленні стер би чужий baseline.
   function mtBackupJournalSnapshot(){try{const engine=typeof syncEngine!=='undefined'?syncEngine:null;if(!engine||!engine.state||typeof engine.state!=='object'||!engine.state.records)return null;return JSON.parse(JSON.stringify(engine.state));}catch(_e){return null;}}
-  function mtBackupWithJournal(payload){const journal=mtBackupJournalSnapshot();if(journal)payload.syncJournal=journal;return payload;}
+  function mtDispatcherBackupRows(...sources){
+    const rows=new Map();
+    for(const source of sources)for(const x of source||[]){
+      if(typeof x?.id!=='string'||!x.id.length||x.id.length>128||!['upsert','delete'].includes(x.action)||!Number.isSafeInteger(x.version)||x.version<0)continue;
+      if(!rows.has(x.id)||x.version>=rows.get(x.id).version)rows.set(x.id,{id:x.id,action:x.action,version:x.version});
+    }
+    return [...rows.values()];
+  }
+  function mtBackupWithJournal(payload){
+    const journal=mtBackupJournalSnapshot();
+    if(journal)payload.syncJournal={records:mtBackupSafeExport(journal.records)};
+    const pending=mtDispatcherBackupRows(journal?.dispatcherArchive,globalThis.MTDispatcherReport?.pendingForBackup?.());
+    if(pending.length)payload.dispatcherPending=pending;
+    return payload;
+  }
+  globalThis.mtRenderBackupRecoveryState=function(){
+    const root=document.getElementById('backupRecoveryState'),button=document.getElementById('resumeBackupSyncBtn');
+    if(!root||!button)return;
+    const state=typeof syncEngine==='undefined'?null:syncEngine?.state,paused=state?.restorePaused===true;
+    button.classList.toggle('hidden',!paused);
+    root.textContent='';
+    if(paused)root.append('Відновлена черга заявок і змін на паузі. Спершу перевірте підключення.');
+    if(state?.dispatcherArchive?.length){
+      const list=document.createElement('details'),title=document.createElement('summary'),text=document.createElement('p');
+      title.textContent='Таблиця Д: '+state.dispatcherArchive.length+' записів для ручної звірки';
+      text.textContent='Ці записи не надіслано повторно. ID та дія: '+state.dispatcherArchive.map(x=>x.id+' ('+(x.action==='delete'?'видалення':'оновлення')+')').join(', ');
+      list.append(title,text);root.append(list);
+    }
+  };
+  globalThis.mtResumeBackupSync=async function(){
+    if(!syncEngine?.state?.restorePaused)return;
+    if(!await openConfirmModal({title:'Продовжити синхронізацію?',message:'Спершу переконайтеся, що підключено ваші робочі таблиці. Відновлена черга заявок і змін може бути надіслана. Архів Таблиці Д не буде надіслано.',confirmLabel:'Продовжити'}))return;
+    try{if(await syncEngine.resumeRestoredQueue()){mtRenderBackupRecoveryState();void syncEngine.flush();}}
+    catch(_e){showToast('Не вдалося зняти паузу. Черга залишилася без змін.');}
+  };
   function mtExternalDailyPayload(){const tools=typeof toolsExportData==='function'?toolsExportData():{};return mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),tickets:mtBackupSafeExport(mtBackupStripPhotoData(tickets||[])),shifts:mtBackupSafeExport(mtBackupStripPhotoData(shifts||[])),settings:securitySanitizeSettingsForBackup(settings),diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[]),secretsExcluded:true});}
   function mtHideExternalDailyBackupOffer(){const root=document.getElementById('externalDailyBackupRoot');if(root)root.innerHTML='';}
   function mtRenderExternalDailyBackupOffer(dateKey){const root=document.getElementById('externalDailyBackupRoot');if(!root)return;root.innerHTML=`<div class="card" style="position:fixed; left:12px; right:12px; bottom:82px; z-index:115; max-width:560px; margin:auto; display:flex; align-items:center; gap:10px; box-shadow:0 10px 28px rgba(0,0,0,.28);"><div style="flex:1; font-size:13px; line-height:1.35;">Збережіть зовнішню зашифровану копію за сьогодні.</div><button type="button" class="btn btn-accent btn-sm" id="externalDailyBackupSaveBtn">Зберегти щоденну резервну копію</button></div>`;const button=document.getElementById('externalDailyBackupSaveBtn');if(button)button.onclick=async()=>{button.disabled=true;const ok=await downloadExternalDailyBackup({dateKey});if(!ok)button.disabled=false;};}
@@ -236,7 +273,8 @@ if(typeof window!=='undefined'){
     const nextSettings=hasSettings?(typeof securityMergeImportedSettings==='function'?securityMergeImportedSettings(JSON.parse(JSON.stringify(data.settings)),settings):settings):null;
     const nextTools=hasTools?{diagnostics:Array.isArray(data.diagnostics)?JSON.parse(JSON.stringify(data.diagnostics)):undefined,networkPoints:Array.isArray(data.networkPoints)?JSON.parse(JSON.stringify(data.networkPoints)):undefined}:null;
     const photoEntries=data.photoData?Object.entries(data.photoData):[];
-    if(!await openConfirmModal({title:'Відновити резервну копію?',message:`Буде відновлено: ${[hasTickets?'заявки':'',hasShifts?'зміни':'',hasSettings?'налаштування':'',hasTools?'інструменти':''].filter(Boolean).join(', ')}. Поточні дані відповідного типу буде замінено; локальні secrets і захист входу залишаться.`,confirmLabel:'Відновити',danger:true}))return false;
+    const importedQueue=Object.values(data.syncJournal?.records||{}).filter(x=>x?.head).length;
+    if(!await openConfirmModal({title:'Відновити резервну копію?',message:`Буде відновлено: ${[hasTickets?'заявки':'',hasShifts?'зміни':'',hasSettings?'налаштування':'',hasTools?'інструменти':''].filter(Boolean).join(', ')}. Поточні дані відповідного типу буде замінено; секрети та захист входу на цьому пристрої залишаться. Відновлена черга (${importedQueue}) залишиться на паузі.`,confirmLabel:'Відновити',danger:true}))return false;
     // Знімок робимо після підтвердження користувача й до першої заміни даних.
     const previous={
       tickets:hasTickets&&typeof tickets!=='undefined'?JSON.parse(JSON.stringify(tickets||[])):null,
@@ -270,12 +308,15 @@ if(typeof window!=='undefined'){
     for(const [key,row] of Object.entries(data.syncJournal?.records||{})){
       if(affected(key)) journal.records[key]=row;
     }
+    if(Object.entries(journal.records).some(([key,row])=>affected(key)&&row?.head))journal.restorePaused=true;
+    if(data.dispatcherPending?.length)journal.dispatcherArchive=mtDispatcherBackupRows(original?.dispatcherArchive,data.dispatcherPending);
     engine?.core?.assertInvariants(journal);
     if(!unchanged() || !await mtBackupWritePreRestoreSnapshot() || !unchanged() || busy() || engine?.state!==original){
       showToast('Не вдалося зафіксувати стан перед відновленням. Дані не замінено.');
       return false;
     }
-    const checkpoint=(hasTickets||hasShifts) && engine?.storage?.beginRestore ? engine.storage : null;
+    const journalChanged=hasTickets||hasShifts||hasTools||data.dispatcherPending?.length;
+    const checkpoint=journalChanged && engine?.storage?.beginRestore ? engine.storage : null;
     if(checkpoint){
       if(!MTSingleWriterLock.canWrite())return false;
       await checkpoint.beginRestore({
@@ -288,15 +329,20 @@ if(typeof window!=='undefined'){
         showToast('Дані змінилися. Відновлення скасовано.');
         return false;
       }
+      engine.restoreBlocked=true;
       document.body.inert=true;
     }
+    let retainGuard=false;
+    const newPhotos=[];
     try{
-      if(hasTickets){
+      if(hasTickets||hasTools){
         for(const [key,value] of photoEntries){
           const existing=typeof photoDbGet==='function'?await photoDbGet(key):null;
           if(existing && existing!==value) throw new Error('PHOTO_CONFLICT');
-          if(!existing && !await photoDbPut(key,value)) throw new Error('PHOTO_WRITE_FAILED');
+          if(!existing){if(!await photoDbPut(key,value))throw new Error('PHOTO_WRITE_FAILED');newPhotos.push(key);}
         }
+      }
+      if(hasTickets){
         tickets=nextTickets;
         await migrateLegacyPhotosToIdb(true);
         syncTicketsSnapshot=JSON.parse(JSON.stringify(nextTickets));
@@ -306,7 +352,7 @@ if(typeof window!=='undefined'){
       if(hasShifts){shifts=nextShifts;syncShiftsSnapshot=JSON.parse(JSON.stringify(nextShifts));if(!await saveShiftsLocalOnly() || shiftsFallback())throw new Error('SHIFT_WRITE_FAILED');}
       if(hasSettings){settings=nextSettings;if(saveSettings()===false)throw new Error('SETTINGS_WRITE_FAILED');}
       if(hasTools&&typeof toolsRestoreData==='function')toolsRestoreData(nextTools);
-      if(hasTickets||hasShifts){
+      if(journalChanged){
         if(engine?.state!==original || engine?.loop) throw new Error('SYNC_CHANGED');
         // replaceState validates and persists once, before publishing in memory.
         if(engine) await engine.replaceState(journal,original,{commitRestore:!!checkpoint});
@@ -315,9 +361,13 @@ if(typeof window!=='undefined'){
       }
     }catch(error){
       const rollbackFailed=await mtBackupRollbackRestore(previous);
+      if(!rollbackFailed.length&&typeof photoDbDelete==='function'){
+        for(const key of newPhotos)try{await photoDbDelete(key);}catch(_e){/* unreferenced photo */ }
+      }
       if(checkpoint && !rollbackFailed.length && !shiftsFallback() &&
          !(hasTickets && loadPendingTicketsFallback()))await checkpoint.finishRecovery();
       else if(checkpoint){
+        retainGuard=true;
         document.body.textContent='Відновлення перервано. Відкрийте застосунок знову, щоб повернути попередні дані.';
         return false;
       }
@@ -325,7 +375,7 @@ if(typeof window!=='undefined'){
       showToast(rollbackFailed.length?'❌ Відновлення не вдалося, частину даних не вдалося повернути':'❌ Відновлення не вдалося. Локальні дані повернено');
       if(error instanceof Error) error.restoreReported=true;
       throw error;
-    }finally{if(checkpoint)document.body.inert=false;}
+    }finally{if(checkpoint){if(!retainGuard)engine.restoreBlocked=false;document.body.inert=false;}}
     renderTicketsScreen();renderShiftsScreen();renderSettingsScreen();showToast('Відновлені дані збережено локально й не відправлено в хмару');return true;
   }
   async function mtBackupMigrateLegacySlots(){
@@ -340,9 +390,45 @@ if(typeof window!=='undefined'){
     }
     saveDailyBackupIndex(index.slice(0,DAILY_BACKUP_MAX));localStorage.removeItem('autoBackupSlots');
   }
-  exportJsonBackup=async function(){const password=await mtBackupPasswordForExport();if(!password)return;try{const tools=typeof toolsExportData==='function'?toolsExportData():{},photos=await collectLocalPhotoData(tickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]));const payload=mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),tickets:mtBackupSafeExport(tickets),shifts:mtBackupSafeExport(shifts),settings:securitySanitizeSettingsForBackup(settings),diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[]),photoData:photos.photoData});const envelope=await MTBackupSystem.encrypt(payload,password);mtBackupDownload(envelope,`master-tracker-backup-${localDateKey(new Date())}-encrypted.json`);showToast(photos.missingPhotos?`Бекап зашифровано; не знайдено фото: ${photos.missingPhotos}`:'🔐 Бекап зашифровано AES-GCM');}catch(error){globalThis.MTSafeError?.reportError?.(error,{scope:'backup-export'});showToast('Не вдалося створити зашифрований бекап');}};
+  exportJsonBackup=async function(opts={}){
+    const password=await mtBackupPasswordForExport();if(!password)return;
+    try{
+      if((typeof loadPendingTicketsFallback==='function'&&loadPendingTicketsFallback())||
+         (typeof hasConfirmedShiftsFallback==='function'&&hasConfirmedShiftsFallback())){
+        showToast('Спершу завершіть аварійне збереження заявок або змін. Копію не створено.');return;
+      }
+      if(typeof syncEngine!=='undefined')await syncEngine?.write;
+      const tools=typeof toolsExportData==='function'?toolsExportData():{};
+      const payload=mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),
+        tickets:mtBackupSafeExport(tickets),shifts:mtBackupSafeExport(shifts),settings:securitySanitizeSettingsForBackup(settings),
+        diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[])});
+      const photos=await collectLocalPhotoData(payload.tickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]));
+      payload.photoData=photos.photoData;
+      if(!MTBackupSystem.validatePayload(payload)){
+        showToast('Копію не створено: дані або фото перевищують межі архіву. Нічого не видалено.');return;
+      }
+      const envelope=await MTBackupSystem.encrypt(payload,password);
+      const name=`master-tracker-backup-${localDateKey(new Date())}-encrypted.json`;
+      const detail=photos.missingPhotos?` Не знайдено фото: ${photos.missingPhotos}. Їх немає в копії.`:'';
+      if(!opts.share){mtBackupDownload(envelope,name);showToast('🔐 Бекап зашифровано.'+detail);return;}
+      openModal('Зберегти зашифровану копію',`<p>Передайте файл на Google Диск або інший пристрій. Пароль зберігайте окремо.${detail}</p>
+        <div class="row wrap"><button type="button" class="btn btn-accent" id="sendRecoveryFileBtn">Поділитися файлом</button>
+        <button type="button" class="btn" id="saveRecoveryFileBtn">Завантажити файл</button></div>`,{onOpen:body=>{
+        const share=body.querySelector('#sendRecoveryFileBtn'),download=body.querySelector('#saveRecoveryFileBtn');
+        const file=typeof File==='function'?new File([JSON.stringify(envelope)],name,{type:'application/json'}):null;
+        share.hidden=!file||!(navigator.share&&navigator.canShare?.({files:[file]}));
+        share.onclick=async()=>{
+          try{await navigator.share({files:[file],title:'Майстер-Трекер: зашифрована копія'});closeModal();}
+          catch(e){if(e?.name!=='AbortError')showToast('Спільний доступ недоступний. Завантажте файл.');}
+        };
+        download.onclick=()=>{mtBackupDownload(envelope,name);closeModal();showToast('Файл завантажено. Перенесіть його за межі телефону.');};
+      }});
+    }catch(error){
+      globalThis.MTSafeError?.reportError?.(error,{scope:'backup-export'});showToast('Не вдалося створити зашифрований бекап');
+    }
+  };
   handleJsonImportFile=async function(file){if(!file)return;if(file.size>MTBackupSystem.MAX_FILE_BYTES){showToast('Файл бекапу завеликий');return;}try{const parsed=JSON.parse(await file.text());let payload;if(parsed?.format===MTBackupSystem.FORMAT){payload=await mtBackupDecryptForImport(parsed);if(!payload)return;}else{if(!MTBackupSystem.validatePayload(parsed))throw new Error('BAD_LEGACY');if(!await openConfirmModal({title:'Імпортувати незашифрований бекап?',message:'Це старий незашифрований файл. Його схема перевірена, але після підтвердження поточні дані відповідного типу можуть бути замінені.',confirmLabel:'Імпортувати',danger:true}))return;payload=parsed;}if(await mtBackupRestore(payload))showToast('✅ Бекап відновлено');}catch(error){globalThis.MTSafeError?.reportError?.(error,{scope:'backup-import'});if(error?.restoreReported)return;showToast('❌ Невірний пароль, пошкоджений або небезпечний файл');}};
   maybeRunDailyBackup=async function(){if(!backupDb)return;try{await mtBackupMigrateLegacySlots();const today=localDateKey(new Date()),index=loadDailyBackupIndex();if(index.some(x=>x?.date===today))return;const tools=typeof toolsExportData==='function'?toolsExportData():{},payload=mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),tickets:mtBackupSafeExport(tickets),shifts:mtBackupSafeExport(shifts),settings:securitySanitizeSettingsForBackup(settings),diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[]),secretsExcluded:true});if(!await backupDbPut(today,payload))return;const next=index.filter(x=>x?.date!==today);next.unshift({date:today,ts:Date.now(),ticketsCount:tickets.length,shiftsCount:shifts.length});const overflow=next.splice(DAILY_BACKUP_MAX);for(const old of overflow)await backupDbDelete(old.date);saveDailyBackupIndex(next);}catch(error){globalThis.MTSafeError?.reportError?.(error,{scope:'backup-daily-snapshot'});}};
-  downloadDailyBackup=async function(dateKey,opts={}){if(opts.silent)return;const payload=await backupDbGet(dateKey);if(!payload){showToast('Бекап не знайдено');return;}const password=await mtBackupPasswordForExport();if(!password)return;try{const clean={app:'master-tracker',backupVersion:6,exportedAt:payload.exportedAt,tickets:mtBackupSafeExport(payload.tickets||[]),shifts:mtBackupSafeExport(payload.shifts||[]),settings:securitySanitizeSettingsForBackup(payload.settings||{}),diagnostics:mtBackupSafeExport(payload.diagnostics||[]),networkPoints:mtBackupSafeExport(payload.networkPoints||[])};if(payload.syncJournal&&typeof payload.syncJournal==='object')clean.syncJournal=JSON.parse(JSON.stringify(payload.syncJournal));mtBackupDownload(await MTBackupSystem.encrypt(clean,password),`master-tracker-backup-${dateKey}-encrypted.json`);showToast('🔐 Щоденний бекап зашифровано');}catch(_e){showToast('Не вдалося зашифрувати бекап');}};
+  downloadDailyBackup=async function(dateKey,opts={}){if(opts.silent)return;const payload=await backupDbGet(dateKey);if(!payload){showToast('Бекап не знайдено');return;}const password=await mtBackupPasswordForExport();if(!password)return;try{const clean={app:'master-tracker',backupVersion:6,exportedAt:payload.exportedAt,tickets:mtBackupSafeExport(payload.tickets||[]),shifts:mtBackupSafeExport(payload.shifts||[]),settings:securitySanitizeSettingsForBackup(payload.settings||{}),diagnostics:mtBackupSafeExport(payload.diagnostics||[]),networkPoints:mtBackupSafeExport(payload.networkPoints||[])};if(payload.syncJournal&&typeof payload.syncJournal==='object')clean.syncJournal=JSON.parse(JSON.stringify(payload.syncJournal));if(payload.dispatcherPending?.length)clean.dispatcherPending=mtDispatcherBackupRows(payload.dispatcherPending);mtBackupDownload(await MTBackupSystem.encrypt(clean,password),`master-tracker-backup-${dateKey}-encrypted.json`);showToast('🔐 Щоденний бекап зашифровано');}catch(_e){showToast('Не вдалося зашифрувати бекап');}};
   restoreDailyBackup=async function(dateKey){const payload=await backupDbGet(dateKey);if(!payload){showToast('Бекап не знайдено');return;}try{if(await mtBackupRestore(payload))showToast('✅ Щоденний бекап відновлено');}catch(_e){showToast('Щоденний бекап пошкоджено');}};
 }

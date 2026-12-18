@@ -264,3 +264,18 @@ test('v91.67: старі інструменти продовжують прац�
   await page.click('[data-tools-view="speedtest"]');
   await expect(page.locator('.tools-speed-dial')).toBeVisible();
 });
+
+test('compact tools menu keeps all actions and only explains point backup inside the map',async({page,context,appEnv})=>{
+  await page.setViewportSize({width:320,height:700});
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/,route=>route.abort());
+  await openTools(page,appEnv);
+  for(const action of ['Карта','Діагностика','Пінг','Speedtest'])await expect(page.getByRole('button',{name:action})).toBeVisible();
+  await expect(page.locator('#toolsScreenRoot')).not.toContainText('Точки зберігаються');
+  await page.locator('[data-tools-view="map"]').click();
+  const info=page.locator('.tools-map-info');
+  await expect(info).not.toHaveAttribute('open','');
+  await info.locator('summary').click();
+  await expect(info.getByText(/Точки зберігаються на пристрої/)).toBeVisible();
+  await page.locator('[data-app-back]').first().click();
+  await expect(page.locator('[data-tools-view="ping"]')).toBeVisible();
+});

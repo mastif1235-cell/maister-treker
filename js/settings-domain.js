@@ -150,7 +150,9 @@ function bindSettingsScreen(){
   document.getElementById('sendShiftsAllBtn').addEventListener('click', sendShiftsToCloud);
   document.getElementById('restoreFromSheetsBtn').addEventListener('click', ()=>restoreFromGoogleSheets('both'));
   document.getElementById('showScriptBtn').addEventListener('click', showAppsScriptModal);
-  document.getElementById('exportJsonBtn').addEventListener('click', exportJsonBackup);
+  document.getElementById('exportJsonBtn').addEventListener('click', ()=>exportJsonBackup());
+  document.getElementById('shareRecoveryBackupBtn').addEventListener('click', ()=>exportJsonBackup({share:true}));
+  document.getElementById('resumeBackupSyncBtn').addEventListener('click', ()=>mtResumeBackupSync());
   document.getElementById('downloadExternalBackupNowBtn').addEventListener('click', ()=> downloadExternalDailyBackup());
   document.getElementById('openOfflineMapSettingsBtn').addEventListener('click', openOfflineMapSettings);
   document.getElementById('mapMarkerPreferencesEditor').addEventListener('click', event=>{

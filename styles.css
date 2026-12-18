@@ -521,11 +521,18 @@ details.instructions pre{white-space:pre-wrap; font-size:12px; background:var(--
 .report-text{white-space:pre-wrap; font-family:var(--mono); font-size:12.5px; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:12px; max-height:40vh; overflow-y:auto;}
 
 /* ===== Договір / Візитка QR ===== */
-.vizitka-contacts{display:grid;gap:8px;margin-top:12px;}
+.vizitka-overlay .modal-head{justify-content:flex-start;gap:8px;}
+.vizitka-overlay .modal-close{order:-1;}
+.vizitka-contacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
 .vizitka-contacts>a,.vizitka-contacts>p{
-  margin:0;padding:10px 12px;border:1px solid var(--border);border-radius:10px;overflow-wrap:anywhere;
+  margin:0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;overflow-wrap:anywhere;
 }
-.vizitka-contacts>a{display:grid;align-content:center;min-height:44px;color:var(--text);}
+.vizitka-contacts>a{display:grid;align-content:center;min-height:44px;color:var(--text);text-decoration:none;}
+.vizitka-contacts>a>span,.vizitka-contacts>p{font-size:12px;color:var(--text-dim);}
+.vizitka-contacts>a>strong{font-size:13px;line-height:1.25;}
+.vizitka-contacts>.vizitka-primary,.vizitka-contacts>p{grid-column:1/-1;}
+.vizitka-contacts>.vizitka-primary{background:var(--surface);text-align:center;}
+.vizitka-contacts>.vizitka-primary>strong{font-size:clamp(21px,6vw,27px);color:var(--accent);}
 .qr-wrap{display:flex; flex-direction:column; align-items:center; gap:12px; padding:8px 0 4px;}
 .qr-wrap img{width:220px; height:220px; border-radius:12px; background:#fff; padding:10px;}
 .qr-hint{font-size:12.5px; color:var(--text-dim); text-align:center;}

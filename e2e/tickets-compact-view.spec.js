@@ -150,3 +150,25 @@ test('first expand shows real delivery statuses under the address; compact row s
   await expect(details).toHaveClass(/tc-collapsed/);
   expect(errors).toEqual([]);
 });
+
+test('compact contact card has one back arrow and keeps the current ticket screen',async({page,appEnv})=>{
+  await page.setViewportSize({width:320,height:700});
+  await page.addInitScript(()=>{
+    if(!localStorage.getItem('settings'))localStorage.setItem('settings',JSON.stringify({vizitkaUrl:'https://example.com/vizitka'}));
+  });
+  await gotoApp(page,appEnv.url);
+  await page.locator('#searchInput').fill('Тест');
+  await page.locator('#showVizitkaBtn').click();
+  await page.locator('#openVizitkaLinkBtn').click();
+  const card=page.locator('#vizitkaContacts');
+  await expect(card.locator('a[href^="tel:"]')).toBeVisible();
+  await expect(card.locator('.vizitka-primary')).toHaveCount(1);
+  await expect(card.locator('a[href^="viber:"]')).toHaveCount(1);
+  await expect(card.locator('a[href^="mailto:"]')).toHaveCount(1);
+  await expect(card.locator('a[href="https://lnet.com.ua/"]')).toHaveCount(1);
+  expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  const back=page.getByRole('button',{name:'Назад до заявок',exact:true});
+  await expect(back).toHaveCount(1);await expect(back).toHaveText('←');await back.click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('#searchInput')).toHaveValue('Тест');
+});

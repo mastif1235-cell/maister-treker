@@ -293,6 +293,7 @@ async function createDevice(options){
     const source = read('js/backup-system.js').replace('  async function mtBackupMigrateLegacySlots(){', '  globalThis.__mtBackupRestore=mtBackupRestore;\n  async function mtBackupMigrateLegacySlots(){');
     vm.runInContext(source, ctx, {filename: 'js/backup-system.js'});
     if(typeof ctx.__mtBackupRestore !== 'function') throw new Error('harness: mtBackupRestore hook missing');
+    vm.runInContext('toolsExportData=()=>({diagnostics:[],networkPoints:[]}); collectLocalPhotoData=async()=>({photoData:{},missingPhotos:0});',ctx);
     const realEncrypt = ctx.MTBackupSystem.encrypt;
     ctx.MTBackupSystem.encrypt = async (payload, password) => { encrypted.push(clone(payload)); return realEncrypt(payload, password); };
   }

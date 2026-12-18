@@ -765,6 +765,10 @@
         <div style="margin-top:10px;">
         <button class="btn btn-block" id="exportJsonBtn" style="margin-bottom:10px;">💾 Експорт у JSON (повний бекап: заявки, зміни, налаштування)</button>
         <button class="btn btn-block" id="importJsonBtn" style="margin-bottom:10px;">📤 Імпорт із JSON</button>
+        <button class="btn btn-block" id="shareRecoveryBackupBtn" type="button" style="margin-bottom:10px;">📁 Зберегти копію поза телефоном</button>
+        <p class="muted">Збережіть зашифрований файл на Google Диску або іншому пристрої. Пароль зберігайте окремо. Ключі підключень і біометрія не переносяться.</p>
+        <div id="backupRecoveryState" aria-live="polite" style="margin-bottom:10px;"></div>
+        <button class="btn btn-block hidden" id="resumeBackupSyncBtn" type="button" style="margin-bottom:10px;">Відновити надсилання черги</button>
         <input type="file" id="jsonImportInput" accept=".json,application/json" class="hidden">
         <button class="btn btn-block" id="exportBtn" style="margin-bottom:10px;">📦 Експорт для NotebookLM</button>
         <button class="btn btn-block" id="importBtn" style="margin-bottom:10px;">📥 Масовий імпорт заявок</button>
@@ -865,24 +869,24 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-XQrpaxXX/QeN8bk/WRd0GTd5qlPw/3LKLh7EyX8Nes4="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-5/nyk7YAtnOITzq6LKHZ+See6ZPCIMEw4MHCFMAO4tI="></script>
 <script src="js/boot-687904d3fc55b8d6.js" integrity="sha256-aHkE0/xVuNYBNrOWB8cgIdl1KRD+G3JGMPM0dGYiQaE="></script>
-<script src="js/boot-e92ba711ceb9a997.js" integrity="sha256-6SunEc65qZfxMsEBtC15rrss7SxxqtNvTTNv9P35byU="></script>
-<script src="js/tickets-render.js" integrity="sha256-cRQ7HnzMBKHUK1RzpXq8FoCrt1G1oR3lorZvYFqxBGc="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-iAYgT9YTuhLUwg3PupNGm+lbTy1cR/7iNqHeB2yn7Bs="></script>
-<script src="js/boot-56043b7f36eef4b2.js" integrity="sha256-VgQ7fzbu9LIowpqbDRJPnNERPsG7JmQ9AvxiBFKEF4k="></script>
+<script src="js/boot-5061255bf69d44a0.js" integrity="sha256-UGElW/adRKBtym23fLbGnUXn7C5nYA3HtiNkGDxOzyw="></script>
+<script src="js/tickets-render.js" integrity="sha256-g6NgaA73DwwOJfGVmy5PphEevS9wex4TUf6aCfJeVQY="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-+TWIqBwI056atmVy96znNOr/4cYshOx8XAA49fABKU4="></script>
+<script src="js/boot-590f04f90e3ea020.js" integrity="sha256-WQ8E+Q4+oCDsJbyY5B33Wnpnci9Gh0HBNSRlnfBE2hU="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-cvp3sSJoyVxHWTabOOadWIvahpxyg++95DS+g6ihdYs="></script>
-<script src="js/runtime-guard.js" integrity="sha256-PJPZNG4JWOLifFzo0I/AE58yfC604WK9k+d4CcX9HXc="></script>
+<script src="app.js" integrity="sha256-RT9Og/DT9q39pDwyHP2qW1uy5o8WyeKigvMwVXVFEM0="></script>
+<script src="js/runtime-guard.js" integrity="sha256-V1lpAe5xBsg0/gMXc44/mUzO2U2tpJMEL5Y0xCv3oxU="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
-<script src="js/boot-e5d1a2609396dce3.js" integrity="sha256-5dGiYJOW3ONY8ct7dyA7pxHRxPK8xqFksYMlEG5Dmd4="></script>
+<script src="js/boot-fd453147ffac51fc.js" integrity="sha256-/UUxR/+sUfzsA1CQXNRWp8muqNTA+V6/cDFna8qoPbU="></script>
 <script src="js/share-domain.js" integrity="sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4="></script>
-<script src="js/boot-de87b3f11ce4c007.js" integrity="sha256-3oez8RzkwAcljjyU88pZV63V7YkhET4c6jD5VWse+vw="></script>
+<script src="js/boot-1c41a2a18acb49c0.js" integrity="sha256-HEGioYrLScDnq6IYDi+odHAAXvNXqx4cpobObD5vKcg="></script>
 <script src="js/ticket-address-domain.js" integrity="sha256-4XnWPqBI+tpE21H9WryyXQRobpgRWK+K96fuWTWekv8="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q="></script>
-<script src="js/boot-fdfbed4b03d684f5.js" integrity="sha256-/fvtSwPWhPUZKRxsz+ImkRwn3pv1x36Oe5sbu/aaduE="></script>
+<script src="js/boot-21314ccd7fc829ed.js" integrity="sha256-ITFMzX/IKe1Jg6PMwxPsa4YxIUOfu85mR3dOuBOfY54="></script>
 <script src="js/security-hardening.js" integrity="sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI="></script>
 <script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
 <script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>
@@ -890,7 +894,7 @@
 <script src="js/security-runtime-v65-9.js" integrity="sha256-tVTY7TdZS1eh/pC7X+hVN8Ux8pD4f21nLMMRm2hXbbE="></script>
 <script src="js/telegram-backup-reliability-v65-13.js" integrity="sha256-fjnn0P64tUA3cjEwTC+/8USHCIsCpMvRsU31XqTOzfU="></script>
 <script src="js/security-dom-final-v65-18.js" integrity="sha256-D6AwhjknxMEVf4VCOPvL+JzlpfIAK8u+7K8AlPOAkz4="></script>
-<script src="js/backup-system.js" integrity="sha256-jDz2UqPKMB+IudYuoB8UiCLrH8Qn9XUUgza9SZARm20="></script>
+<script src="js/backup-system.js" integrity="sha256-qQJNu8GjGQV9qTXAt7g2fkTyHIRXAB3/mNRYlaWcBMw="></script>
 <script src="js/restore-from-sheets.js" integrity="sha256-2ENuQ1CgTImI9persqA/1In0CUKHeiglPQtEnGpuc+Y="></script>
 <script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>
 <script src="js/boot-d4599084e2568a03.js" integrity="sha256-1FmQhOJWigPCK4kcle3vTBwQGcT/VDd+RBJpHD+DSRk="></script>
