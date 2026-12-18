@@ -204,7 +204,7 @@ const shift = (id, hours) => ({ id, date: '01.09.2026', hours: hours || 8, cowor
     const settingsDomain = fs.readFileSync(path.join(__dirname, '..', 'js', 'settings-domain.js'), 'utf8');
     assert.match(settingsDomain, /fullPushLocalDbBtn'\)\.addEventListener\('click'/, 'кнопка прив’язана до ручної дії');
     const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-    assert.ok(sw.includes("'./js/sync-full-push.js'"), 'модуль у precache sw.js');
+    assert.ok(require('./helpers/startup-modules.cjs').cached.includes('js/sync-full-push.js'), 'модуль у precache sw.js');
   }
 
   console.log('PASS manual full push: confirm-gated, journal-safe, cloud-newer protected, offline/error aware, reported');

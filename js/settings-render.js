@@ -1,6 +1,26 @@
 /* ---- Візуальний рендеринг екрана налаштувань ----
-   Читає лише settings і оновлює DOM. */
+   Оновлює DOM налаштувань. */
+let syncLastConfirmationAt=0;
+function renderSyncLastConfirmation(confirmedAt){
+  try{
+    if(confirmedAt){
+      syncLastConfirmationAt=confirmedAt;
+      localStorage.setItem('syncLastConfirmationAt',String(confirmedAt));
+    }else if(!syncLastConfirmationAt){
+      syncLastConfirmationAt=Number(localStorage.getItem('syncLastConfirmationAt'))||0;
+    }
+  }catch(_storageError){ /* The receipt was already committed in the sync journal. */ }
+  const label=document.getElementById('syncLastConfirmation');
+  if(!label) return;
+  const time=new Date(syncLastConfirmationAt);
+  label.textContent=syncLastConfirmationAt>0 && Number.isFinite(time.getTime())
+    ? `Останнє підтвердження від Таблиці на цьому пристрої: ${time.toLocaleString('uk-UA')}`
+    : 'На цьому пристрої ще немає підтвердження від Таблиці.';
+}
+
+// Only navigation-relative timings. No credential data or persistent telemetry.
 function renderSettingsScreen(){
+  renderSyncLastConfirmation();
   // NEW (💰 Ціни): розділ додається в DOM ДО побудови хаба, щоб потрапити
   // у групу «Калькулятор і ціни», а не в «Інше».
   if(typeof MTPricingUI !== 'undefined' && MTPricingUI){ MTPricingUI.build(); MTPricingUI.render(); }

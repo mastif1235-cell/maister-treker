@@ -315,7 +315,8 @@
             <div id="mixedPaymentHint" style="font-size:13px; margin-top:8px;"></div>
           </div>
           <div class="field">
-            <label for="f_masterNote">📝 Примітка майстра <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(тільки для вас, у заявку не потрапляє)</span></label>
+            <label for="f_masterNote">📝 Примітка майстра <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(лише на пристрої)</span></label>
+            <div class="qr-hint">Логін і приватна примітка не надсилаються до Google Таблиці. Для перенесення збережіть зашифровану резервну копію.</div>
             <textarea id="f_masterNote" maxlength="4000" placeholder="Нотатки для себе — пароль Wi-Fi, схема розкладки кабелю тощо" style="min-height:56px;"></textarea>
           </div>
           <div class="field">
@@ -619,6 +620,7 @@
           <button class="btn" id="sendAllBtn">⬆️ Надіслати зміни до хмари</button>
           <button class="btn btn-accent btn-block" id="restoreCloudBtn" style="margin-top:8px;">🔄 Відновити дані з таблиці</button>
         </div>
+        <p id="syncLastConfirmation" style="font-size:12px; color:var(--text-dim);"></p>
         <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
           <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">Повна відправка надсилає в хмару ВСЮ локальну базу (заявки і зміни), а не лише невідправлені зміни. Таблиці не замінюються цілком: свіжіші хмарні записи не перезаписуються, підсумок показується у звіті.</div>
           <button class="btn btn-block" id="fullPushLocalDbBtn">📤 Повна відправка локальної бази (заявки + зміни)</button>
@@ -856,131 +858,39 @@
 <div id="cleanupReminderRoot"></div>
 <div id="externalDailyBackupRoot"></div>
 <div id="appUpdateRoot"></div>
-<script src="js/core-utils.js"></script>
-<script src="js/dispatcher-telemetry.js"></script>
-<script src="js/dispatcher-report-core.js"></script>
-<script src="js/dispatcher-report-client.js"></script>
-<script src="js/safe-error.js"></script>
-<script src="js/storage-registry.js"></script>
-<script src="js/app-format-utils.js"></script>
-<script src="js/phone-utils.js"></script>
-<script src="js/data-utils.js"></script>
-<script src="js/map-marker-renderer.js"></script>
-<script src="js/address-suggestions.js"></script>
-<script src="js/ticket-time-utils.js"></script>
-<script src="js/settings-core.js"></script>
-<script src="js/address-book.js"></script>
-<script src="js/address-book-link.js"></script>
-<script src="js/address-book-linker.js"></script>
-<script src="js/address-book-sync.js"></script>
-<script src="js/address-book-ui.js"></script>
-<script src="js/finance-utils.js"></script>
-<script src="js/shift-utils.js"></script>
-<script src="js/report-utils.js"></script>
-<script src="js/backup-storage.js"></script>
-<script src="js/settings-secrets-vault.js"></script>
-<script src="js/ticket-storage.js"></script>
-<script src="js/photo-storage.js"></script>
-<script src="js/local-state-storage.js"></script>
-<script src="js/ticket-state-storage.js"></script>
-<script src="js/apps-script-reference.js"></script>
-<script src="js/settings-render.js"></script>
-<script src="js/calculator-render.js"></script>
-<script src="js/tickets-render.js"></script>
-<script src="js/tickets-compact-view.js"></script>
-<script src="js/address-render.js"></script>
-<script src="js/calendar-stats-render.js"></script>
-<script src="js/shift-render.js"></script>
-<script src="js/naryad-render.js"></script>
-<script src="js/settings-catalog-bindings.js"></script>
-<script src="js/settings-local-lists-bindings.js"></script>
-<script src="js/ticket-form-domain.js"></script>
-<script src="js/ticket-editor-core.js"></script>
-<script src="js/tools-core.js"></script>
-<script src="js/maptiler-local-config.js"></script>
-<script src="js/offline-map-storage.js"></script>
-<script src="js/offline-map-catalog.js"></script>
-<script src="js/offline-map-download-provider.js"></script>
-<script src="js/offline-map-download-core.js"></script>
-<script src="js/offline-map-downloader.js"></script>
-<script src="js/map-ruler.js"></script>
-<script src="js/tools-map.js"></script>
-<script src="js/sync-contract.js"></script>
-<script src="js/sync-engine-core.js"></script>
-<script src="js/sync-journal-storage.js"></script>
-<script src="js/sync-transport.js"></script>
-<script src="js/sync-engine-runtime.js"></script>
-<script src="js/app-lock-core.js"></script>
-<script src="js/single-writer-lock.js"></script>
-<script src="app.js"></script>
-<script src="js/runtime-guard.js"></script>
-<script src="js/ui-orchestration.js"></script>
-<script src="js/storage-orchestration.js"></script>
-<script src="js/sync-full-push.js"></script>
-<script src="js/qr-share-domain.js"></script>
-<script src="js/share-domain.js"></script>
-<script src="js/reports-domain.js"></script>
-<script src="js/settings-domain.js"></script>
-<script src="js/photo-telegram-domain.js"></script>
-<script src="js/telegram-full-snapshot.js"></script>
-<script src="js/shifts-domain.js"></script>
-<script src="js/ticket-editor-domain.js"></script>
-<script src="js/ticket-editor-financial.js"></script>
-<script src="js/ticket-editor-photos.js"></script>
-<script src="js/camera-zoom.js"></script>
-<script src="js/tickets-domain.js"></script>
-<script src="js/tickets-bindings.js"></script>
-<script src="js/ticket-address-domain.js"></script>
-<script src="js/ticket-profile-editor.js"></script>
-<script src="js/tools-domain.js"></script>
-<script src="js/tools-network-points.js"></script>
-<script src="js/tools-offline-ui.js"></script>
-<script src="js/tools-offline-download-ui.js"></script>
-<script src="js/tools-diagnostics-ui.js"></script>
-<script src="js/tools-diagnostics-network.js"></script>
-<script src="js/tools-network-utils.js"></script>
-<script src="js/tools-ping.js"></script>
-<script src="js/tools-ping-ui.js"></script>
-<script src="js/tools-speedtest.js"></script>
-<script src="js/tools-speedtest-edge.js"></script>
-<script src="js/tools-speedtest-ui.js"></script>
-<!-- Canonical runtime extensions. Keep this order explicit: later files adapt
-     APIs established by app.js and the preceding security modules. -->
-<script src="js/security-hardening.js"></script>
-<script src="js/security-lock.js"></script>
-<script src="js/security-qr.js"></script>
-<script src="js/security-telegram.js"></script>
-<script src="js/security-runtime-v65-9.js"></script>
-<script src="js/telegram-backup-reliability-v65-13.js"></script>
-<script src="js/security-dom-final-v65-18.js"></script>
-<script src="js/backup-system.js"></script>
-<script src="js/restore-from-sheets.js"></script>
-<script src="js/security-audit-fixes-v65-18-9.js"></script>
-<script src="js/pricing/pricing-storage.js"></script>
-<script src="js/pricing/pricing-service.js"></script>
-<script src="js/pricing/pricing-ui.js"></script>
-<script src="js/ai/ai-config.js"></script>
-<script src="js/ai/ai-ticket-id.js"></script>
-<script src="js/ai/providers/provider-registry.js"></script>
-<script src="js/ai/providers/groq.js"></script>
-<script src="js/ai/providers/deepseek.js"></script>
-<script src="js/ai/ai-provider.js"></script>
-<script src="js/ai/ai-storage.js"></script>
-<script src="js/ai/ai-client.js"></script>
-<script src="js/ai/ai-render.js"></script>
-<script src="js/ai/ai-result-cards.js"></script>
-<script src="js/ai/ai-local-actions.js"></script>
-<script src="js/ai/ai-attachments.js"></script>
-<script src="js/ai/ai-voice.js"></script>
-<script src="js/ai/voice/ai-voice-autosend.js"></script>
-<script src="js/ai/voice/ai-voice-tts.js"></script>
-<script src="js/ai/actions/ai-actions.js"></script>
-<script src="js/ai/actions/ticket-actions.js"></script>
-<script src="js/ai/actions/photo-actions.js"></script>
-<script src="js/ai/ai-chat.js"></script>
-<script src="js/ai/ai-ui.js"></script>
-<script src="js/ai/ai-help.js"></script>
-<script src="js/ai/voice/ai-voice-settings.js"></script>
-<script src="js/ai/ai-settings.js"></script>
+<script src="js/core-utils.js" integrity="sha256-hkSAk/qeIMCQ8btcai2ZGU3KuTYotHAiBVwDhbekQR4="></script>
+<script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
+<script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
+<script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-4nhE4pRFl2d8hnhfURdc4cuwdN7e4nUIHw6soSLzaj8="></script>
+<script src="js/boot-687904d3fc55b8d6.js" integrity="sha256-aHkE0/xVuNYBNrOWB8cgIdl1KRD+G3JGMPM0dGYiQaE="></script>
+<script src="js/boot-940f3491f0945a4d.js" integrity="sha256-lA80kfCUWk2eQh/LyByJN3VHH72WX55uUEbiFg+lzCE="></script>
+<script src="js/tickets-render.js" integrity="sha256-W46h5AXYAoghF4bYfjbxx0S/1exJpptfOb2Wg3ZclKE="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-hRqo12Kh3fIM+an8hU2mhpE+HTwEeoUsfAycxU4yGiU="></script>
+<script src="js/boot-56043b7f36eef4b2.js" integrity="sha256-VgQ7fzbu9LIowpqbDRJPnNERPsG7JmQ9AvxiBFKEF4k="></script>
+<script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
+<script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
+<script src="app.js" integrity="sha256-MKzy9X05+ShKaB8+AwL394RyEje/SsnBjZVtO4A0rSc="></script>
+<script src="js/runtime-guard.js" integrity="sha256-gxWVCjfBzDo4oXxRF2ZaRQ74d8KvHLhNdiA+dSzxlh4="></script>
+<script src="js/ui-orchestration.js" integrity="sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA="></script>
+<script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
+<script src="js/boot-e5d1a2609396dce3.js" integrity="sha256-5dGiYJOW3ONY8ct7dyA7pxHRxPK8xqFksYMlEG5Dmd4="></script>
+<script src="js/share-domain.js" integrity="sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4="></script>
+<script src="js/boot-7e82707a912738d6.js" integrity="sha256-foJwepEnONamL65x7L63+nKegquaqgn7Ek7gq0J1eHA="></script>
+<script src="js/ticket-address-domain.js" integrity="sha256-saqZClgGbnD4rxude7qQvueBuCzui+y5ntF3k3duU0Q="></script>
+<script src="js/ticket-profile-editor.js" integrity="sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q="></script>
+<script src="js/boot-fdfbed4b03d684f5.js" integrity="sha256-/fvtSwPWhPUZKRxsz+ImkRwn3pv1x36Oe5sbu/aaduE="></script>
+<script src="js/security-hardening.js" integrity="sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI="></script>
+<script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
+<script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>
+<script src="js/security-telegram.js" integrity="sha256-g6e0GWkii6Updw8wad7sJfxBkIHahFW6PHgehdaas/s="></script>
+<script src="js/security-runtime-v65-9.js" integrity="sha256-tVTY7TdZS1eh/pC7X+hVN8Ux8pD4f21nLMMRm2hXbbE="></script>
+<script src="js/telegram-backup-reliability-v65-13.js" integrity="sha256-fjnn0P64tUA3cjEwTC+/8USHCIsCpMvRsU31XqTOzfU="></script>
+<script src="js/security-dom-final-v65-18.js" integrity="sha256-D6AwhjknxMEVf4VCOPvL+JzlpfIAK8u+7K8AlPOAkz4="></script>
+<script src="js/backup-system.js" integrity="sha256-jDz2UqPKMB+IudYuoB8UiCLrH8Qn9XUUgza9SZARm20="></script>
+<script src="js/restore-from-sheets.js" integrity="sha256-2ENuQ1CgTImI9persqA/1In0CUKHeiglPQtEnGpuc+Y="></script>
+<script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>
+<script src="js/boot-d4599084e2568a03.js" integrity="sha256-1FmQhOJWigPCK4kcle3vTBwQGcT/VDd+RBJpHD+DSRk="></script>
+<script src="js/boot-b5c4c0b4552e2e78.js" integrity="sha256-tcTAtFUuLnhJi9sc7T+2o0hLprcpIWvw5TsCVyg16aY="></script>
 </body>
 </html>

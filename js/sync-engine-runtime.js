@@ -15,17 +15,38 @@
       this.write=this.write.catch(()=>{}).then(async()=>{if(this.restoreBlocked&&!options?.commitRestore)throw Error('RESTORE_IN_PROGRESS');
         const next=change(this.state);this.core.assertInvariants(next);await this.storage.save(next,options);this.state=next;
         // A UI notification cannot roll back an already committed journal.
-        try{this.onChange(this.pendingCount());}catch(error){root.MTSafeError?.reportError?.(error,{scope:'sync-notification'});}
+        try{this.onChange(this.pendingCount(),options?.confirmed ? Date.now() : undefined);}catch(error){root.MTSafeError?.reportError?.(error,{scope:'sync-notification'});}
         return this.state;});
       return this.write;
     }
-    recordDiff(entity,before,after,intent){const old=mapById(before),next=mapById(after),jobs=[];
-      for(const [id,item] of next){const prior=old.get(id);if(!prior||JSON.stringify(this.payload(entity,prior))!==JSON.stringify(this.payload(entity,item))) jobs.push({entity,id,payload:this.payload(entity,item)});}
+    recordDiff(entity,before,after,intent,changedIds){const old=mapById(before),next=mapById(after),jobs=[];
+      for(const [id,item] of next){
+        const prior=old.get(id);
+        // saveTickets already compared the complete JSON snapshots.
+        if(prior && changedIds && !changedIds.has(id)) continue;
+        const payload=this.payload(entity,item);
+        if(!prior || JSON.stringify(this.payload(entity,prior))!==JSON.stringify(payload)) jobs.push({entity,id,payload});
+      }
       for(const id of old.keys()) if(!next.has(id)) jobs.push({entity,id,payload:{},delete:true});
       if(!jobs.length)return this.write;
-      return this.persistTransition(state=>jobs.reduce((s,job)=>this.core.enqueue(s,job,uuid),state),{intent}).then(()=>{if(this.online())this.flush();});
+      return this.persistTransition(state=>this.core.enqueueBatch ? this.core.enqueueBatch(state,jobs,uuid) : jobs.reduce((s,job)=>this.core.enqueue(s,job,uuid),state),{intent}).then(()=>{if(this.online())this.flush();});
     }
-    pendingCount(){return this.core.pending(this.state).length;}
+    commitReceipt(item, state, confirmed){
+      return this.persistTransition(s=>state ? this.core.reconcile(s,item.entity,item.id,state) :
+        this.core.acknowledge(s,item.entity,item.id,item.revision),{confirmed});
+    }
+    pendingCount(){
+      let count=0;
+      for(const record of Object.values(this.state.records)) if(record.head) count++;
+      return count;
+    }
+    blockedCount(){
+      let blocked=0;
+      for(const record of Object.values(this.state.records)){
+        if(record.head && record.conflict) blocked++;
+      }
+      return blocked;
+    }
     conflictFor(entity,id){return this.core.conflictFor(this.state,entity,id);}
     acceptServerConflict(entity,id,server){return this.persistTransition(s=>this.core.acceptServerConflict(s,entity,id,server));}
     keepLocalConflict(entity,id,server,payload){return this.persistTransition(s=>this.core.keepLocalConflict(s,entity,id,server,payload,uuid)).then(()=>this.flush());}
@@ -47,7 +68,7 @@
     cancelRetryTimer(){if(this.retryTimer!==null){this.clearTimer(this.retryTimer);this.retryTimer=null;}}
     resetBackoff(){this.cancelRetryTimer();this.retryStep=0;}
     scheduleRetry(){if(this.retryTimer!==null||!this.online()||!this.pendingCount())return;const pending=this.core.pending(this.state);if(this.retryPolicy&&!this.retryPolicy(pending)){this.onChange(this.pendingCount());return;}const delay=this.retryDelays[Math.min(this.retryStep,this.retryDelays.length-1)];this.retryStep=Math.min(this.retryStep+1,this.retryDelays.length-1);this.retryTimer=this.setTimer(()=>{this.retryTimer=null;this.flush();},delay);}
-flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return this.loop;this.cancelRetryTimer();if(!this.online())return Promise.resolve(false);let failed=false;
+flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return this.loop;this.cancelRetryTimer();if(!this.online())return Promise.resolve(false);this.lastFailureCode=null;let failed=false;
       const maxParallel=this.concurrency;const failedEntities=new Set();const inFlight=new Map();
       const keyOf=item=>`${item.entity}:${item.id}`;
       const settleOne=async item=>{
@@ -67,7 +88,7 @@ flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return
           let probe=null;
           try{probe=await this.transport.verifyStrict(item);}catch(_probeError){probe=null;}
           if(probe&&probe.state&&probe.status==='applied'){
-            await this.persistTransition(s=>this.core.reconcile(s,item.entity,item.id,probe.state));
+            await this.commitReceipt(item,probe.state,true);
             this.resetBackoff();
             return;
           }
@@ -83,7 +104,11 @@ flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return
           try{
             if(!result.ok){
               const error=result.result;
-              if(item.entity==='ticket'&&error&&error.code==='INVALID_INPUT'){await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,null,'INVALID_INPUT'));failedEntities.add(key);return;}
+              if(item.entity==='ticket' && ['INVALID_INPUT','TICKET_DETAILS_TOO_LONG'].includes(error?.code)){
+                await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,null,error.code));
+                failedEntities.add(key);
+                return;
+              }
               if(error&&error.code==='CONFLICT'){await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,error.state));failedEntities.add(key);return;}
               if(error&&error.code==='TOMBSTONED'){await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,error.state));failedEntities.add(key);return;}
               if(error&&error.code==='REVISION_GAP'&&this.core.recoverUncommittedAddTicketGap){
@@ -92,6 +117,7 @@ flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return
                 if(recovered)return;
               }
               if(error&&error.code==='REVISION_GAP'){await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,error.state));failedEntities.add(key);return;}
+              this.lastFailureCode=error?.code;
               failed=true;failedEntities.add(key);return;
             }
             // Читабельний STALE: сервер уже тримає новішу ревізію, ніж baseline цієї
@@ -104,7 +130,7 @@ flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return
               const serverState=result.state||(result.result&&result.result.state)||{};
               await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,serverState));failedEntities.add(key);return;
             }
-            await this.persistTransition(s=>result.state?this.core.reconcile(s,item.entity,item.id,result.state):this.core.acknowledge(s,item.entity,item.id,item.revision));
+            await this.commitReceipt(item,result.state,result.confirmed===true);
             this.resetBackoff();
           }finally{inFlight.delete(key);}
         })();
@@ -113,14 +139,29 @@ flush(){if(this.restoreBlocked)return Promise.resolve(false);if(this.loop)return
       this.loop=(async()=>{await this.write;
         for(;;){
           if(inFlight.size<maxParallel&&this.online()){
-            const head=this.core.pending(this.state).find(candidate=>!candidate.conflict&&!failedEntities.has(keyOf(candidate))&&!inFlight.has(keyOf(candidate)));
+            // Preserve pending() order but clone only the selected request.
+            let head;
+            for(const id of Object.keys(this.state.records).sort()){
+              const record=this.state.records[id];
+              if(!record.head || record.conflict) continue;
+              const key=keyOf(record.head);
+              if(failedEntities.has(key) || inFlight.has(key)) continue;
+              head=clone(record.head);
+              break;
+            }
             if(head){await settleOne(head);continue;}
           }
           if(!inFlight.size)break;
           await Promise.race(inFlight.values());
         }
         if(inFlight.size)await Promise.allSettled([...inFlight.values()]); // offline mid-flight: відповіді, вже відправлені, застосовуються
-        return this.pendingCount()===0;})().finally(()=>{this.loop=null;if(failed)this.scheduleRetry();});return this.loop;
+        return this.pendingCount()===0;})().finally(()=>{
+          this.loop=null;
+          if(failed){
+            try{this.onChange(this.pendingCount());}catch(error){root.MTSafeError?.reportError?.(error,{scope:'sync-notification'});}
+            this.scheduleRetry();
+          }
+        });return this.loop;
     }
   }
   return {Engine,clone,uuid};

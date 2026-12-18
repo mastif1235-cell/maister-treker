@@ -160,8 +160,6 @@
     if(fullData){
       Object.keys(fullData).forEach(key=>{ ticket[key] = fullData[key]; });
       if(!Object.prototype.hasOwnProperty.call(fullData, 'geoLink') && extra.geoLink) ticket.geoLink = extra.geoLink;
-      if(!Object.prototype.hasOwnProperty.call(fullData, 'masterNote') && extra.masterNote) ticket.masterNote = extra.masterNote;
-      if(!Object.prototype.hasOwnProperty.call(fullData, 'login') && extra.login) ticket.login = extra.login;
       if(!Object.prototype.hasOwnProperty.call(fullData, 'password') && extra.password) ticket.password = extra.password;
     }else{
       // legacy-рядок без повніДаніJSON: відновлюємо доступні поля з backupNote.
@@ -169,13 +167,32 @@
         Object.keys(extra.fullData).forEach(key=>{ ticket[key] = extra.fullData[key]; });
       }
       ticket.geoLink = extra.geoLink || '';
-      ticket.masterNote = extra.masterNote || '';
-      ticket.login = extra.login || '';
       ticket.password = extra.password || '';
     }
 
     const structured=fullData||extra.fullData;
-    return {invalid:false, ticket:normalizeImportedCollections(ticket), legacyMissingMasters:isPlainObject(structured)&&!Object.prototype.hasOwnProperty.call(structured,'connectMasters')};
+    // Empty strings are explicit edits. Missing fields are local-only.
+    const missingPrivate = [];
+    const note = String(row.backupNote || '');
+    for(const [key,label] of [['login',/^Логін:/m],['masterNote',/^Приватна примітка майстра:/m]]){
+      if(isPlainObject(structured) && !hasUnsafeKeys(structured) &&
+         Object.prototype.hasOwnProperty.call(structured,key) && typeof structured[key]==='string'){
+        ticket[key] = structured[key];
+      }else if(extra[key] || label.test(note)){
+        ticket[key] = extra[key] || '';
+      }else{
+        ticket[key] = '';
+        missingPrivate.push(key);
+      }
+    }
+    return {invalid:false, ticket:normalizeImportedCollections(ticket), missingPrivate,
+      legacyMissingMasters:isPlainObject(structured)&&!Object.prototype.hasOwnProperty.call(structured,'connectMasters')};
+  }
+
+  function matchesLocalTicket(local, parsed, deps){
+    for(const key of parsed.missingPrivate) parsed.ticket[key] = local[key] ?? '';
+    return ['login','masterNote'].every(key=>(local[key] ?? '') === (parsed.ticket[key] ?? '')) &&
+      canonicalTicket(local, deps, parsed.legacyMissingMasters) === canonicalTicket(parsed.ticket, deps, parsed.legacyMissingMasters);
   }
 
   function cloudShiftToLocal(row){
@@ -312,9 +329,7 @@
       sum:Number(pick('sum')) || 0,
       tags:comparableValue(Array.isArray(pick('tags')) ? pick('tags') : [], {unordered:true}),
       full:comparableValue(full),
-      // backupNote не порівнюємо як рядок: він похідний від geoLink/masterNote
-      // (вони вже в fullDataJson) і від login/password — саме їх і порівнюємо.
-      login:comparableValue(note.login),
+      // Логін та приватну примітку порівнюємо окремо у matchesLocalTicket.
       password:comparableValue(note.password)
     });
   }
@@ -346,7 +361,7 @@
       stats.cloudCount++;
       const localTicket = localById.get(id);
       if(!localTicket){ stats.newCount++; items.push({kind:'new', id, cloud:parsed.ticket}); return; }
-      if(canonicalTicket(localTicket, deps, parsed.legacyMissingMasters) === canonicalTicket(parsed.ticket, deps, parsed.legacyMissingMasters)){
+      if(matchesLocalTicket(localTicket, parsed, deps)){
         stats.matchCount++; items.push({kind:'match', id});
       }else{
         stats.conflictCount++; items.push({kind:'conflict', id, local:localTicket, cloud:parsed.ticket});
@@ -415,7 +430,7 @@
       }
       if(!localTicket){ out.push(parsed.ticket); return; }
       imported.add(id);
-      if(canonicalTicket(localTicket, deps) === canonicalTicket(parsed.ticket, deps)){ out.push(localTicket); return; }
+      if(matchesLocalTicket(localTicket, parsed, deps)){ out.push(localTicket); return; }
       const decision = decisions[id] || 'local';
       if(decision === 'cloud'){
         // Пароль з v91.27 не подорожує в таблиці (у нотатці лише маркер
@@ -588,7 +603,7 @@ if(typeof window !== 'undefined'){
       const body = `
         <div style="font-size:14px; line-height:1.5; margin-bottom:10px;">Дані прочитано з Google Sheets без зміни локальної бази. Далі ви побачите конфлікти (якщо є) і підтвердження.</div>
         <div class="report-text">${rows.map(r=>escapeHtml(r)).join('<br>')}</div>
-        <div style="font-size:12.5px; color:var(--text-dim); margin-top:10px;">Не відновлюються з Sheets: фото (лише з Telegram/пристрою), Telegram-стан і message_id, локальні налаштування, чернетки, кошик, мережеві точки, діагностика та офлайн-карти.</div>
+        <div style="font-size:12.5px; color:var(--text-dim); margin-top:10px;">Нові рядки Google Таблиці не містять логіна й приватної примітки. На новому пристрої їх можна повернути із зашифрованої копії. Не відновлюються з Sheets: фото (лише з Telegram/пристрою), Telegram-стан і message_id, локальні налаштування, чернетки, кошик, мережеві точки, діагностика та офлайн-карти.</div>
         <div class="row" style="gap:8px; margin-top:14px;">
           <button type="button" class="btn btn-block" data-modal-cancel>Скасувати</button>
           <button type="button" class="btn btn-accent btn-block" id="mtRestoreAnalysisProceed">Продовжити</button>

@@ -1,8 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
 const read=file=>fs.readFileSync(path.join(__dirname,'../..',file),'utf8').replace(/\r\n/g,'\n');
+const {loaded:bootModules,cached:cachedModules}=require('./startup-modules.cjs');
 function parts(){
-  return [...read('index.html').matchAll(/<script src="(js\/tools-(?:domain|network-points|offline-ui|diagnostics-ui)\.js)"><\/script>/g)].map(match=>({file:match[1],source:read(match[1])}));
+  return bootModules.filter(file=>/^js\/tools-(?:domain|network-points|offline-ui|diagnostics-ui)\.js$/.test(file)).map(file=>({file,source:read(file)}));
 }
 function readToolsSource(){return parts().map(part=>part.source).join('\n');}
 function functions(source){
@@ -20,11 +21,11 @@ function verifyExtraction(){
   for(const fn of all)assert.equal(hash(fn.body),baseline.hashes[fn.name],'unchanged body: '+fn.name);
   assert.deepEqual(main.split('\n').filter(line=>/^(const|let) /.test(line)),baseline.state,'shared lexical state remains in its original owner and order');
   for(const name of baseline.protected)assert.ok(functions(main).some(fn=>fn.name===name),'protected owner '+name);
-  const html=read('index.html'),sw=read('sw.js'),domainIndex=html.indexOf('src="js/tools-domain.js"'),networkIndex=html.indexOf('src="js/tools-diagnostics-network.js"');
+  const domainIndex=bootModules.indexOf('js/tools-domain.js'),networkIndex=bootModules.indexOf('js/tools-diagnostics-network.js');
   for(const part of loaded.slice(1)){
-    assert.equal(html.split('src="'+part.file+'"').length-1,1,'one script '+part.file);
-    assert.ok(html.indexOf('src="'+part.file+'"')>domainIndex&&html.indexOf('src="'+part.file+'"')<networkIndex,'before consumers/bootstrap '+part.file);
-    assert.equal(sw.split("'./"+part.file+"'").length-1,1,'offline shell asset '+part.file);
+    assert.equal(bootModules.filter(n=>n===part.file).length,1,'one module '+part.file);
+    assert.ok(bootModules.indexOf(part.file)>domainIndex&&bootModules.indexOf(part.file)<networkIndex,'before consumers/bootstrap '+part.file);
+    assert.equal(cachedModules.filter(n=>n===part.file).length,1,'offline shell asset '+part.file);
     let declarationsOnly=part.source;
     for(const fn of functions(part.source))declarationsOnly=declarationsOnly.replace(fn.body,'');
     assert.equal(declarationsOnly.replace(/\/\*[\s\S]*?\*\//g,'').trim(),'','no new state or top-level effects '+part.file);

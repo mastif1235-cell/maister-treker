@@ -67,13 +67,13 @@ function engineWith({pending,flushResult}){
   {
     const h=loadHarness({engine:engineWith({pending:0,flushResult:true})});
     await h.context.sendAllToCloud();
-    assert.deepEqual(h.toasts,['Уже синхронізовано ✅','banner']);
+    assert.deepEqual(h.toasts,['У черзі немає записів · доставку не підтверджено','banner']);
     assert.equal(h.context.syncEngine.calls.length,0,'idle queue does not hit the network');
   }
   {
     const h=loadHarness({engine:engineWith({pending:3,flushResult:true})});
     await h.context.sendAllToCloud();
-    assert.deepEqual(h.toasts,['Надсилаю 3 несинхронізованих змін…','Усі зміни надіслано ✅']);
+    assert.deepEqual(h.toasts,['Надсилаю 3 несинхронізованих змін…','Обробку черги завершено']);
     assert.deepEqual(h.context.syncEngine.calls,['flush']);
   }
   {

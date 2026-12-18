@@ -10,19 +10,20 @@ const root=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8').replace(/\r\n/g,'\n');
 
 const html=read('index.html'),sw=read('sw.js'),app=read('app.js'),headers=read('_headers');
+const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 const NEW_FILES=['js/tools-network-utils.js','js/tools-ping.js','js/tools-ping-ui.js','js/tools-speedtest.js','js/tools-speedtest-edge.js','js/tools-speedtest-ui.js'];
 
 /* Підключення: кожен модуль рівно один раз, у правильному порядку (спільні
    утиліти → логіка → UI), після існуючих tools-файлів */
 for(const file of NEW_FILES){
-  const tag=`<script src="${file}"></script>`;
-  assert.equal(html.split(tag).length-1,1,'one script tag '+file);
-  assert.ok(html.indexOf(tag)>html.indexOf('<script src="js/tools-diagnostics-network.js"></script>'),'after existing tools modules: '+file);
+  const tag=file;
+  assert.equal(bootModules.filter(n=>n===tag).length,1,'one loaded module '+file);
+  assert.ok(bootModules.indexOf(tag)>bootModules.indexOf('js/tools-diagnostics-network.js'),'after existing tools modules: '+file);
 }
-assert.ok(html.indexOf('<script src="js/tools-network-utils.js"></script>')<html.indexOf('<script src="js/tools-ping.js"></script>'),'utils before ping logic');
-assert.ok(html.indexOf('<script src="js/tools-ping.js"></script>')<html.indexOf('<script src="js/tools-ping-ui.js"></script>'),'logic before ui');
-assert.ok(html.indexOf('<script src="js/tools-speedtest.js"></script>')<html.indexOf('<script src="js/tools-speedtest-ui.js"></script>'),'logic before ui');
-assert.ok(html.indexOf('<script src="js/tools-speedtest-edge.js"></script>')<html.indexOf('<script src="js/tools-speedtest-ui.js"></script>'),'edge metadata before ui');
+assert.ok(bootModules.indexOf('js/tools-network-utils.js')<bootModules.indexOf('js/tools-ping.js'),'utils before ping logic');
+assert.ok(bootModules.indexOf('js/tools-ping.js')<bootModules.indexOf('js/tools-ping-ui.js'),'logic before ui');
+assert.ok(bootModules.indexOf('js/tools-speedtest.js')<bootModules.indexOf('js/tools-speedtest-ui.js'),'logic before ui');
+assert.ok(bootModules.indexOf('js/tools-speedtest-edge.js')<bootModules.indexOf('js/tools-speedtest-ui.js'),'edge metadata before ui');
 
 /* CSP: зовнішня перевірка дозволена і в meta, і в _headers (паритет тримає
    окремий тест, тут — пряма наявність) */
@@ -40,13 +41,13 @@ for(const origin of directOrigins){
 assert.doesNotMatch(html,/unsafe-eval/,'no eval relaxation');
 
 /* Офлайн-шелл: нові файли + движок у precache, новий runtime */
-assert.equal((sw.match(/maister-treker-v9119-runtime-9192/g)||[]).length,1,'release cache pin');
+assert.equal((sw.match(/maister-treker-v9119-runtime-9201/g)||[]).length,1,'release cache pin');
 for(const entry of NEW_FILES.map(file=>'./'+file)){
-  assert.equal(sw.split("'"+entry+"'").length-1,1,'precache entry exactly once: '+entry);
+  assert.equal(cachedModules.filter(n=>'./'+n===entry).length,1,'precache entry exactly once: '+entry);
 }
 assert.doesNotMatch(sw,/vendor\/cloudflare-speedtest/,'отставший движок убран из офлайн-оболочки');
 assert.equal(fs.existsSync(path.join(root,'vendor','cloudflare-speedtest','speedtest.js')),false,'vendored engine removed (заменён собственным адаптивным движком)');
-assert.match(app,/APP_VERSION = 'v92\.37 · 2026-12-17'/,'release identity');
+assert.match(app,/APP_VERSION = 'v92\.38 · 2026-12-18'/,'release identity');
 
 /* Меню Інструментів: дві окремі кнопки-екрани */
 const domain=read('js/tools-domain.js');

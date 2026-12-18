@@ -212,5 +212,13 @@ function saveSettings(){
      поведінка зберігається, щоб існуючий токен не втратився. */
   if(typeof mtSettingsSecretsPreparePersist!=='function' && (settings.syncHmacSecret||settings.tgBotToken||settings.aiBearerToken||settings.dispatcherHmacSecret))return false;
   const persisted = typeof mtSettingsSecretsPreparePersist==='function' ? mtSettingsSecretsPreparePersist(settings) : settings;
-  localStorage.setItem('settings', JSON.stringify(persisted));
+  try{
+    localStorage.setItem('settings', JSON.stringify(persisted));
+  }catch(error){
+    if(typeof showToast==='function'){
+      showToast('Налаштування не збережено. Не закривайте застосунок. Спробуйте зберегти зміни ще раз.');
+    }
+    // Existing callers must stop before showing success or closing their editor.
+    throw error;
+  }
 }

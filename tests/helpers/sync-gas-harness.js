@@ -181,7 +181,7 @@ function journalDouble(seed){
 function ticketToSyncPayload(t){
   const fullData = {
     type: t.type, city: t.city, street: t.street, house: t.house, apartment: t.apartment, address: t.address,
-    clientName: t.clientName, phone: t.phone, note: t.note, masterNote: t.masterNote
+    clientName: t.clientName, phone: t.phone, note: t.note
   };
   return {
     id: String(t.id), date: String(t.date || ''), time: String(t.time || ''), content: String(t.content || ''),

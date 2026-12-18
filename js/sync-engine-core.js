@@ -20,15 +20,24 @@
   }
 
   function enqueue(state, input, random){
-    state = copy(state || {records:{}}); state.records = state.records || {};
+    return enqueueBatch(state, [input], random);
+  }
+  // One isolated draft per transaction. If a job fails, the caller retains
+  // the original state and no partial batch is persisted.
+  function enqueueBatch(state, inputs, random){
+    const draft = copy(state || {records:{}});
+    draft.records = draft.records || {};
+    for(const input of inputs) enqueueInto(draft, input, random);
+    return draft;
+  }
+  function enqueueInto(state, input, random){
     const recordKey = key(input.entity, input.id);
     const current = state.records[recordKey] || {entity:input.entity, id:String(input.id), committedRevision:0, tombstone:false, head:null, tail:null};
     if(current.tombstone) throw new Error('TOMBSTONED');
     const deleting = !!input.delete;
-    // INVALID_INPUT was rejected before CAS/writes. A real user edit can
-    // replace that rejected head at the SAME revision, without dropping data
-    // or pretending the server committed it. Other conflicts stay parked.
-    if(current.conflict?.code==='INVALID_INPUT' && current.head){
+    // An edit can replace an input rejection at the same revision.
+    // The server still checks that revision if an earlier send was ambiguous.
+    if(['INVALID_INPUT','TICKET_DETAILS_TOO_LONG'].includes(current.conflict?.code) && current.head){
       current.head.attempted=false;current.tail=null;current.conflict=null;
     }
     const pending = current.tail || current.head;
@@ -83,7 +92,8 @@
   function markConflict(state, entity, id, server, code){
     state = copy(state); const record = state.records[key(entity,id)];
     if(!record || !record.head) return state;
-    record.conflict = {code:code==='INVALID_INPUT'?'INVALID_INPUT':'CONFLICT', requestId:record.head.requestId, server:copy(server||{})};
+    const reason=['INVALID_INPUT','TICKET_DETAILS_TOO_LONG'].includes(code)?code:'CONFLICT';
+    record.conflict = {code:reason, requestId:record.head.requestId, server:copy(server||{})};
     return state;
   }
   function conflictFor(state, entity, id){
@@ -169,5 +179,5 @@
     });
     return true;
   }
-  return {key, enqueue, markAttempted, acknowledge, reconcile, markConflict, conflictFor, acceptServerConflict, keepLocalConflict, recoverUncommittedAddTicketGap, seedBaseline, seedBaselines, pending, assertInvariants};
+  return {key, enqueue, enqueueBatch, markAttempted, acknowledge, reconcile, markConflict, conflictFor, acceptServerConflict, keepLocalConflict, recoverUncommittedAddTicketGap, seedBaseline, seedBaselines, pending, assertInvariants};
 });

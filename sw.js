@@ -1,18 +1,74 @@
-const CACHE_NAME = 'maister-treker-v9119-runtime-9192';
+const CACHE_NAME = 'maister-treker-v9119-runtime-9201';
 const CORE_ASSETS = [
-  './js/dispatcher-report-core.js','./js/dispatcher-report-client.js','./js/dispatcher-report-projection.mjs','./js/dispatcher-telemetry.js','./js/runtime-guard.js',
-  './mcp/src/ask/work-events.js','./mcp/src/ask/work-reconciliation.js','./mcp/src/ask/physical-consumption.js','./mcp/src/gas/mappers.js',
-  './js/offline-map-catalog.js','./js/offline-map-download-provider.js','./js/offline-map-download-core.js','./js/offline-map-downloader.js','./js/offline-map-download-worker.js','./js/offline-map-sha256.js','./js/tools-offline-download-ui.js',
-  './js/tools-speedtest-edge.js',
-  './js/address-book.js','./js/address-book-link.js','./js/address-book-linker.js','./js/address-book-sync.js','./js/address-book-ui.js',
-  './','./index.html','./lnet-card.html','./dogovor-secure.html','./d.html','./d.js','./dogovor-secure.js','./styles.css','./qrcode.js','./vendor/leaflet/leaflet.css','./vendor/leaflet/leaflet.js','./vendor/leaflet/images/layers.png','./vendor/leaflet/images/layers-2x.png','./vendor/leaflet/images/marker-icon.png','./vendor/leaflet/images/marker-icon-2x.png','./vendor/leaflet/images/marker-shadow.png','./vendor/maplibre/maplibre-gl.css','./vendor/maplibre/maplibre-gl.mjs','./vendor/maplibre/maplibre-gl-shared.mjs','./vendor/maplibre/maplibre-gl-worker.mjs','./vendor/maplibre/LICENSE.txt','./vendor/pmtiles/pmtiles.js','./vendor/pmtiles/LICENSE.txt',
-  './js/core-utils.js','./js/safe-error.js','./js/storage-registry.js','./js/app-format-utils.js','./js/phone-utils.js','./js/data-utils.js','./js/map-marker-renderer.js','./js/address-suggestions.js','./js/ticket-time-utils.js','./js/settings-core.js','./js/finance-utils.js','./js/shift-utils.js','./js/report-utils.js',
-  './js/backup-storage.js','./js/settings-secrets-vault.js','./js/ticket-storage.js','./js/photo-storage.js','./js/telegram-full-snapshot.js','./js/local-state-storage.js','./js/ticket-state-storage.js',
-  './js/apps-script-reference.js','./js/settings-render.js','./js/calculator-render.js','./js/tickets-render.js','./js/tickets-compact-view.js','./js/address-render.js','./js/calendar-stats-render.js','./js/shift-render.js','./js/naryad-render.js','./js/settings-catalog-bindings.js','./js/settings-local-lists-bindings.js','./js/ticket-form-domain.js','./js/ticket-editor-core.js','./js/tools-core.js','./js/maptiler-local-config.js','./js/offline-map-storage.js','./js/map-ruler.js','./js/tools-map-maplibre.js','./js/tools-map.js','./js/sync-contract.js','./js/sync-engine-core.js','./js/sync-journal-storage.js','./js/sync-transport.js','./js/sync-engine-runtime.js','./js/app-lock-core.js',
-  './js/ui-orchestration.js','./js/storage-orchestration.js','./js/sync-full-push.js','./js/qr-share-domain.js','./js/share-domain.js','./js/reports-domain.js','./js/settings-domain.js','./js/photo-telegram-domain.js','./js/shifts-domain.js','./js/ticket-editor-domain.js','./js/ticket-editor-financial.js','./js/ticket-editor-photos.js','./js/camera-zoom.js','./js/tickets-domain.js','./js/tickets-bindings.js','./js/ticket-address-domain.js','./js/ticket-profile-editor.js','./js/tools-domain.js','./js/tools-network-points.js','./js/tools-offline-ui.js','./js/tools-diagnostics-ui.js','./js/tools-diagnostics-network.js','./js/tools-network-utils.js','./js/tools-ping.js','./js/tools-ping-ui.js','./js/tools-speedtest.js','./js/tools-speedtest-ui.js','./js/security-hardening.js','./js/security-lock.js','./js/security-qr.js','./js/security-telegram.js','./js/security-runtime-v65-9.js',
+  './',
+  './js/dispatcher-report-projection.mjs',
+  './mcp/src/ask/work-events.js',
+  './mcp/src/ask/work-reconciliation.js',
+  './mcp/src/ask/physical-consumption.js',
+  './mcp/src/gas/mappers.js',
+  './js/offline-map-download-worker.js',
+  './js/offline-map-sha256.js',
+  './index.html',
+  './lnet-card.html',
+  './dogovor-secure.html',
+  './d.html',
+  './d.js',
+  './dogovor-secure.js',
+  './styles.css',
+  './qrcode.js',
+  './vendor/leaflet/leaflet.css',
+  './vendor/leaflet/leaflet.js',
+  './vendor/leaflet/images/layers.png',
+  './vendor/leaflet/images/layers-2x.png',
+  './vendor/leaflet/images/marker-icon.png',
+  './vendor/leaflet/images/marker-icon-2x.png',
+  './vendor/leaflet/images/marker-shadow.png',
+  './vendor/maplibre/maplibre-gl.css',
+  './vendor/maplibre/maplibre-gl.mjs',
+  './vendor/maplibre/maplibre-gl-shared.mjs',
+  './vendor/maplibre/maplibre-gl-worker.mjs',
+  './vendor/maplibre/LICENSE.txt',
+  './vendor/pmtiles/pmtiles.js',
+  './vendor/pmtiles/LICENSE.txt',
+  './js/tools-map-maplibre.js',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
+  './assets/logo-tab-sprite.png',
+  './js/core-utils.js',
+  './js/early-biometric.js',
+  './js/dispatcher-telemetry.js',
+  './js/dispatcher-report-core.js',
+  './js/dispatcher-report-client.js',
+  './js/boot-687904d3fc55b8d6.js',
+  './js/boot-940f3491f0945a4d.js',
+  './js/tickets-render.js',
+  './js/tickets-compact-view.js',
+  './js/boot-56043b7f36eef4b2.js',
+  './js/app-lock-core.js',
   './js/single-writer-lock.js',
-  './js/telegram-backup-reliability-v65-13.js','./js/security-dom-final-v65-18.js','./js/backup-system.js','./js/restore-from-sheets.js','./js/security-audit-fixes-v65-18-9.js','./js/pricing/pricing-storage.js','./js/pricing/pricing-service.js','./js/pricing/pricing-ui.js','./js/ai/ai-config.js','./js/ai/ai-ticket-id.js','./js/ai/providers/provider-registry.js','./js/ai/providers/groq.js','./js/ai/providers/deepseek.js','./js/ai/ai-provider.js','./js/ai/ai-storage.js','./js/ai/ai-client.js','./js/ai/ai-render.js','./js/ai/ai-result-cards.js','./js/ai/ai-local-actions.js','./js/ai/ai-attachments.js','./js/ai/ai-voice.js','./js/ai/voice/ai-voice-autosend.js','./js/ai/voice/ai-voice-tts.js','./js/ai/voice/ai-voice-settings.js','./js/ai/actions/ai-actions.js','./js/ai/actions/ticket-actions.js','./js/ai/actions/photo-actions.js','./js/ai/ai-chat.js','./js/ai/ai-ui.js','./js/ai/ai-help.js','./js/ai/ai-settings.js',
-  './app.js','./manifest.json','./icon-192.png','./icon-512.png','./assets/logo-tab-sprite.png'
+  './app.js',
+  './js/runtime-guard.js',
+  './js/ui-orchestration.js',
+  './js/storage-orchestration.js',
+  './js/boot-e5d1a2609396dce3.js',
+  './js/share-domain.js',
+  './js/boot-7e82707a912738d6.js',
+  './js/ticket-address-domain.js',
+  './js/ticket-profile-editor.js',
+  './js/boot-fdfbed4b03d684f5.js',
+  './js/security-hardening.js',
+  './js/security-lock.js',
+  './js/security-qr.js',
+  './js/security-telegram.js',
+  './js/security-runtime-v65-9.js',
+  './js/telegram-backup-reliability-v65-13.js',
+  './js/security-dom-final-v65-18.js',
+  './js/backup-system.js',
+  './js/restore-from-sheets.js',
+  './js/security-audit-fixes-v65-18-9.js',
+  './js/boot-d4599084e2568a03.js',
+  './js/boot-b5c4c0b4552e2e78.js'
 ];
 
 /* Мінімум, без якого неможливо навіть ПРОВЕСТИ перевірку повноти (нижче):
@@ -67,18 +123,61 @@ async function mtAssertBootRuntimeComplete(cache){
   if(missing.length)throw new Error('MT_BOOT_RUNTIME_INCOMPLETE: '+missing.join(', '));
 }
 
+// Generated by scripts/build-startup.cjs. Only used during installation.
+const MT_INSTALL_INTEGRITY = {
+  "./": "sha256-QwOQN+f73HTVNA1yoJGD0UlvPhvv9I1SJBXwS1yWMyU=",
+  "./index.html": "sha256-QwOQN+f73HTVNA1yoJGD0UlvPhvv9I1SJBXwS1yWMyU=",
+  "./styles.css": "sha256-X4PXasJ96U8dCo9eXvuKWpbHF7TdV7v6A3VSZowKyao=",
+  "./js/core-utils.js": "sha256-hkSAk/qeIMCQ8btcai2ZGU3KuTYotHAiBVwDhbekQR4=",
+  "./js/early-biometric.js": "sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A=",
+  "./js/dispatcher-telemetry.js": "sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY=",
+  "./js/dispatcher-report-core.js": "sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs=",
+  "./js/dispatcher-report-client.js": "sha256-4nhE4pRFl2d8hnhfURdc4cuwdN7e4nUIHw6soSLzaj8=",
+  "./js/boot-687904d3fc55b8d6.js": "sha256-aHkE0/xVuNYBNrOWB8cgIdl1KRD+G3JGMPM0dGYiQaE=",
+  "./js/boot-940f3491f0945a4d.js": "sha256-lA80kfCUWk2eQh/LyByJN3VHH72WX55uUEbiFg+lzCE=",
+  "./js/tickets-render.js": "sha256-W46h5AXYAoghF4bYfjbxx0S/1exJpptfOb2Wg3ZclKE=",
+  "./js/tickets-compact-view.js": "sha256-hRqo12Kh3fIM+an8hU2mhpE+HTwEeoUsfAycxU4yGiU=",
+  "./js/boot-56043b7f36eef4b2.js": "sha256-VgQ7fzbu9LIowpqbDRJPnNERPsG7JmQ9AvxiBFKEF4k=",
+  "./js/app-lock-core.js": "sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM=",
+  "./js/single-writer-lock.js": "sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I=",
+  "./app.js": "sha256-MKzy9X05+ShKaB8+AwL394RyEje/SsnBjZVtO4A0rSc=",
+  "./js/runtime-guard.js": "sha256-gxWVCjfBzDo4oXxRF2ZaRQ74d8KvHLhNdiA+dSzxlh4=",
+  "./js/ui-orchestration.js": "sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA=",
+  "./js/storage-orchestration.js": "sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0=",
+  "./js/boot-e5d1a2609396dce3.js": "sha256-5dGiYJOW3ONY8ct7dyA7pxHRxPK8xqFksYMlEG5Dmd4=",
+  "./js/share-domain.js": "sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4=",
+  "./js/boot-7e82707a912738d6.js": "sha256-foJwepEnONamL65x7L63+nKegquaqgn7Ek7gq0J1eHA=",
+  "./js/ticket-address-domain.js": "sha256-saqZClgGbnD4rxude7qQvueBuCzui+y5ntF3k3duU0Q=",
+  "./js/ticket-profile-editor.js": "sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q=",
+  "./js/boot-fdfbed4b03d684f5.js": "sha256-/fvtSwPWhPUZKRxsz+ImkRwn3pv1x36Oe5sbu/aaduE=",
+  "./js/security-hardening.js": "sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI=",
+  "./js/security-lock.js": "sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw=",
+  "./js/security-qr.js": "sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo=",
+  "./js/security-telegram.js": "sha256-g6e0GWkii6Updw8wad7sJfxBkIHahFW6PHgehdaas/s=",
+  "./js/security-runtime-v65-9.js": "sha256-tVTY7TdZS1eh/pC7X+hVN8Ux8pD4f21nLMMRm2hXbbE=",
+  "./js/telegram-backup-reliability-v65-13.js": "sha256-fjnn0P64tUA3cjEwTC+/8USHCIsCpMvRsU31XqTOzfU=",
+  "./js/security-dom-final-v65-18.js": "sha256-D6AwhjknxMEVf4VCOPvL+JzlpfIAK8u+7K8AlPOAkz4=",
+  "./js/backup-system.js": "sha256-jDz2UqPKMB+IudYuoB8UiCLrH8Qn9XUUgza9SZARm20=",
+  "./js/restore-from-sheets.js": "sha256-2ENuQ1CgTImI9persqA/1In0CUKHeiglPQtEnGpuc+Y=",
+  "./js/security-audit-fixes-v65-18-9.js": "sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE=",
+  "./js/boot-d4599084e2568a03.js": "sha256-1FmQhOJWigPCK4kcle3vTBwQGcT/VDd+RBJpHD+DSRk=",
+  "./js/boot-b5c4c0b4552e2e78.js": "sha256-tcTAtFUuLnhJi9sc7T+2o0hLprcpIWvw5TsCVyg16aY="
+};
+function mtInstallRequest(asset){
+  return new Request(asset,{cache:'reload',integrity:MT_INSTALL_INTEGRITY[asset]||''});
+}
 function cacheCoreAssets(cache){
-  const requests=CORE_ASSETS.map((asset)=>new Request(asset,{cache:'reload'}));
+  const requests=CORE_ASSETS.map((asset)=>mtInstallRequest(asset));
   return cache.addAll(requests).catch(async(firstError)=>{
     // Друга спроба тим самим шляхом: ловить короткі мережеві збої.
     try{ await cache.addAll(requests); return; }
     catch(_retryError){
       // І все ще не вийшло: критичне — обов'язково; решту — що вдалося.
-      for(const asset of CRITICAL_CORE_ASSETS){ await cache.add(new Request(asset,{cache:'reload'})); }
+      for(const asset of CRITICAL_CORE_ASSETS){ await cache.add(mtInstallRequest(asset)); }
       const misses=[];
       for(const asset of CORE_ASSETS){
         if(CRITICAL_CORE_ASSETS.indexOf(asset)>=0) continue;
-        try{ await cache.add(new Request(asset,{cache:'reload'})); }
+        try{ await cache.add(mtInstallRequest(asset)); }
         catch(_assetError){ misses.push(asset); }
       }
       if(misses.length) console.warn('Попереднє кешування пропущено (добереме фоном):',misses.join(', '));
@@ -141,9 +240,9 @@ async function cacheShellGap(request,response){
 }
 
 // Never search another release's cache (including a half-built install).
-async function mtRuntimeMatch(request){
-  const cache=await caches.open(CACHE_NAME);
-  return cache.match(request,{ignoreSearch:true});
+function mtRuntimeMatch(request){
+  // One CacheStorage operation per asset, scoped to this release.
+  return caches.match(request,{cacheName:CACHE_NAME,ignoreSearch:true});
 }
 
 self.addEventListener('message',event=>{

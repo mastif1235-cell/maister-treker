@@ -120,7 +120,7 @@ function saveTickets(reportId){
   const intent=storage?.finishRecovery && !pendingTicketsConflict && !loadPendingTicketsFallback() &&
     !(typeof isTicketsStorageDegraded==='function' && isTicketsStorageDegraded())
     ? {kind:'save',id:MTSyncEngineRuntime.uuid(),reportId,before,after} : null;
-  const journalPersist=syncEngine ? syncEngine.recordDiff('ticket',before,after,intent) : Promise.resolve();
+  const journalPersist=syncEngine ? syncEngine.recordDiff('ticket',before,after,intent,changed) : Promise.resolve();
   // Журнал не записався: локальні дані все одно зберігаємо, але знімок
   // синхронізації НЕ рухаємо — інакше різниця загубилась би назавжди.
   // Семантика ідентична saveShifts(); наступний diff повторно покладе ці ж

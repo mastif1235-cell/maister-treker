@@ -37,6 +37,29 @@
     const digest=await crypto.subtle.digest('SHA-256',contract.utf8Bytes(value));
     return (function(bytes){let binary='';new Uint8Array(bytes).forEach(b=>binary+=String.fromCharCode(b));return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');})(digest);
   }
+  // Old offline journals contain serialized tickets. Never modify the journal
+  // in place: a previous attempt may have reached Sheets before the upgrade.
+  function outgoingMutation(mutation){
+    if(mutation.entity!=='ticket') return mutation;
+    const body={...mutation.body};
+    delete body.login;
+    delete body.masterNote;
+    if(typeof body.backupNote==='string' && /^(?:Приватна примітка майстра|Логін|ПовніДаніJSON):/m.test(body.backupNote)){
+      // A multiline private note may itself contain service-looking lines.
+      const lines=body.backupNote.split(/\r\n?|\n/);
+      body.backupNote=[lines[0].startsWith('Геолокація:') ? lines[0] : '',
+        lines.at(-1)==='Пароль: @local-only' ? lines.at(-1) : ''].filter(Boolean).join('\n');
+    }
+    if(typeof body.fullDataJson==='string' && body.fullDataJson){
+      const data=JSON.parse(body.fullDataJson);
+      if(data && (Object.hasOwn(data,'masterNote') || Object.hasOwn(data,'login'))){
+        delete data.masterNote;
+        delete data.login;
+        body.fullDataJson=JSON.stringify(data);
+      }
+    }
+    return {...mutation,body};
+  }
   function create(options){
     const fetchImpl=options.fetch, random=options.random, now=options.now || Date.now;
     async function verify(mutation){
@@ -49,14 +72,14 @@
           const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
           if(!response.ok) continue;
           const data=response.body; const state=data && data.state;
-          if(state && Number(state.revision)>mutation.revision) return {ok:true,state};
-          if(state && Number(state.revision)===mutation.revision){
-            if(state.fingerprint===expectedFingerprint) return {ok:true,state};
+          const revision=Number(state?.revision);
+          if(revision>=mutation.revision){
+            if(revision===mutation.revision && state.fingerprint===expectedFingerprint)return {ok:true,state,confirmed:true};
             return {ok:false,result:{status:'error',code:'CONFLICT',state}};
           }
         }catch(_err){}
       }
-      return {ok:false};
+      return {ok:false,result:{status:'error',code:'UNCONFIRMED'}};
     }
     // Сувора читана перевірка між спробами (втрачена відповідь): підтверджує
     // лише ТОЧНО цю мутацію — той самий revision І той самий семантичний
@@ -73,16 +96,30 @@
         const data=response.body; const state=data&&data.state;
         if(!state||Number(state.revision)!==Number(mutation.revision)) return {status:'unknown'};
         const expectedFingerprint=await semanticFingerprint(mutation);
-        if(String(state.fingerprint||'')===String(expectedFingerprint)) return {status:'applied',state};
+        if(state.fingerprint===expectedFingerprint || state.fingerprint===await semanticFingerprint(outgoingMutation(mutation))) return {status:'applied',state};
         return {status:'conflict',state};
       }catch(_err){ return {status:'unknown'}; }
     }
     async function send(mutation){
+      try{ mutation=outgoingMutation(mutation); }
+      catch(_error){ return {ok:false,result:{status:'error',code:'INVALID_INPUT'}}; }
+      // Code.gs stores the complete details JSON in a single Sheets cell.
+      if(mutation.entity==='ticket' && typeof mutation.body.fullDataJson==='string' &&
+        mutation.body.fullDataJson.length>50000){
+        return {ok:false,result:{status:'error',code:'TICKET_DETAILS_TOO_LONG'}};
+      }
       const envelope=await signedEnvelope(mutation,options.secret(),random,now);
       try{
         const response=await fetchTimed(fetchImpl,options.url(mutation),{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(envelope)},options.postTimeoutMs||5000);
         const result=response.body;
-        if(response.ok && result.status==='ok') return {ok:true,state:result.state,result};
+        if(response.ok && result.status==='ok'){
+          const {state}=result;
+          const confirmed=['APPLIED','IDEMPOTENT_SUCCESS'].includes(result.outcome) &&
+            result.requestId===mutation.requestId && result.id===String(mutation.id) &&
+            result.action===mutation.action && state?.revision===mutation.revision &&
+            state.fingerprint===await semanticFingerprint(mutation);
+          return {ok:true,state,result,confirmed};
+        }
         return {ok:false,result};
       }catch(err){ return verify(mutation); }
     }

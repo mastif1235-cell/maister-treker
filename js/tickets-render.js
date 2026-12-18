@@ -1,13 +1,13 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9192';
+globalThis.MTTicketRendererRevision='runtime-9201';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
   else{
     const conflict=getEntityConflict('ticket',t.id);
     legacy=conflict
-      ? `<button type="button" class="tc-sync-badge btn-danger resolve-sync-conflict-btn" data-id="${escapeHtml(t.id)}" title="${conflict.code==='INVALID_INPUT'?'Виправте дані заявки':'Оберіть, яку версію зберегти'}">Таблиця ❌</button>`
+      ? `<button type="button" class="tc-sync-badge btn-danger resolve-sync-conflict-btn" data-id="${escapeHtml(t.id)}" title="${conflict.code==='TICKET_DETAILS_TOO_LONG'?'Деталі заявки завеликі для таблиці':conflict.code==='INVALID_INPUT'?'Виправте дані заявки':'Оберіть, яку версію зберегти'}">Таблиця ❌</button>`
       : isEntitySynced('ticket',t.id)
       ? '<span class="tc-sync-badge tc-sync-ok" title="Підтверджено сервером таблиці">Таблиця ✅</span>'
       : `<button type="button" class="tc-sync-badge tc-sync-pending retry-sync-btn" data-id="${escapeHtml(t.id)}">Таблиця ⏳</button>`;

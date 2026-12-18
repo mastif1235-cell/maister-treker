@@ -100,7 +100,10 @@ openSetPasswordModal = function(isFirstSetup){
 ensureAppUnlocked = function(){
   return new Promise(resolve=>{
     const hasPassword = !!(settings.appLockPasswordVerifier || settings.appLockPasswordHash);
-    if(!settings.appLockEnabled || !hasPassword){ resolve(); return; }
+    if(!settings.appLockEnabled || !hasPassword){
+      if(typeof mtEarlyBiometric!=='undefined') mtEarlyBiometric.cancel();
+      resolve(); return;
+    }
     showLockScreen(resolve);
   });
 };
@@ -123,6 +126,7 @@ showLockScreen = function(onUnlock){
   const finishUnlock = generation=>{
     if(finished||document.hidden||generation!==mtLockGeneration)return false;
     finished = true;
+    if(typeof mtEarlyBiometric!=='undefined') mtEarlyBiometric.cancel();
     pwInput.value='';
     screen.classList.add('hidden');
     if(document.body)document.body.classList.remove('mt-session-locked');
@@ -154,13 +158,17 @@ showLockScreen = function(onUnlock){
   unlockBtn.onclick = tryPassword;
   pwInput.onkeydown = e=>{ if(e.key==='Enter') tryPassword(); };
 
+  let requesting=false;
   const tryBiometric = async ()=>{
+    if(requesting)return false;
     if(finished||document.hidden)return false;
     const generation=mtLockGeneration;
     if(!settings.appLockBiometricEnabled || !settings.appLockCredentialId) return false;
     try{
+      requesting=true;
+      const early=typeof mtEarlyBiometric!=='undefined' ? mtEarlyBiometric.take(settings) : null;
       const credId = securityBase64ToBytes(settings.appLockCredentialId);
-      const cred = await navigator.credentials.get({publicKey:{
+      const cred = early ? await early : await navigator.credentials.get({publicKey:{
         challenge:crypto.getRandomValues(new Uint8Array(32)),
         allowCredentials:[{id:credId,type:'public-key'}],
         userVerification:'required',
@@ -171,6 +179,7 @@ showLockScreen = function(onUnlock){
         return finishUnlock(generation);
       }
     }catch(err){ /* скасовано або не підтримується — лишається пароль */ }
+    finally{requesting=false;}
     return false;
   };
 

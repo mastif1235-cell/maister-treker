@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.37 · 2026-12-17';
+const APP_VERSION = 'v92.38 · 2026-12-18';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9192';
+globalThis.MTAppRuntimeRevision = 'runtime-9201';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -182,14 +182,12 @@ function ticketToSyncPayload(t){
   const safeId = (typeof t.id === 'number' || typeof t.id === 'string') ? String(t.id) : String(Date.now());
   const safeDate = (typeof t.date === 'string' && /^\d{2}\.\d{2}\.\d{4}$/.test(t.date)) ? t.date : formatDate(new Date());
   const safeTime = (typeof t.time === 'string' && /^\d{2}:\d{2}$/.test(t.time)) ? t.time : formatTime(new Date());
-  // Приватні поля зберігаємо окремо. Геолокацію також дублюємо тут у
+  // Логін і приватна примітка лишаються локально. Геолокацію дублюємо у
   // людиночитаному вигляді, щоб службовий стовпець Sheets не був порожнім
   // для точки, створеної внутрішнім picker без legacy geoLink.
   const backupExtra = [];
   const geoUrl = typeof MTToolsCore!=='undefined' ? MTToolsCore.googleMapsUrl(t) : (t.geoLink||'');
   if(geoUrl) backupExtra.push(`Геолокація: ${geoUrl}`);
-  if(t.masterNote) backupExtra.push(`Приватна примітка майстра: ${t.masterNote}`);
-  if(t.login) backupExtra.push(`Логін: ${t.login}`);
   // Фікс аудиту (P0): відкритий текст пароля в Google Sheets — це витік:
   // таблиця зазвичай спільна для бригади, а стовпець «нотатки_майстра» читає
   // будь-хто з доступом до листа. Тому в хмару йде лише позначка, що пароль
@@ -212,7 +210,7 @@ function ticketToSyncPayload(t){
     equipment:t.equipment, cables:t.cables, presetWorks:t.presetWorks, additionalWork:t.additionalWork,
     onuAccountingVersion:t.onuAccountingVersion,
     connectMasters:t.connectMasters,
-    note:t.note, otherNote:t.otherNote, abonentNote:t.abonentNote, extraPhones:t.extraPhones, masterNote:t.masterNote,
+    note:t.note, otherNote:t.otherNote, abonentNote:t.abonentNote, extraPhones:t.extraPhones,
     signal:t.signal, geoLat:t.geoLat, geoLng:t.geoLng, geoLink:t.geoLink,
     geoRecordedAt:t.geoRecordedAt, geoSource:t.geoSource, geoAccuracy:t.geoAccuracy,
     networkPointIds:typeof MTToolsCore!=='undefined'?MTToolsCore.networkPointIds(t.networkPointIds):(Array.isArray(t.networkPointIds)?t.networkPointIds:[]),
@@ -238,11 +236,11 @@ async function sendAllToCloud(){
   if(!getScriptUrl()){ showToast('Спочатку вкажіть URL Apps Script у налаштуваннях'); return; }
   if(!syncEngine){ showToast('Синхронізація тимчасово недоступна — зміни збережено локально'); return; }
   const pending = syncEngine.pendingCount ? syncEngine.pendingCount() : 0;
-  if(!pending){ showToast('Уже синхронізовано ✅'); renderSyncQueueBanner(); return; }
+  if(!pending){ showToast('У черзі немає записів · доставку не підтверджено'); renderSyncQueueBanner(); return; }
   showToast(`Надсилаю ${pending} несинхронізованих змін…`);
   const ok = await syncEngine.flush();
   if(document.getElementById('screen-tickets')?.classList.contains('active')) renderTicketsScreen();
-  showToast(ok ? 'Усі зміни надіслано ✅' : 'Не все надіслано — повторимо автоматично, коли з’явиться зв’язок');
+  showToast(ok ? 'Обробку черги завершено' : 'У черзі залишились записи. Перевірте статус синхронізації у списку заявок.');
 }
 
 /* Окремі функції — працюють ТІЛЬКИ зі змінами, не торкаючись заявок.
@@ -407,7 +405,8 @@ async function init(){
     // розширення: якщо явний сигнал конфігурації колись з'явиться, блокування
     // вмикатиметься саме тут. Заявки це не зачіпає.
     retryPolicy:(pending)=>!(typeof shiftsSyncAutoRetryBlocked==='function' && shiftsSyncAutoRetryBlocked(pending)),
-    onChange:()=>{
+    onChange:(_pending,confirmedAt)=>{
+      if(confirmedAt) renderSyncLastConfirmation(confirmedAt);
       if(document.getElementById('syncQueueBanner')) renderSyncQueueBanner();
       if(document.getElementById('screen-tickets')?.classList.contains('active')) renderTicketsScreen();
       if(document.getElementById('screen-shifts')?.classList.contains('active')) renderShiftsScreen();

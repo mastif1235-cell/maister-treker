@@ -1,22 +1,62 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const {createServer,createDevice}=require('./helpers/sync-gas-harness.js');
-test('M4 UTF-8 oversized masterNote is permanently parked, independent queue continues, edit recovers',async()=>{
+const {createServer,createDevice,blankTicketObject}=require('./helpers/sync-gas-harness.js');
+test('M4 UTF-8 oversized public content is permanently parked, independent queue continues, edit recovers',async()=>{
  const server=createServer(),device=await createDevice({server,online:true});
  const source=fs.readFileSync('app.js','utf8');vm.runInContext(source.slice(source.indexOf('function ticketToSyncPayload('),source.indexOf('function shiftToSyncPayload(')),device.ctx);
  device.engine.payload=(_entity,item)=>device.ctx.ticketToSyncPayload(item);
  let timers=0;device.engine.setTimer=()=>{timers++;return 0;};
- const large='😀'.repeat(6000);assert.equal(Buffer.byteLength(large,'utf8'),24000);
- await device.addTicket({id:'oversized',date:'03.10.2026',time:'10:00',masterNote:large});
+ const large='😀'.repeat(13000);assert.equal(Buffer.byteLength(large,'utf8'),52000);
+ await device.addTicket({id:'oversized',date:'03.10.2026',time:'10:00',content:large});
  assert.equal(device.sendLog.at(-1).outcome,'INVALID_INPUT');
  assert.equal(device.conflict('ticket','oversized')?.code,'INVALID_INPUT');
  assert.equal(timers,0,'permanent rejection schedules no retry');assert.equal(server.ticketRow('oversized'),null,'rejection commits no row');
  const calls=device.sendLog.length;await device.flush();assert.equal(device.sendLog.length,calls,'manual/startup flush does not retry rejected body');
  await device.addTicket({id:'valid',date:'03.10.2026',time:'10:01',masterNote:'звичайна нотатка'});
  assert.ok(device.isSynced('ticket','valid'));assert.ok(device.ticket('oversized'),'local ticket preserved');
- await device.editTicket('oversized',{masterNote:'скорочено'});
+ await device.editTicket('oversized',{content:'скорочено'});
  assert.ok(device.isSynced('ticket','oversized'),'a real edit replaces only rejected mutation, correct CAS revision');
  assert.equal(server.ticketRow('oversized').id,'oversized');
+});
+test('oversized details stay local across restart without blocking other tickets',async()=>{
+ const server=createServer(),device=await createDevice({server,online:false});
+ const source=fs.readFileSync('app.js','utf8');
+ const loadPayload=target=>{
+   vm.runInContext(source.slice(source.indexOf('function ticketToSyncPayload('),source.indexOf('function shiftToSyncPayload(')),target.ctx);
+   target.engine.payload=(_entity,item)=>target.ctx.ticketToSyncPayload(item);
+ };
+ loadPayload(device);
+ const base={date:'03.10.2026',time:'10:00'};
+ const overhead=device.engine.payload('ticket',{...blankTicketObject(),...base,note:''}).fullDataJson.length;
+ const fits='я'.repeat(50000-overhead),tooLong=fits+'я';
+ await device.addTicket({...base,id:'too-long',note:tooLong});
+ await device.addTicket({...base,id:'exact-limit',note:fits});
+ await device.addTicket({...base,id:'next',note:'звичайна нотатка'});
+ device.setOnline(true);
+ await device.flush();
+ assert.equal(device.conflict('ticket','too-long')?.code,'TICKET_DETAILS_TOO_LONG');
+ assert.equal(device.isSynced('ticket','too-long'),false);
+ assert.equal(server.requests.some(x=>x.method==='POST' && x.body.id==='too-long'),false);
+ assert.equal(server.ticketRow('exact-limit').fullDataJson.length,50000);
+ assert.ok(device.isSynced('ticket','next'));
+ assert.ok(server.ticketRow('next'));
+
+ const reopened=await createDevice({server,tickets:device.ctx.tickets,journal:device.journal(),online:false});
+ loadPayload(reopened);
+ reopened.ctx.getEntityConflict=(entity,id)=>reopened.conflict(entity,id);
+ vm.runInContext(fs.readFileSync('js/tickets-render.js','utf8'),reopened.ctx);
+ vm.runInContext(fs.readFileSync('js/tickets-domain.js','utf8'),reopened.ctx);
+ assert.equal(reopened.ticket('too-long').note,tooLong);
+ assert.match(reopened.ctx.ticketDeliveryBadges(reopened.ticket('too-long')),/завеликі для таблиці/);
+ reopened.ctx.showTicketConflictResolution('too-long');
+ assert.match(reopened.modals.at(-1).body,/Повна заявка збережена/);
+ reopened.setOnline(true);
+ await reopened.flush();
+ assert.equal(reopened.sendLog.length,0);
+ await reopened.editTicket('too-long',{note:'Скорочено вручну'});
+ assert.ok(reopened.isSynced('ticket','too-long'));
+ assert.equal(server.state('ticket','too-long').revision,1);
+ assert.equal(JSON.parse(server.ticketRow('too-long').fullDataJson).note,'Скорочено вручну');
 });
 test('M6 opening string/object legacy masters normalizes editable state, not original ticket',()=>{
  const node=()=>({textContent:'',classList:{remove(){}}});

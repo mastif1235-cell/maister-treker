@@ -1,7 +1,7 @@
 'use strict';
 const {test,expect,gotoApp,waitServiceWorkerCacheReady}=require('./app-test');
 
-test('runtime-9192 reports real cached asset hashes and executed UI revisions',async({page,appEnv})=>{
+test('runtime-9201 reports real cached asset hashes and executed UI revisions',async({page,appEnv})=>{
   const errors=await gotoApp(page,appEnv.url);
   await waitServiceWorkerCacheReady(page);
   const proof=await page.evaluate(async()=>{
@@ -15,7 +15,7 @@ test('runtime-9192 reports real cached asset hashes and executed UI revisions',a
   });
   expect(proof.runtime).toEqual(proof.published);
   expect(Object.keys(proof.runtime.assets)).toHaveLength(8);
-  expect(proof.revisions).toEqual(['runtime-9192','runtime-9192','runtime-9192']);
+  expect(proof.revisions).toEqual(['runtime-9201','runtime-9201','runtime-9201']);
   expect(errors).toEqual([]);
 });
 
@@ -28,6 +28,11 @@ test('settings displays the candidate version and date offline',async({page,appE
   await page.waitForFunction(()=>window.__mtAppInitDone===true);
   await page.click('.tab-btn[data-tab="settings"]');
   await expect(page.locator('#appVersionLabel')).toBeVisible();
-  await expect(page.locator('#appVersionLabel')).toHaveText('Версія застосунку: v92.37 · 2026-12-17');
-  expect(await page.evaluate(()=>window.MTAppRuntimeRevision)).toBe('runtime-9192');
+  await expect(page.locator('#appVersionLabel')).toHaveText('Версія застосунку: v92.38 · 2026-12-18');
+  expect(await page.evaluate(()=>window.MTAppRuntimeRevision)).toBe('runtime-9201');
+  await page.locator('[data-settings-hub="sync"]').click();
+  const settingsReceipt=page.locator('#syncLastConfirmation');
+  await settingsReceipt.locator('xpath=ancestor::details[1]/summary').click();
+  await expect(settingsReceipt).toBeVisible();
+  await expect(settingsReceipt).toHaveText('На цьому пристрої ще немає підтвердження від Таблиці.');
 });

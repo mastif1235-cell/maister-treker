@@ -19,6 +19,7 @@ const { webcrypto } = require('node:crypto');
 const vaultSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'settings-secrets-vault.js'), 'utf8');
 const settingsCoreSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'settings-core.js'), 'utf8');
 const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 const htmlSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
 
@@ -137,15 +138,36 @@ function storedSettings(ctx){
   assert.equal(volatile.syncHmacSecret,HMAC);
   assert.equal(volatile.tgBotToken,TOKEN);
   assert.ok(!JSON.stringify(volatile).includes('NEW'));
+  const retry = makeHarness({ legacySettings: { theme: 'light' } });
+  const warnings = [];
+  retry.showToast = message => warnings.push(message);
+  loadSettingsFromStorage(retry);
+  assert.equal(await retry.mtSettingsSecretsRestoreIntoSettings(), true);
+  const previousSettings = retry.localStorage.getItem('settings');
+  const writeSettings = retry.localStorage.setItem;
+  const quotaError = new DOMException('Storage quota reached', 'QuotaExceededError');
+  retry.localStorage.setItem = () => { throw quotaError; };
+  retry.settings.theme = 'dark';
+  assert.throws(() => retry.saveSettings(), error => error === quotaError);
+  assert.equal(retry.localStorage.getItem('settings'), previousSettings);
+  assert.equal(retry.settings.theme, 'dark');
+  assert.deepEqual(warnings, [
+    'Налаштування не збережено. Не закривайте застосунок. Спробуйте зберегти зміни ще раз.'
+  ]);
+  retry.localStorage.setItem = writeSettings;
+  retry.saveSettings();
+  assert.equal(storedSettings(retry).theme, 'dark');
+  assert.equal(warnings.length, 1);
+
   /* 6. Інтеграція: app.js відновлює секрети ДО sync engine; index.html/sw.js підключають модуль */
   const restoreIdx = appSource.indexOf('mtSettingsSecretsRestoreIntoSettings');
   const transportIdx = appSource.indexOf('MTSyncTransport.create');
   assert.ok(restoreIdx > -1, 'app.js викликає відновлення секретів у init()');
   assert.ok(transportIdx > -1 && restoreIdx < transportIdx, 'секрети відновлюються до створення sync engine');
   assert.ok(appSource.indexOf('backupDb = await openBackupDb()') > -1, 'init() відкриває backupDb для vault');
-  assert.ok(htmlSource.indexOf('js/settings-secrets-vault.js') > -1, 'index.html підключає vault-модуль');
-  assert.ok(htmlSource.indexOf('js/settings-secrets-vault.js') < htmlSource.indexOf('<script src="app.js"'), 'vault-модуль завантажується до app.js');
-  assert.ok(swSource.includes("'./js/settings-secrets-vault.js'"), 'sw.js precache містить vault-модуль');
+  assert.ok(bootModules.indexOf('js/settings-secrets-vault.js') > -1, 'index.html підключає vault-модуль');
+  assert.ok(bootModules.indexOf('js/settings-secrets-vault.js') < bootModules.indexOf('app.js'), 'vault-модуль завантажується до app.js');
+  assert.ok(cachedModules.includes('js/settings-secrets-vault.js'), 'sw.js precache містить vault-модуль');
 
   console.log('PASS settings secrets vault: legacy plaintext migration, encrypted storage, post-migration usage, degraded fallback');
 })().catch(error => { console.error(error); process.exitCode = 1; });

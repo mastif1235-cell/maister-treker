@@ -48,9 +48,23 @@ function renderSyncQueueBanner(){
   if(total === 0){ banner.classList.add('hidden'); return; }
   banner.classList.remove('hidden');
   const text = document.getElementById('syncQueueBannerText');
-  text.textContent = navigator.onLine
-    ? `⏳ Не синхронізовано: ${total} — спробувати ще раз?`
-    : `📴 Немає інтернету — ${total} заявок надішлю, коли з'явиться зв'язок`;
+  text.textContent = `⏳ Не синхронізовано: ${total}${syncQueueDelayMessage()}`;
+}
+
+function syncQueueDelayMessage(){
+  const blocked=syncEngine.blockedCount();
+  const offline=navigator.onLine ? '' : ' · Немає інтернету';
+  const setup=navigator.onLine && String(settings.syncHmacSecret||'').length<32
+    ? ' · Перевірте ключ синхронізації в налаштуваннях.' : '';
+  const failure=navigator.onLine && !setup ? ({
+    AUTH_FAILED:'Таблиця відхилила авторизацію. Перевірте ключ синхронізації та час пристрою.',
+    BUSY:'Таблиця зайнята. Спробуйте трохи пізніше.',
+    NETWORK:'Не вдалося зв’язатися з Таблицею. Перевірте з’єднання.',
+    UNCONFIRMED:'Підтвердження від Таблиці не отримано.',
+    SERVER_ERROR:'Таблиця повідомила про помилку.'
+  })[syncEngine.lastFailureCode] : '';
+  return offline + setup + (blocked ? ` · Потрібна перевірка: ${blocked}. Перевірте записи з помилкою синхронізації.` : '') +
+    (typeof failure==='string' ? ` · Остання спроба: ${failure}` : '');
 }
 
 async function retrySyncQueue(){
@@ -101,7 +115,7 @@ async function retrySyncQueue(){
   renderTicketsScreen();
   const missing=tickets.some(t=>t.localJournalMissing);
   showToast(missing ? 'Запис частини змін у журнал не підтверджено. Перевірте локальні заявки.' :
-    ok ? 'Обробку черги завершено' : (reason || `Залишилось не синхронізовано: ${syncEngine.pendingCount()}`), reason ? 6000 : 2200);
+    ok ? 'Обробку черги завершено' : (reason || `Залишилось не синхронізовано: ${syncEngine.pendingCount()}${syncQueueDelayMessage()}`), reason ? 6000 : 2200);
 }
 
 function ticketFromConflictServer(serverTicket, current){
@@ -119,13 +133,17 @@ function ticketFromConflictServer(serverTicket, current){
     if(!Object.prototype.hasOwnProperty.call(fullData,'cityId')) delete next.cityId;
     if(!Object.prototype.hasOwnProperty.call(fullData,'streetId')) delete next.streetId;
   }
-  const structuredMasterNote=fullData&&Object.prototype.hasOwnProperty.call(fullData,'masterNote');
+  const note=String(serverTicket.backupNote || '');
+  for(const [key,label] of [['login',/^Логін:/m],['masterNote',/^Приватна примітка майстра:/m]]){
+    if(fullData && Object.prototype.hasOwnProperty.call(fullData,key) && typeof fullData[key]==='string') continue;
+    next[key]=extra[key] || (label.test(note) ? '' : current?.[key] ?? '');
+  }
   Object.assign(next, {
     id:String(serverTicket.id), date:serverTicket.date, time:serverTicket.time,
     content:serverTicket.content || '', sum:Number(serverTicket.sum)||0,
     tags:Array.isArray(serverTicket.tags) ? serverTicket.tags.slice() : [],
-    geoLink:extra.geoLink || next.geoLink || '', masterNote:structuredMasterNote ? String(fullData.masterNote||'') : (extra.masterNote || ''),
-    login:extra.login || next.login || '', password:extra.password || next.password || ''
+    geoLink:extra.geoLink || next.geoLink || '',
+    password:extra.password || next.password || ''
   });
   return next;
 }
@@ -172,6 +190,10 @@ async function keepLocalTicketConflict(id){
 function showTicketConflictResolution(id){
   const conflict=getEntityConflict('ticket',id);
   if(!conflict) return;
+  if(conflict.code==='TICKET_DETAILS_TOO_LONG'){
+    openModal('⚠️ Заявка не надіслана', '<div>Деталі заявки завеликі для однієї клітинки Google Таблиці. Повна заявка збережена на цьому пристрої. Щоб повторити надсилання, відредагуйте заявку та скоротіть довгі примітки чи інші деталі. Інші заявки надсилаються окремо.</div>');
+    return;
+  }
   if(conflict.code==='INVALID_INPUT'){
     openModal('⚠️ Помилка синхронізації', '<div>Таблиця відхилила дані заявки (INVALID_INPUT). Локальна заявка збережена. Перевірте поля та довжину приватної примітки; після редагування синхронізація повториться.</div>');
     return;
@@ -196,11 +218,14 @@ function renderMainTicketList(){
   let list;
   const normalizeQuery=v=>String(v||'').trim().toLowerCase().replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
   const q=normalizeQuery(searchQuery);
+  // Parse dates once per result, not twice per comparator call.
+  const newestFirst=rows=>rows.map(ticket=>({ticket,key:ticketSortKey(ticket)}))
+    .sort((a,b)=>b.key-a.key).map(row=>row.ticket);
 
   if(q){
     const macQuery=mtFullMac(q);
     const qDigits=/^[+()\d\s-]+$/.test(q)?q.replace(/\D/g,''):''; // NEW: пошук за цифрами телефону — окремо від тексту нижче
-    list = tickets.filter(t =>
+    list = newestFirst(tickets.filter(t =>
       (macQuery&&mtMacMatches(t,macQuery)) || normalizeQuery(t.content).includes(q) ||
       (t.date||'').includes(q) ||
       (t.tags||[]).some(tag=>tag.toLowerCase().includes(q)) ||
@@ -214,11 +239,10 @@ function renderMainTicketList(){
       // тексту. Порівнюємо цифри з цифрами, як і в навігаторі адрес.
       (qDigits.length>=3 && String(t.phone||'').replace(/\D/g,'').includes(qDigits)) ||
       (qDigits.length>=3 && (t.extraPhones||[]).some(p=>String(p||'').replace(/\D/g,'').includes(qDigits)))
-    ).sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
+    ));
     document.getElementById('modeSummaryText').textContent = `Знайдено: ${list.length} заявок`;
   } else if(activeFilterTags.size>0){
-    list = tickets.filter(t => (t.tags||[]).some(tag=>activeFilterTags.has(tag)))
-      .sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
+    list = newestFirst(tickets.filter(t => (t.tags||[]).some(tag=>activeFilterTags.has(tag))));
     document.getElementById('modeSummaryText').textContent = `За тегами (${[...activeFilterTags].join(', ')}): ${list.length}`;
   } else {
     list = ticketsForDate(currentTicketDate);
