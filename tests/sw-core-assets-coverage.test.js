@@ -16,12 +16,14 @@ function localReferences(source){
     .map(ref=>ref.replace(/^\.\//,'').split('?')[0].split('#')[0]);
 }
 
-const cached=[...sw.matchAll(/'(\.\/[^']+)'/g)].map(match=>match[1].replace(/^\.\//,''));
-assert.ok(cached.length>50,'CORE_ASSETS parsed from sw.js');
+const core=sw.match(/const CORE_ASSETS = \[([\s\S]*?)\];/);
+assert.ok(core,'CORE_ASSETS list is present');
+const cached=[...core[1].matchAll(/'([^']+)'/g)].map(match=>match[1].replace(/^\.\//,'')).filter(Boolean);
 assert.ok(cached.includes('index.html'),'navigation shell is precached');
 
 const referenced=localReferences(html);
-assert.ok(referenced.length>50,`index.html references local runtime assets (found ${referenced.length})`);
+for(const required of ['app.js','styles.css','manifest.json'])assert.ok(referenced.includes(required),`index.html links ${required}`);
+assert.ok(referenced.some(asset=>/^js\/boot-[0-9a-f]+\.js$/.test(asset)),'boot-group references were parsed');
 
 const missing=referenced.filter(ref=>!cached.includes(ref));
 assert.deepEqual(missing,[],`every local script/stylesheet of index.html must be precached by sw.js CORE_ASSETS (missing: ${missing.join(', ')})`);

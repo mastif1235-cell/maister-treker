@@ -10,7 +10,7 @@
    проходить і через перевірку повноти boot runtime у новому кеші. */
 const fs = require('node:fs');
 const path = require('node:path');
-const { test, expect, gotoApp, waitServiceWorkerCacheReady, waitAppReady, readSwCacheName } = require('./app-test');
+const { test, expect, gotoApp, waitServiceWorkerCacheReady, waitAppReady, readSwCacheName, readBootAssets, inspectBootCache } = require('./app-test');
 
 test('SW-atomic: 404 на обов\'язковому скрипті не активує нову версію і не руйнує стару (B/C/E)', async ({ page, appEnv }) => {
   const errors = await gotoApp(page, appEnv.url);
@@ -18,8 +18,12 @@ test('SW-atomic: 404 на обов\'язковому скрипті не акт�
 
   // «Ломаем» обов'язковий boot-скрипт: сервер честно віддає 404 на нього,
   // і випускаємо оновлення з новим CACHE_NAME.
-  const brokenScript = path.join(appEnv.dir, 'js', 'tickets-domain.js');
-  fs.rmSync(brokenScript);
+  const bootAssets = await readBootAssets(page);
+  const brokenScript = bootAssets.find(asset => /^\/js\/boot-[a-f0-9]+\.js$/.test(asset));
+  expect(brokenScript, 'index.html loads a required boot bundle').toBeTruthy();
+  fs.rmSync(path.join(appEnv.dir, brokenScript));
+  const unavailable = await page.request.get(appEnv.url + brokenScript);
+  expect(unavailable.status()).toBe(404);
   const swPath = path.join(appEnv.dir, 'sw.js');
   const swSource = fs.readFileSync(swPath, 'utf8');
   const newName = readSwCacheName(swPath) + '-broken-update';
@@ -46,16 +50,7 @@ test('SW-atomic: 404 на обов\'язковому скрипті не акт�
     .toEqual({ names: [oldCache], activated: true, installing: null, waiting: null });
 
   // Старий кеш недоторканний: повний boot-набір на місці.
-  const cacheState = await page.evaluate(async (old) => {
-    const cache = await caches.open(old);
-    const boot = ['index.html', 'app.js', 'styles.css', 'manifest.json', 'js/tickets-domain.js', 'js/sync-engine-core.js', 'js/app-lock-core.js'];
-    const missing = [];
-    for(const asset of boot){
-      const hit = await cache.match(asset, { ignoreSearch: true }) || await cache.match('./' + asset, { ignoreSearch: true });
-      if(!hit) missing.push(asset);
-    }
-    return { total: (await cache.keys()).length, missing };
-  }, oldCache);
+  const cacheState = await inspectBootCache(page, oldCache, bootAssets);
   expect(cacheState.missing, 'старий кеш містить увесь boot runtime').toEqual([]);
   expect(cacheState.total).toBeGreaterThanOrEqual(50);
 

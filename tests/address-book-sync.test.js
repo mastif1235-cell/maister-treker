@@ -136,9 +136,10 @@ function harness(options={}){
   assert.ok(read('js/ai/ai-ui.js').includes('mtDirectorySyncBeforeAsk'),'UI wires the hook');
   assert.match(read('app.js'),/mtDirectorySyncBoot\(\);[\s\S]{0,400}window\.__mtAppInitDone = true;/,'boot flush runs at the end of init, after secrets are restored');
   const html=read('index.html');
-  assert.ok(html.indexOf('js/address-book.js')<html.indexOf('js/address-book-sync.js')&&html.indexOf('js/address-book-sync.js')<html.indexOf('js/address-book-ui.js'),'module loads between the directory and its UI');
+  const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+  assert.ok(bootModules.includes('js/address-book.js')&&bootModules.indexOf('js/address-book.js')<bootModules.indexOf('js/address-book-sync.js')&&bootModules.indexOf('js/address-book-sync.js')<bootModules.indexOf('js/address-book-ui.js'),'module loads between the directory and its UI');
   assert.ok(html.includes('id="addressDirectorySync"'));
-  assert.ok(read('sw.js').includes("'./js/address-book-sync.js'"),'precached for offline boot');
+  assert.equal(cachedModules.filter(file=>file==='js/address-book-sync.js').length,1,'precached for offline boot');
   assert.match(html,/connect-src[^;]*https:\/\/maister-tracker-mcp\.mastif1235\.workers\.dev/,'CSP already allows the AI backend the push goes to');
   const client=read('js/ai/ai-client.js');
   assert.match(client,/QC_INHERITABLE = \[[^\]]*'city_id','street_id'/,'the follow-up context mirror carries the directory identity');

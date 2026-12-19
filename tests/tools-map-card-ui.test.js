@@ -1,12 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {loaded,cached}=require('./helpers/startup-modules.cjs');
 const root=path.join(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const html=read('index.html'),map=read('js/tools-map.js'),domain=require('./helpers/tools-source').readToolsSource(),render=read('js/tickets-render.js'),styles=read('styles.css'),sw=read('sw.js'),leaflet=read('vendor/leaflet/leaflet.js'),offline=read('js/offline-map-storage.js'),address=read('js/address-render.js');
 
 assert.match(leaflet,/version="1\.9\.4"/,'stable Leaflet 1.9.4 is vendored locally');
-assert.doesNotMatch(html,/vendor\/leaflet\/leaflet\.css|vendor\/leaflet\/leaflet\.js|vendor\/pmtiles\/pmtiles\.js/,'optional engines do not block the app shell');assert.match(html,/js\/tools-map\.js/);
-assert.match(map,/loadMapRuntimeAsset\('leaflet-css','vendor\/leaflet\/leaflet\.css','style'\)/);assert.match(map,/loadMapRuntimeAsset\('leaflet-js','vendor\/leaflet\/leaflet\.js','script'\)/);assert.match(map,/loadMapRuntimeAsset\('pmtiles','vendor\/pmtiles\/pmtiles\.js','script'\)/);assert.match(html,/js\/offline-map-storage\.js/);
+assert.doesNotMatch(html,/vendor\/leaflet\/leaflet\.css|vendor\/leaflet\/leaflet\.js|vendor\/pmtiles\/pmtiles\.js/,'optional engines do not block the app shell');assert.ok(loaded.includes('js/tools-map.js'));
+assert.match(map,/loadMapRuntimeAsset\('leaflet-css','vendor\/leaflet\/leaflet\.css','style'\)/);assert.match(map,/loadMapRuntimeAsset\('leaflet-js','vendor\/leaflet\/leaflet\.js','script'\)/);assert.match(map,/loadMapRuntimeAsset\('pmtiles','vendor\/pmtiles\/pmtiles\.js','script'\)/);assert.ok(loaded.includes('js/offline-map-storage.js'));
 assert.match(html,/img-src[^;]*https:\/\/tile\.openstreetmap\.org/,'CSP permits only the selected OSM tile image host');
 assert.match(html,/<meta name="referrer" content="no-referrer">/,'global referrer privacy remains unchanged');
 assert.match(map,/https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png/);
@@ -25,8 +26,8 @@ assert.match(map,/tileerror/);assert.match(map,/Для цієї області �
 assert.match(map,/leafletRasterLayer/);assert.match(offline,/getDirectory\(\)/);assert.match(offline,/map-a\.pmtiles/);assert.match(offline,/map-b\.pmtiles/);
 assert.match(domain,/Технічна інформація/);assert.match(domain,/Вибрати файл \.pmtiles і встановити/);assert.match(offline,/navigator&&root\.navigator\.storage/);assert.match(domain,/MTOfflineMap\.install/);
 assert.match(domain,/Google Maps посилання залишиться без змін/);assert.match(address,/abonent-map-point-btn/);
-assert.match(sw,/vendor\/leaflet\/leaflet\.js/);assert.match(sw,/js\/tools-map\.js/,'map runtime is in the PWA application cache');
-assert.match(sw,/vendor\/pmtiles\/pmtiles\.js/);assert.match(sw,/js\/offline-map-storage\.js/);
+assert.match(sw,/vendor\/leaflet\/leaflet\.js/);assert.ok(cached.includes('js/tools-map.js'),'map runtime is in the PWA application cache');
+assert.match(sw,/vendor\/pmtiles\/pmtiles\.js/);assert.ok(cached.includes('js/offline-map-storage.js'));
 
 const statusStart=render.indexOf('<div class="tc-status-row">');
 assert.ok(statusStart>0 && render.indexOf('${photoBadge}',statusStart)>statusStart,'photo action sits with Sheets/Telegram statuses');

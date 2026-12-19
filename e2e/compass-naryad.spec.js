@@ -184,10 +184,11 @@ test('order entry keeps actions reachable from one to two and in a long queue',a
   await page.locator('#naryadQueueNextDayBtn').click();
   await page.locator('#naryadQueuePrevDayBtn').click();
   await expect(cards).toHaveCount(15);
-  await expect(cards.last()).toContainText('Довгий останній');
+  const longCard=cards.filter({hasText:'Довгий останній'});
+  await expect(longCard).toHaveCount(1);
   await page.evaluate(reserve=>window.setKeyboardFixture(312,10,reserve),cover);
   for(const name of ['done','create','edit','reschedule','delete']){
-    await expectReachable(cards.last().locator('.naryad-queue-'+name+'-btn'),cover);
+    for(const card of [cards.last(),longCard])await expectReachable(card.locator('.naryad-queue-'+name+'-btn'),cover);
   }
   await page.evaluate(()=>window.setKeyboardFixture(innerHeight));
   await cards.last().locator('.naryad-queue-delete-btn').click();

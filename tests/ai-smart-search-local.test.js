@@ -122,13 +122,12 @@ const CORE=['js/ai/ai-config.js','js/ai/ai-storage.js','js/ai/ai-client.js'];
 
 // ── статичне підключення нового модуля ──
 {
-  const indexHtml=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  const swSource=fs.readFileSync(path.join(root,'sw.js'),'utf8');
+  const {loaded,cached}=require('./helpers/startup-modules.cjs');
   const chatSource=fs.readFileSync(path.join(root,'js','ai','ai-chat.js'),'utf8');
   const uiSource=fs.readFileSync(path.join(root,'js','ai','ai-ui.js'),'utf8');
-  assert.ok(indexHtml.includes('js/ai/ai-local-actions.js'),'module is loaded by index.html');
-  assert.ok(indexHtml.indexOf('ai-result-cards.js') < indexHtml.indexOf('ai-local-actions.js') && indexHtml.indexOf('ai-local-actions.js') < indexHtml.indexOf('ai-ui.js'),'load order: after cards, before ui');
-  assert.ok(swSource.includes('./js/ai/ai-local-actions.js'),'module is precached by the service worker');
+  assert.ok(loaded.includes('js/ai/ai-local-actions.js'),'module is loaded by index.html');
+  assert.ok(['ai-result-cards.js','ai-local-actions.js','ai-ui.js'].map(f=>loaded.indexOf('js/ai/'+f)).every((index,i,all)=>index>=0 && (!i||index>all[i-1])),'load order: after cards, before ui');
+  assert.ok(cached.includes('js/ai/ai-local-actions.js'),'module is precached by the service worker');
   assert.match(chatSource,/const askContext=\{tickets:referent,queryContext:followUpQueryContext,chatSessionId:chatSessionId,resultSet:activeResultSet,resultItems:activeResultItems,selectedTicketId:selectedTicketId\}/,'chat keeps referents, exact filters and local result previews in one context');
   assert.match(chatSource,/askContext\.coworkerRoster=typeof deps\.coworkerRoster==='function'\?deps\.coworkerRoster\(\):\[\]/,'roster remains current and request-only');
   assert.match(chatSource,/outcome=await client\.ask\(question,history,askContext\)/,'unresolved/non-navigation turns preserve the backend context path');

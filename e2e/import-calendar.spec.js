@@ -66,10 +66,12 @@ test('month navigation keeps selected days and aligns the manual shift report',a
   });
   await page.click('#calendarToggleBtn');
   await page.click('#calNextMonth');
-  await expect(page.locator('#calMonthLabel')).toHaveText('Лютий 2026');
+  await expect(page.locator('#calMonthLabel')).toHaveText('Лютий');
+  expect(await page.evaluate(()=>[calendarViewDate.getFullYear(),calendarViewDate.getMonth()])).toEqual([2026,1]);
   await page.evaluate(()=>{calendarViewDate=new Date(2026,1,28);});
   await page.click('#calPrevMonth');
-  await expect(page.locator('#calMonthLabel')).toHaveText('Січень 2026');
+  await expect(page.locator('#calMonthLabel')).toHaveText('Січень');
+  expect(await page.evaluate(()=>[calendarViewDate.getFullYear(),calendarViewDate.getMonth()])).toEqual([2026,0]);
 
   await page.click('.tab-btn[data-tab="shifts"]');
   await page.click('#shiftCalendarToggleBtn');

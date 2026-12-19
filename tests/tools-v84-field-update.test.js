@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+require('./helpers/current-release.cjs').assertCurrentRelease();
 const root=path.join(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const core=require('../js/tools-core.js'),domain=require('./helpers/tools-source').readToolsSource(),map=read('js/tools-map.js'),telegram=read('js/photo-telegram-domain.js'),editor=read('js/ticket-editor-domain.js'),render=read('js/tickets-render.js'),html=read('index.html'),styles=read('styles.css'),app=read('app.js'),backup=read('js/backup-system.js');
 
@@ -39,5 +40,4 @@ assert.match(read('js/pricing/pricing-storage.js'),/settings\.freeRepairCallThre
 assert.match(domain,/name="mt-internal-profile-search"/);assert.match(domain,/role="searchbox"/);assert.match(domain,/autocomplete="off"/);
 const point=core.normalizeNetworkPoint({id:'stable',type:'Муфта',lat:48,lng:37,telegramChatId:'-1001',telegramMessageId:7,photoKeys:['idb:p']},new Date('2026-09-01T12:00:00Z'));assert.equal(point.id,'stable');assert.equal(point.telegramMessageId,7);assert.deepEqual(point.photoKeys,['idb:p']);
 assert.match(styles,/tools-point-editor-overlay textarea,.tools-point-editor-modal textarea\{width:100%/);assert.match(styles,/tools-point-editor-footer\{position:sticky/);
-assert.match(app,/v92\.38 · 2026-12-18/);assert.match(read('sw.js'),/maister-treker-v9119-runtime-9201/);
 console.log('PASS v84 network tree/viewer/Telegram update/links, repair threshold and coordinate-modal regressions');

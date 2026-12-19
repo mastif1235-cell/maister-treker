@@ -5,7 +5,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const exists=f=>fs.existsSync(path.join(root,f));
-const html=read('index.html'),sw=read('sw.js'),tools=read('js/tools-domain.js');
+const html=read('index.html'),tools=read('js/tools-domain.js');
+const {loaded,cached}=require('./helpers/startup-modules.cjs');
 
 // 1) Модульна структура: жодного моноліту, старий single-file чернетку видалено
 const AI_FILES=[
@@ -20,12 +21,12 @@ for(const f of AI_FILES) assert.ok(exists(f),'exists '+f);
 assert.ok(!exists('js/ai-assistant.js'),'single-file draft removed (superseded by js/ai/)');
 
 // 2) index.html підключає всі модулі останніми (після security-обгорток)
-const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m=>m[1]);
+const scripts=loaded;
 for(const f of AI_FILES) assert.ok(scripts.includes(f),'wired in index.html: '+f);
 assert.equal(scripts[scripts.length-1],'js/ai/ai-settings.js','ai modules load last');
 
 // 3) SW pre-cache покриває всі ai-модулі (офлайн-запуск без мережі)
-for(const f of AI_FILES) assert.ok(sw.includes("'./"+f+"'"),'sw CORE_ASSETS: '+f);
+for(const f of AI_FILES) assert.ok(cached.includes(f),'sw CORE_ASSETS: '+f);
 
 // 4) Кнопка у «Інструментах»: УМОВНА (enabled+showInTools) + роутер дії
 assert.match(tools,/settings&&settings\.ai&&settings\.ai\.enabled&&settings\.ai\.showInTools\)\?'<button[^>]*data-tools-action="ai-assistant"/,'AI button conditional (hidden by default)');

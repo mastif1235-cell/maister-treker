@@ -6,7 +6,7 @@
    перезавантажується під новим SW без помилок. */
 const fs = require('node:fs');
 const path = require('node:path');
-const { test, expect, gotoApp, createTicketViaUi, waitServiceWorkerCacheReady, waitAppReady, readSwCacheName } = require('./app-test');
+const { test, expect, gotoApp, createTicketViaUi, waitServiceWorkerCacheReady, waitAppReady, readSwCacheName, readBootAssets, inspectBootCache } = require('./app-test');
 
 test('D: оновлення SW з новим CACHE_NAME активується атомарно, без мішанини версій', async ({ page, appEnv }) => {
   const errors = await gotoApp(page, appEnv.url);
@@ -17,6 +17,7 @@ test('D: оновлення SW з новим CACHE_NAME активується �
 
   // 1. Перше встановлення: install → activate, повний кеш ядра.
   const oldCache = await waitServiceWorkerCacheReady(page);
+  const bootAssets = await readBootAssets(page);
 
   // 2. «Випускаємо» нову версію: той самий sw.js, але з новим CACHE_NAME
   //    (у тестах це робиться в тимчасовій копії застосунку).
@@ -53,18 +54,7 @@ test('D: оновлення SW з новим CACHE_NAME активується �
 
   // 5. Mixed-version перевірка: старий кеш видалений, новий — повний набір
   //    одного релізу (критичне ядро присутнє в новому CACHE_NAME).
-  const cacheState = await page.evaluate(async (expectedName) => {
-    const names = await caches.keys();
-    const stale = names.filter(k => k.startsWith('maister-treker-') && k !== expectedName);
-    const cache = await caches.open(expectedName);
-    const keys = await cache.keys();
-    const missing = [];
-    for(const critical of ['index.html', 'app.js', 'styles.css', 'manifest.json', 'js/settings-core.js', 'js/backup-system.js']){
-      const hit = await cache.match(critical, { ignoreSearch: true }) || await cache.match('./' + critical, { ignoreSearch: true });
-      if(!hit) missing.push(critical);
-    }
-    return { stale, total: keys.length, missing };
-  }, newName);
+  const cacheState = await inspectBootCache(page, newName, bootAssets);
   expect(cacheState.stale, 'старих кешів після активації не лишилось').toEqual([]);
   expect(cacheState.missing, 'новий кеш містить критичне ядро').toEqual([]);
   expect(cacheState.total).toBeGreaterThanOrEqual(50);

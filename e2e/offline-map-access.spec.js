@@ -16,7 +16,9 @@ test('offline-map UX: main map has no permanent install status; full controls ar
   await expect(page.locator('#toolsOfflineMapCompactStatus')).toHaveCount(0);
   await expect(page.locator('[data-tools-action="offline-download-token"]')).toHaveCount(0);
   await page.locator('[data-mt-base-layer="offline"]').click();
-  await expect(page.locator('#toolsMapStatus')).toContainText('Офлайн-карта не встановлена');
+  const emptyState=page.locator('#toolsMapEmptyState');
+  await expect(emptyState).toBeVisible();
+  await expect(emptyState).toContainText('Офлайн-підкладка для цієї області не встановлена.');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await openSettings(page);
   await expect(page.locator('#toolsOfflineDownloadCard')).toContainText('Дніпропетровська область');

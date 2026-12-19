@@ -254,7 +254,12 @@ function runBlock(ctx, source, name){
     assert.match(backup, /function mtBackupStripPhotoData\(/, 'strip helper exists');
     /* the MANUAL encrypted JSON export intentionally includes photoData —
        device-migration feature; pinned here so a future change is conscious */
-    assert.match(backup, /exportJsonBackup[\s\S]{0,700}photoData:photos\.photoData/, 'manual JSON export keeps photoData (documented behaviour)');
+    const exportStart=backup.indexOf('exportJsonBackup=async function(');
+    const importStart=backup.indexOf('handleJsonImportFile=async function(',exportStart);
+    assert.ok(exportStart>=0 && importStart>exportStart,'manual file export entry point exists');
+    const manual=backup.slice(exportStart,importStart);
+    assert.match(manual,/await collectLocalPhotoData\(payload\.tickets\.concat\([\s\S]*?toolsPhotoOwnerRecords\(\)/,'manual export collects ticket and map-point photo records');
+    assert.match(manual,/payload\.photoData\s*=\s*photos\.photoData;[\s\S]*?await MTBackupSystem\.encrypt\(payload,password\)/,'manual export encrypts the photo data in the archive');
     console.log('PASS backups: daily/external have no photos; manual export photoData pinned');
   }
 
@@ -264,8 +269,11 @@ function runBlock(ctx, source, name){
     assert.match(html, /id="photoCameraBtn"[^>]*>Камера/, 'camera button in the ticket form');
     assert.match(html, /id="photoGalleryBtn"/, 'gallery button in the ticket form');
     assert.match(html, /<input type="file" id="f_photoInput" accept="image\/\*" multiple/, 'file input supports camera+gallery via the browser picker');
-    assert.match(read('sw.js'), /'\.\/js\/ticket-editor-photos\.js'/, 'editor photo module is precached for offline');
-    assert.match(read('sw.js'), /'\.\/js\/photo-storage\.js'/, 'photo storage is precached for offline');
+    const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+    for(const file of ['js/ticket-editor-photos.js','js/photo-storage.js']){
+      assert.equal(bootModules.filter(name=>name===file).length,1,file+' loads once');
+      assert.equal(cachedModules.filter(name=>name===file).length,1,file+' is precached for offline');
+    }
     console.log('PASS wiring: photo section in the form, offline-precached modules');
   }
 

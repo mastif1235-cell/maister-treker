@@ -1,7 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+require('./helpers/current-release.cjs').assertCurrentRelease();
 const root=path.join(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8'),core=require('../js/tools-core.js'),backup=require('../js/backup-system.js');
-const domain=require('./helpers/tools-source').readToolsSource(),diagnosticNetwork=read('js/tools-diagnostics-network.js'),map=read('js/tools-map.js'),styles=read('styles.css'),naryad=read('js/ticket-address-domain.js'),backupSource=read('js/backup-system.js'),sw=read('sw.js');
+const domain=require('./helpers/tools-source').readToolsSource(),diagnosticNetwork=read('js/tools-diagnostics-network.js'),map=read('js/tools-map.js'),styles=read('styles.css'),naryad=read('js/ticket-address-domain.js'),backupSource=read('js/backup-system.js');
 
 // Map-first layout, compact presentation filters and a single network-point store.
 const mapHtml=domain.slice(domain.indexOf('function toolsMapHtml'),domain.indexOf('function toolsOpenPointEditorFromMap'));
@@ -69,6 +70,4 @@ assert.doesNotMatch(read('js/ui-orchestration.js'),/toolsStopConnectionCheck/);
 assert.match(domain,/tools-router-grid/);assert.match(read('styles.css'),/\.tools-router-grid\{display:grid; grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 assert.equal((domain.match(/data-router-ip=/g)||[]).length,1,'router grid renders from one canonical list');
 
-assert.match(sw,/maister-treker-v9119-runtime-9201/);
-assert.match(read('app.js'),/v92\.38 · 2026-12-18/);
 console.log('PASS v82 map hierarchy, point Telegram/photo lifecycle, naryad UX, backup and compact diagnostics screen');

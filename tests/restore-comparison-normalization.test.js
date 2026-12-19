@@ -165,8 +165,11 @@ assertConflict('інша сума в fullDataJson', liveTicket,
 assertConflict('інший адрес', liveTicket, withFullData(baseRow, full=>{ full.address = 'Інша вулиця 5'; }));
 assertConflict('інший телефон', liveTicket, withFullData(baseRow, full=>{ full.phone = '+380990000000'; }));
 assertConflict('інше ФІО', liveTicket, withFullData(baseRow, full=>{ full.clientName = 'Інша Людина'; }));
-assertConflict('інший login', liveTicket,
-  Object.assign({}, baseRow, {backupNote:String(baseRow.backupNote).replace('Логін: client','Логін: hacker')}));
+assertMatch('новий рядок не містить локальних login/masterNote',liveTicket,baseRow);
+assertConflict('інший явно наявний legacy login', liveTicket,
+  Object.assign({}, baseRow, {backupNote:baseRow.backupNote+'\nЛогін: legacy-other'}));
+assertConflict('явно порожній legacy login не дорівнює пропущеному', liveTicket,
+  Object.assign({}, baseRow, {backupNote:baseRow.backupNote+'\nЛогін:'}));
 /* Політика з v91.27: у таблицю потрапляє лише маркер «Пароль: @local-only»,
    відкритий текст пароля в Sheets більше не пишемо. Старі рядки ще можуть
    містити легенду в колонці — вона НЕ вважається конфліктом даних: пароль

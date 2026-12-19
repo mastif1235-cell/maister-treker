@@ -17,6 +17,7 @@ const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const swSource=fs.readFileSync(path.join(root,'sw.js'),'utf8');
 const appSource=fs.readFileSync(path.join(root,'app.js'),'utf8');
+const coreAssets=[...swSource.match(/const CORE_ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]);
 
 // ---------- static ----------
 assert.match(swSource,/const CRITICAL_CORE_ASSETS=\[[^\]]*'\.\/index\.html'[^\]]*'\.\/app\.js'[^\]]*'\.\/styles\.css'[^\]]*'\.\/manifest\.json'/,'critical core set is explicit');
@@ -73,8 +74,8 @@ async function fireActivate(harness){
   {
     const h=createSwHarness();
     await fireInstall(h);
-    assert.ok(h.state.added.length>=100,'complete set is cached in one addAll');
-    assert.equal(h.addAllCalls?h.addAllCalls():h.state.addAllCalls(),1,'happy path does not retry');
+    assert.deepEqual(h.state.added,coreAssets,'every declared asset is cached in one addAll');
+    assert.equal(h.state.addAllCalls(),1,'happy path does not retry');
     assert.equal(h.state.addedIndividually.length,0);
     assert.equal(h.state.skipWaiting,1,'activation after complete cache');
   }
@@ -92,7 +93,7 @@ async function fireActivate(harness){
     const h=createSwHarness({addAllAttempts:()=>{call++;return Promise.reject(new Error('offline partial'));}});
     await fireInstall(h);
     assert.ok(h.state.addedIndividually.includes('./index.html')&&h.state.addedIndividually.includes('./app.js'),'critical assets are demanded individually');
-    assert.ok(h.state.addedIndividually.length>=100,'the rest of the set is attempted too');
+    assert.deepEqual(h.state.addedIndividually.slice().sort(),coreAssets.slice().sort(),'every declared asset is attempted in the fallback');
     assert.equal(h.state.skipWaiting,1,'fault-tolerant install still activates');
   }
   // 4) Немає критичного ядра — інсталяція чесно падає, старий воркер лишається.
