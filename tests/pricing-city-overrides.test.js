@@ -358,8 +358,10 @@ const baseSettings = () => ({defaultRepairCallFee:300, defaultTariff:400, defaul
   const bindings = fs.readFileSync(path.join(root, 'js', 'tickets-bindings.js'), 'utf8');
   assert.match(bindings, /\['input','change'\]\.forEach\(type=>\{\s*document\.getElementById\('f_city'\)\.addEventListener\(type, applyCityPricing\);/,
     'поле міста слухає і input, і change');
-  const suggestionBranch = bindings.slice(bindings.indexOf("if(kind==='city')"), bindings.indexOf("}else{", bindings.indexOf("if(kind==='city')")));
-  assert.match(suggestionBranch, /applyCityPricing\(\)/, 'вибір підказки міста явно застосовує ціни');
+  const suggestionClick = bindings.slice(bindings.indexOf("addressAutocompleteForm.addEventListener('click'"),bindings.indexOf("document.addEventListener('pointerdown',event=>"));
+  assert.match(suggestionClick, /if\(kind==='city'\)\{\s*const street=[\s\S]*?input\.value=value[\s\S]*?applyCityPricing\(\)\s*;\s*\}else\{input\.value=value/,
+    'вибір підказки міста явно застосовує ціни після встановлення поля');
+  // The click handler itself is executed in address-autocomplete-tap-through.test.js.
 }
 
 /* H) Ручну суму автопідстановка не затирає; зміна міста/типу — оновлює.
@@ -412,14 +414,12 @@ const baseSettings = () => ({defaultRepairCallFee:300, defaultTariff:400, defaul
 
 /* Розділ під'єднаний до рантайму й доступний офлайн. */
 {
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-  for(const asset of ['js/pricing/pricing-storage.js', 'js/pricing/pricing-service.js', 'js/pricing/pricing-ui.js']){
-    assert.ok(html.includes(`<script src="${asset}"></script>`), `${asset} завантажується в index.html`);
-    assert.ok(sw.includes(`'./${asset}'`), `${asset} потрапляє в офлайн-кеш`);
+  const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+  const pricingModules=['js/pricing/pricing-storage.js', 'js/pricing/pricing-service.js', 'js/pricing/pricing-ui.js'];
+  assert.deepEqual(bootModules.filter(asset=>pricingModules.includes(asset)),pricingModules,'завантажуються один раз у порядку залежностей');
+  for(const asset of pricingModules){
+    assert.equal(cachedModules.filter(file=>file===asset).length,1,`${asset} потрапляє в офлайн-кеш`);
   }
-  assert.ok(html.indexOf('js/pricing/pricing-storage.js') < html.indexOf('js/pricing/pricing-service.js'));
-  assert.ok(html.indexOf('js/pricing/pricing-service.js') < html.indexOf('js/pricing/pricing-ui.js'));
   const ui = fs.readFileSync(path.join(root, 'js', 'pricing', 'pricing-ui.js'), 'utf8');
   assert.match(ui, /↩ Повернути загальну ціну/);
   assert.match(ui, /Зберегти загальні ціни/);

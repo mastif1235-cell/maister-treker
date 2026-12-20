@@ -3,13 +3,14 @@
    CSP (зовнішня перевірка Globalping), пін движка, безпека innerHTML і
    відсутність технічного жаргону в UI (compact-tools контракт v82). */
 const assert=require('node:assert/strict');
+require('./helpers/current-release.cjs').assertCurrentRelease();
 const fs=require('node:fs');
 const crypto=require('node:crypto');
 const path=require('node:path');
 const root=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8').replace(/\r\n/g,'\n');
 
-const html=read('index.html'),sw=read('sw.js'),app=read('app.js'),headers=read('_headers');
+const html=read('index.html'),sw=read('sw.js'),headers=read('_headers');
 const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 const NEW_FILES=['js/tools-network-utils.js','js/tools-ping.js','js/tools-ping-ui.js','js/tools-speedtest.js','js/tools-speedtest-edge.js','js/tools-speedtest-ui.js'];
 
@@ -41,13 +42,11 @@ for(const origin of directOrigins){
 assert.doesNotMatch(html,/unsafe-eval/,'no eval relaxation');
 
 /* Офлайн-шелл: нові файли + движок у precache, новий runtime */
-assert.equal((sw.match(/maister-treker-v9119-runtime-9201/g)||[]).length,1,'release cache pin');
 for(const entry of NEW_FILES.map(file=>'./'+file)){
   assert.equal(cachedModules.filter(n=>'./'+n===entry).length,1,'precache entry exactly once: '+entry);
 }
 assert.doesNotMatch(sw,/vendor\/cloudflare-speedtest/,'отставший движок убран из офлайн-оболочки');
 assert.equal(fs.existsSync(path.join(root,'vendor','cloudflare-speedtest','speedtest.js')),false,'vendored engine removed (заменён собственным адаптивным движком)');
-assert.match(app,/APP_VERSION = 'v92\.38 · 2026-12-18'/,'release identity');
 
 /* Меню Інструментів: дві окремі кнопки-екрани */
 const domain=read('js/tools-domain.js');

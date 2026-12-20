@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');const fs=require('node:fs');
 const app=fs.readFileSync('app.js','utf8');const storage=fs.readFileSync('js/storage-orchestration.js','utf8');const index=fs.readFileSync('index.html','utf8');const sw=fs.readFileSync('sw.js','utf8');
+const {loaded,cached}=require('./helpers/startup-modules.cjs');
 const transport=fs.readFileSync('js/sync-transport.js','utf8');
 for(const owner of ['function postToUrl','basePostToUrl','function syncShiftPostGet','function syncShiftPost','function syncPendingCloudDelete','function verifyTicketSyncedOnServer','security-sync-hmac','security-sync-race','security-sync-delete-repair','security-sync-latency','security-sync-locksplit','security-sync-fastverify']){
   assert.equal((app+index+sw).includes(owner),false,`legacy runtime owner removed: ${owner}`);
@@ -19,7 +20,7 @@ assert.match(saveShiftsSource,/const local=persistShiftList\(rows\);[\s\S]*if\(!
 const journalStorage=fs.readFileSync('js/sync-journal-storage.js','utf8');
 assert.match(journalStorage,/DB_NAME='maisterTrackerSync'/);assert.match(journalStorage,/STORE='journal'/);assert.match(journalStorage,/KEY='state-v1'/);
 for(const file of ['sync-contract.js','sync-engine-core.js','sync-journal-storage.js','sync-transport.js','sync-engine-runtime.js']){
-  assert.match(index,new RegExp(`js/${file.replace('.','\\.')}`));assert.match(sw,new RegExp(`js/${file.replace('.','\\.')}`));
+  assert.ok(loaded.includes('js/'+file),file+' is loaded');assert.ok(cached.includes('js/'+file),file+' is available offline');
 }
 assert.match(app,/await new MTSyncEngineRuntime\.Engine/);assert.match(app,/window\.addEventListener\('online',[\s\S]*syncEngine\.flush\(\)/);
 console.log('PASS single sync owner/runtime wiring/no URL query secrets');

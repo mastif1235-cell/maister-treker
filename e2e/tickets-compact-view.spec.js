@@ -1,11 +1,14 @@
 'use strict';
-const {test,expect,gotoApp,waitAppReady,waitServiceWorkerCacheReady}=require('./app-test');
+const {test,expect,gotoApp,waitAppReady,waitServiceWorkerCacheReady,readSwCacheName,path}=require('./app-test');
 
 test('compact list keeps ticket order, expands one full card and survives offline reload',async({page,appEnv})=>{
   await page.setViewportSize({width:320,height:740});
+  await page.addInitScript(()=>{
+    if(!localStorage.getItem('settings'))localStorage.setItem('settings',JSON.stringify({vizitkaUrl:'https://example.com/vizitka'}));
+  });
   const errors=await gotoApp(page,appEnv.url);
   const cache=await waitServiceWorkerCacheReady(page);
-  expect(cache).toBe('maister-treker-v9119-runtime-9201');
+  expect(cache).toBe(readSwCacheName(path.join(appEnv.dir,'sw.js')));
   expect(await page.evaluate(async()=>{
     const base={date:currentTicketDate,city:'Дніпро',street:'вул. Робоча',house:'15',apartment:'27',address:'вул. Робоча 15, кв. 27',sum:450};
     tickets=[
@@ -87,7 +90,8 @@ test('compact list keeps ticket order, expands one full card and survives offlin
   expect(await ids('#ticketList > .ticket-compact-card')).toEqual(['compact-a','compact-b']);
 
   await clickAction('#showVizitkaBtn');
-  await expect(page.getByText('Візитка LNET').first()).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Візитка LNET',exact:true})).toBeVisible();
+  await expect(page.getByRole('img',{name:'QR візитка'})).toBeVisible();
   await page.reload({waitUntil:'domcontentloaded'});
   await waitAppReady(page);
   await expect(page.locator('#ticketViewModeBtn')).toHaveText('Повний вигляд');

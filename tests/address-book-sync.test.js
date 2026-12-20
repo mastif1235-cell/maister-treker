@@ -134,11 +134,18 @@ function harness(options={}){
   assert.ok(ui.includes('function mtAddressBookRenderSyncStatus'),'settings show the push status');
   assert.ok(read('js/ai/ai-chat.js').includes("if(typeof deps.beforeAsk === 'function'){ try{ await deps.beforeAsk(); }catch(_e){} }"),'chat flushes a pending push before /ask');
   assert.ok(read('js/ai/ai-ui.js').includes('mtDirectorySyncBeforeAsk'),'UI wires the hook');
-  assert.match(read('app.js'),/mtDirectorySyncBoot\(\);[\s\S]{0,400}window\.__mtAppInitDone = true;/,'boot flush runs at the end of init, after secrets are restored');
+  const init=read('app.js').match(/async function init\(\)\s*\{([\s\S]*?)\ndocument\.addEventListener\('DOMContentLoaded', init\);/)?.[1];
+  assert.ok(init,'application init is registered');
+  const restoreAt=init.search(/await\s+mtSettingsSecretsRestoreIntoSettings\(\)/);
+  const directoryAt=init.search(/\bmtDirectorySyncBoot\(\)/);
+  const readyAt=init.search(/window\.__mtAppInitDone\s*=\s*true/);
+  assert.ok(restoreAt>=0 && restoreAt<directoryAt && directoryAt<readyAt,
+    'directory flush runs after the secrets restore and before declaring init complete');
   const html=read('index.html');
-  assert.ok(html.indexOf('js/address-book.js')<html.indexOf('js/address-book-sync.js')&&html.indexOf('js/address-book-sync.js')<html.indexOf('js/address-book-ui.js'),'module loads between the directory and its UI');
+  const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+  assert.ok(bootModules.includes('js/address-book.js')&&bootModules.indexOf('js/address-book.js')<bootModules.indexOf('js/address-book-sync.js')&&bootModules.indexOf('js/address-book-sync.js')<bootModules.indexOf('js/address-book-ui.js'),'module loads between the directory and its UI');
   assert.ok(html.includes('id="addressDirectorySync"'));
-  assert.ok(read('sw.js').includes("'./js/address-book-sync.js'"),'precached for offline boot');
+  assert.equal(cachedModules.filter(file=>file==='js/address-book-sync.js').length,1,'precached for offline boot');
   assert.match(html,/connect-src[^;]*https:\/\/maister-tracker-mcp\.mastif1235\.workers\.dev/,'CSP already allows the AI backend the push goes to');
   const client=read('js/ai/ai-client.js');
   assert.match(client,/QC_INHERITABLE = \[[^\]]*'city_id','street_id'/,'the follow-up context mirror carries the directory identity');

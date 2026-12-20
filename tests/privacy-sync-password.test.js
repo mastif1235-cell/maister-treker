@@ -3,7 +3,7 @@
    потрапляє в Google Sheets. У стовпці «нотатки_майстра» лишається лише
    позначка `Пароль: @local-only`. Вимоги:
      1) payload не містить ні самого пароля, ні похідних від нього рядків;
-     2) логін (людиночитанка довідка) — лишається;
+     2) у нових рядках логін та приватна примітка також лишаються локальними;
      3) зворотний шлях: маркер НЕ стає паролем при парсингу/restore;
      4) старі рядки з відкритим паролем парсяться як і раніше (сумісність);
      5) хмарний рядок із маркером не генерує зраливих «конфліктів»;
@@ -38,7 +38,10 @@ const ticket={id:'777',date:'12.09.2026',time:'10:20',content:'м.Київ, Хр
 (async()=>{
   // 1) Incoming payload: no password in the note, no marker in the data.
   const payload=app.ticketToSyncPayload(ticket);
-  assert.ok(payload.backupNote.includes('Логін: abonent777'),'human-readable login in the note — like before');
+  for(const field of ['login','masterNote','password']){
+    assert.ok(!JSON.stringify(payload).includes(ticket[field]),'private field does not travel to Sheets: '+field);
+    assert.ok(!Object.hasOwn(JSON.parse(payload.fullDataJson),field),'no private field in structured payload: '+field);
+  }
   assert.ok(payload.backupNote.includes('Пароль: @local-only'),'marker instead of the password');
   assert.equal(payload.backupNote.includes(SECRET),false,'no password in backupNote');
   assert.equal(payload.fullDataJson.includes(SECRET),false,'no password in fullDataJson');
@@ -60,7 +63,8 @@ const ticket={id:'777',date:'12.09.2026',time:'10:20',content:'м.Київ, Хр
   assert.equal(converted.invalid,false);
   assert.ok(!converted.ticket.password,'@local-only did not become the password');
   assert.notEqual(converted.ticket.password,'@local-only');
-  assert.equal(converted.ticket.login,'abonent777','login from the cloud was restored');
+  assert.equal(converted.ticket.login,'','a redacted row cannot reconstruct its private fields on a clean device');
+  assert.equal(converted.ticket.masterNote,'');
 
   // 4) A real cloud row for the same local ticket does not create a false conflict.
   const plan=restore.buildTicketPlan([local],[cloudRow],deps);
@@ -73,11 +77,15 @@ const ticket={id:'777',date:'12.09.2026',time:'10:20',content:'м.Київ, Хр
   assert.equal(applied.length,1);
   assert.equal(applied[0].content,'ЗІНОВЛЕНИЙ ТЕКСТ З ТАБЛИЦІ','the cloud data won where intended');
   assert.equal(applied[0].password,SECRET,'the local password was kept, because the cloud no longer stores it');
+  assert.equal(applied[0].login,ticket.login);
+  assert.equal(applied[0].masterNote,ticket.masterNote);
 
   // 6) The old sheet may still have an open password — it no longer overrides the local secret.
   // Plan: both sides pass through the payload builder, so the marker and the
   // old text both become '' and do not create false conflicts; and local data remains intact.
   const legacyRow={...cloudRow,backupNote:'Логін: abonent777\nПароль: tablePass'};
+  const convertedLegacy=restore.cloudTicketToLocal(legacyRow,{parseBackupNote:app.parseBackupNote,blankTicketObject:()=>({})});
+  assert.equal(convertedLegacy.ticket.login,ticket.login,'a legacy Sheets login remains readable');
   const legacyPlan=restore.buildTicketPlan([local],[legacyRow],deps);
   assert.equal(legacyPlan.stats.conflictCount,0,'legacy password in the sheet no longer conflicts');
   const appliedLegacy=restore.applyTicketPlan([local],[legacyRow],{777:'cloud'},deps);

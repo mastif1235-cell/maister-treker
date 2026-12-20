@@ -35,6 +35,8 @@ function parseBootAssets(html){
   return [...assets];
 }
 const bootAssets=parseBootAssets(indexHtml);
+const requiredBundle=bootAssets.find(asset=>/^\.\/js\/boot-[0-9a-f]+\.js$/.test(asset));
+assert.ok(requiredBundle,'exercise an actual script bundle referenced by index.html');
 const lazyAssets=['./js/tools-map-maplibre.js','./vendor/maplibre/maplibre-gl.mjs','./qrcode.js'];
 
 /* Статична стійкість: кожен boot-актив index.html має бути і в CORE_ASSETS,
@@ -93,7 +95,8 @@ function makeCaches({network,failures={},offline=false}){
     open:async name=>cacheFor(name),
     keys:async()=>[...stores.keys()],
     delete:async name=>{log.deletes.push(name);return stores.delete(name);},
-    match:async request=>{
+    match:async (request,options)=>{
+      if(options?.cacheName)return stores.get(options.cacheName)?.get(normPath(request));
       for(const store of stores.values()){const hit=store.get(normPath(request));if(hit)return responseLike(hit.body);}
       return undefined;
     },
@@ -116,7 +119,7 @@ function makeCaches({network,failures={},offline=false}){
       async fire(name){let promise;handlers[name]({waitUntil:p=>{promise=Promise.resolve(p);}});await promise;},
       async fetchEvent(url,mode){
         let response;const waits=[];
-        handlers.fetch({request:{url,method:'GET'},mode:mode||'same-origin',respondWith:p=>{response=p;},waitUntil:p=>waits.push(p)});
+        handlers.fetch({request:{url,method:'GET',mode:mode||'same-origin'},respondWith:p=>{response=p;},waitUntil:p=>waits.push(p)});
         return await response;
       },
     };
@@ -128,7 +131,7 @@ function makeCaches({network,failures={},offline=false}){
 (async()=>{
   /* ── A + G: нормальна інсталяція нової версії поверх старої ── */
   {
-    const env=makeCaches({network:{...releaseBodies(),...oldRelease()}});
+    const env=makeCaches({network:releaseBodies()});
     env.seed(OLD_CACHE, oldRelease()); // стара версія вже встановлена й активована (повний набір)
     const worker=env.makeWorker(NEW_CACHE);
     await worker.fire('install');
@@ -143,13 +146,13 @@ function makeCaches({network,failures={},offline=false}){
     assert.equal(env.log.activatedMessages[0].upgrade,true,'G: це оновлення наявного встановлення (upgrade:true)');
   }
 
-  /* ── B: обов'язковий classic script (tickets-domain.js) віддає 503 ── */
+  /* ── B: обов'язковий classic script bundle віддає 503 ── */
   {
-    const env=makeCaches({network:{...releaseBodies(),...oldRelease()},failures:{'./js/tickets-domain.js':'HTTP 503 Service Unavailable'}});
+    const env=makeCaches({network:releaseBodies(),failures:{[requiredBundle]:'HTTP 503 Service Unavailable'}});
     env.seed(OLD_CACHE, oldRelease());
     const oldSnapshot=new Map(env.storeOf(OLD_CACHE));
     const worker=env.makeWorker(NEW_CACHE);
-    await assert.rejects(()=>worker.fire('install'),/MT_BOOT_RUNTIME_INCOMPLETE.*tickets-domain/,'B: install нової версії провалюється (503 на обов\'язковому скрипті)');
+    await assert.rejects(()=>worker.fire('install'),error=>error.message.startsWith('MT_BOOT_RUNTIME_INCOMPLETE:')&&error.message.includes(requiredBundle),'B: install нової версії провалюється (503 на обов\'язковому скрипті)');
     assert.equal(env.log.skipWaiting,0,'B: skipWaiting НЕ викликається — новий SW не стає робочою версією');
     assert.deepEqual(env.log.deletes,[NEW_CACHE],'B: недобудований новий кеш прибраний');
     assert.equal(env.log.puts.filter(([name])=>name===OLD_CACHE).length,0,'B: збоїна інсталяція не писала в старий кеш');
@@ -161,7 +164,7 @@ function makeCaches({network,failures={},offline=false}){
     offline.stores.set(OLD_CACHE,new Map(env.storeOf(OLD_CACHE)));
     const oldWorker=offline.makeWorker(OLD_CACHE); // старий SW уже активний (стор попередньо заповнений)
     assert.equal((await offline.caches.keys()).length,1,'E: після невдалої інсталяції в офлайні є рівно одна (стара) версія');
-    for(const asset of ['index.html','app.js','styles.css','js/tickets-domain.js','js/sync-engine-core.js']){
+    for(const asset of ['index.html','app.js','styles.css',...bootAssets.filter(x=>x.startsWith('./js/boot-')).map(x=>x.slice(2))]){
       const url='https://app.test/'+asset;
       const hit=await oldWorker.fetchEvent(url,asset==='index.html'?'navigate':'same-origin');
       const expected=asset==='index.html'?indexHtml+'<!--OLD-RELEASE-->':OLD_BODY('./'+asset);
@@ -171,10 +174,10 @@ function makeCaches({network,failures={},offline=false}){
 
   /* ── C: обов'язковий classic script віддає 404 ── */
   {
-    const env=makeCaches({network:{...releaseBodies(),...oldRelease()},failures:{'./js/tickets-domain.js':'HTTP 404 Not Found'}});
+    const env=makeCaches({network:releaseBodies(),failures:{[requiredBundle]:'HTTP 404 Not Found'}});
     env.seed(OLD_CACHE, oldRelease());
     const worker=env.makeWorker(NEW_CACHE);
-    await assert.rejects(()=>worker.fire('install'),/MT_BOOT_RUNTIME_INCOMPLETE.*tickets-domain/,'C: 404 на обов\'язковому скрипті так само відхиляє install');
+    await assert.rejects(()=>worker.fire('install'),error=>error.message.startsWith('MT_BOOT_RUNTIME_INCOMPLETE:')&&error.message.includes(requiredBundle),'C: 404 на обов\'язковому скрипті так само відхиляє install');
     assert.equal(env.log.skipWaiting,0,'C: skipWaiting НЕ викликався');
     assert.deepEqual([...env.stores.keys()],[OLD_CACHE],'C: старий робочий кеш не знищений');
   }
@@ -183,7 +186,7 @@ function makeCaches({network,failures={},offline=false}){
   {
     const network=releaseBodies();
     for(const asset of lazyAssets)delete network[asset];
-    const env=makeCaches({network:{...oldRelease(),...network}});
+    const env=makeCaches({network});
     env.seed(OLD_CACHE, oldRelease());
     const worker=env.makeWorker(NEW_CACHE);
     await worker.fire('install');

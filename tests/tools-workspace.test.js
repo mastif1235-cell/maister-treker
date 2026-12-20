@@ -53,7 +53,8 @@ assert.match(domain,/sendTelegramPhotoMessage\(chatId,key/,'network point photos
 assert.match(domain,/storePhoto\(canvas\.toDataURL/,'network point photos reuse the existing photo store');
 assert.match(backupSource,/diagnostics:mtBackupSafeExport\(tools\.diagnostics/);assert.match(backupSource,/networkPoints:mtBackupSafeExport\(tools\.networkPoints/);
 assert.match(backupSource,/toolsRestoreData/,'restore includes optional local tools data');
-assert.match(backupSource,/toolsPhotoOwnerRecords/,'full backup collects network-point photos from the shared photo store');
+assert.match(backupSource,/const owners=payload\.networkPoints\.map\(/,'full backup uses the same snapshot for point metadata and photo keys');
+assert.match(backupSource,/collectLocalPhotoData\(payload\.tickets\.concat\(owners\)\)/,'full backup collects point and ticket photos from the shared store');
 assert.match(backupSource,/photoDbPut\(key,value\)/,'full restore writes shared photos before restoring points');
 assert.match(coreSource,/runBrowserSpeedTest/,'browser speed test has a canonical implementation');
 assert.match(coreSource,/https:\/\/speed\.cloudflare\.com\/__down/);assert.match(coreSource,/https:\/\/speed\.cloudflare\.com\/__up/,'official Cloudflare endpoints provide real bounded measurements');

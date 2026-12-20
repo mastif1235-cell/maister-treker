@@ -105,6 +105,27 @@ async function createTicketViaUi(page, clientName){
   await expect(page.locator('#ticketList .ticket-card', { hasText: clientName }).first()).toBeVisible({ timeout: 20_000 });
 }
 
+/* Read the actual entrypoint resources, not historical unbundled modules. */
+async function readBootAssets(page){
+  return page.evaluate(() => {
+    const urls = Array.from(document.querySelectorAll('script[src], link[rel~="stylesheet"][href]'), node =>
+      new URL(node.getAttribute('src') || node.getAttribute('href'), document.baseURI));
+    return [...new Set(['/', '/index.html', '/manifest.json',
+      ...urls.filter(url => url.origin === location.origin).map(url => url.pathname + url.search)])];
+  });
+}
+async function inspectBootCache(page, name, assets){
+  return page.evaluate(async ({name, assets}) => {
+    const cache = await caches.open(name);
+    const matches = await Promise.all(assets.map(asset => cache.match(asset, {ignoreSearch:true})));
+    return {
+      stale: (await caches.keys()).filter(key => key.startsWith('maister-treker-') && key !== name),
+      total: (await cache.keys()).length,
+      missing: assets.filter((_, index) => !matches[index]),
+    };
+  }, {name, assets});
+}
+
 function readSwCacheName(filePath){
   const source = fs.readFileSync(filePath, 'utf8');
   const match = source.match(/const CACHE_NAME = '([^']+)'/);
@@ -112,4 +133,4 @@ function readSwCacheName(filePath){
   return match[1];
 }
 
-module.exports = { test, expect, collectPageErrors, waitAppReady, gotoApp, waitServiceWorkerCacheReady, createTicketViaUi, readSwCacheName, path };
+module.exports = { test, expect, collectPageErrors, waitAppReady, gotoApp, waitServiceWorkerCacheReady, createTicketViaUi, readSwCacheName, readBootAssets, inspectBootCache, path };

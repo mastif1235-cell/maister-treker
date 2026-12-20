@@ -1,8 +1,8 @@
 'use strict';
 /* v91.95 / runtime-145. Обов'язкова регресія №7: змішані старі/нові кеші —
    старий ассет НІКОЛИ не подається. Контракт:
-   1) SW обслуговує ЛИШЕ власний іменований кеш CACHE_NAME (без глобального
-      caches.match, без пошуку в чужих/старих кешах);
+   1) SW обслуговує ЛИШЕ власний іменований кеш CACHE_NAME (без неприцільного пошуку
+      у чужих/старих кешах);
    2) активація прибирає лише старі власні кеші, сторонні не чіпає;
    3) кожен <script src> з index.html входить у CORE_ASSETS (boot completeness:
       половина нової/старої версії в кеші неможлива);
@@ -17,7 +17,8 @@ const swSource=read('sw.js'),html=read('index.html');
 
 // 1) лише іменований кеш: жодних глобальних пошуків по чужих кешах.
 {
-  assert.ok(!/caches\.match\(/.test(swSource),'sw.js must never look up the global caches.match (mixed-cache leak)');
+  const lookups=[...swSource.replace(/^\s*\/\/.*$/gm,'').matchAll(/caches\.match\(([^)]*)\)/g)];
+  for(const [,args] of lookups)assert.match(args,/,\s*\{[^}]*\bcacheName\s*:\s*CACHE_NAME\b/,'CacheStorage lookups must target the active release');
   const opens=[...swSource.matchAll(/caches\.open\(([^)]*)\)/g)].map(m=>m[1].trim());
   assert.ok(opens.length>0);
   for(const arg of opens)assert.equal(arg,'CACHE_NAME','every cache open uses the release-named cache: '+arg);
@@ -42,7 +43,7 @@ const swSource=read('sw.js'),html=read('index.html');
 // 3) boot completeness: кожен скрипт index.html у CORE_ASSETS (і на диску).
 {
   const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m=>m[1]);
-  assert.ok(scripts.length>50);
+  assert.ok(scripts.includes('app.js')&&scripts.some(f=>/^js\/boot-[0-9a-f]+\.js$/.test(f)),'parser sees app.js and actual boot groups');
   for(const script of scripts){
     assert.ok(swSource.includes("'./"+script+"'"),'every index.html script is precached: '+script);
     assert.ok(fs.existsSync(path.join(root,script)),'cached script exists on disk: '+script);

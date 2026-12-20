@@ -7,9 +7,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
 const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 
+const {cacheName}=JSON.parse(read('runtime-proof.json'));
+const runtime=cacheName.match(/runtime-\d+$/)[0];
+const currentRevisions={app:runtime,report:runtime,renderer:runtime,compact:runtime};
 function bootGuard(opts={}){
   const store=new Map(Object.entries(opts.initialStore||{})),reloads=[],channels=[],timers=[],events={},swEvents={};
-  const revisions=Object.assign({app:'runtime-9201',report:'runtime-9201',renderer:'runtime-9201',compact:'runtime-9201'},opts.revisions||{});
+  const revisions={...currentRevisions,...opts.revisions};
   const ctx={
     setTimeout:opts.manualTimers?(fn=>{timers.push(fn);return timers.length;}):setTimeout,clearTimeout,
     addEventListener:(name,fn)=>{events[name]=fn;},
@@ -21,7 +24,7 @@ function bootGuard(opts={}){
     MessageChannel:class{constructor(){const s=this;this.port1={onmessage:null};this.port2={close(){}};channels.push(s);this.deliver=data=>{if(typeof s.port1.onmessage==='function')s.port1.onmessage({data});};}},
     location:{reload:()=>{reloads.push(Date.now());}}
   };
-  ctx.navigator={serviceWorker:opts.noController?{}:{addEventListener:(name,fn)=>{swEvents[name]=fn;},controller:{postMessage:(msg,ports)=>{assert.equal(msg.type,'MT_RUNTIME_STATUS');const channel=channels.at(-1);if(!opts.manualTimers)queueMicrotask(()=>channel.deliver(opts.swAnswer===undefined?{cacheName:'maister-treker-v9119-runtime-9201'}:opts.swAnswer));}}}};
+  ctx.navigator={serviceWorker:opts.noController?{}:{addEventListener:(name,fn)=>{swEvents[name]=fn;},controller:{postMessage:(msg,ports)=>{assert.equal(msg.type,'MT_RUNTIME_STATUS');const channel=channels.at(-1);if(!opts.manualTimers)queueMicrotask(()=>channel.deliver(opts.swAnswer===undefined?{cacheName:cacheName}:opts.swAnswer));}}}};
   vm.runInNewContext(read('js/runtime-guard.js'),ctx,{filename:'js/runtime-guard.js'});
   return {guard:ctx.MTDispatcherRuntimeGuard,reloads,store,ctx,channels,timers,events,swEvents};
 }
@@ -58,7 +61,7 @@ function bootGuard(opts={}){
   }
   // 4) SW-кеш з тим самим runtime-токеном + release-суфікс (e2e-update) → узгоджений.
   {
-    const h=bootGuard({swAnswer:{cacheName:'maister-treker-v9119-runtime-9201-e2e-update'}});
+    const h=bootGuard({swAnswer:{cacheName:cacheName+'-e2e-update'}});
     await new Promise(r=>setTimeout(r,10));
     assert.equal(h.guard.blocked(),false,'same runtime token with a release suffix is consistent');
     assert.deepEqual(h.reloads,[],'no reload for an e2e-renamed cache');
@@ -66,9 +69,9 @@ function bootGuard(opts={}){
   // 5) evaluate(): чиста функція сумісності модулів.
   {
     const h=bootGuard({noController:true});
-    assert.equal(h.guard.evaluate({app:'runtime-9201',report:'runtime-9201',renderer:'runtime-9201',compact:'runtime-9201'},'maister-treker-v9119-runtime-9201').ok,true);
-    assert.equal(h.guard.evaluate({app:'runtime-9201',report:'runtime-136',renderer:'runtime-9201',compact:'runtime-9201'},'maister-treker-v9119-runtime-9201').ok,false);
-    assert.equal(h.guard.evaluate({app:'runtime-9201',report:'runtime-9201',renderer:'runtime-9201',compact:'runtime-9201'},'maister-treker-v67-runtime-136').ok,false);
+    assert.equal(h.guard.evaluate(currentRevisions,cacheName).ok,true);
+    assert.equal(h.guard.evaluate({...currentRevisions,report:'runtime-136'},cacheName).ok,false);
+    assert.equal(h.guard.evaluate(currentRevisions,'maister-treker-v67-runtime-136').ok,false);
   }
   {
     const h=bootGuard({swAnswer:{}});await new Promise(r=>setTimeout(r,10));
@@ -78,14 +81,14 @@ function bootGuard(opts={}){
   {
     const h=bootGuard({manualTimers:true});h.timers[0]();
     assert.equal(h.guard.blocked(),true,'SW timeout must fail closed');
-    h.events.focus();h.channels.at(-1).deliver({cacheName:'maister-treker-v9119-runtime-9201'});
+    h.events.focus();h.channels.at(-1).deliver({cacheName:cacheName});
     assert.equal(h.guard.blocked(),false,'focus can recover verification without deleting data');
     const old=h.channels.at(-1);
     h.ctx.navigator.serviceWorker.controller={postMessage:()=>{}};h.swEvents.controllerchange();
     assert.equal(h.guard.blocked(),true,'new controller requires new identity ACK');
-    old.deliver({cacheName:'maister-treker-v9119-runtime-9201'});
+    old.deliver({cacheName:cacheName});
     assert.equal(h.guard.blocked(),true,'old controller ACK cannot authorize new controller');
-    h.channels.at(-1).deliver({cacheName:'maister-treker-v9119-runtime-9201'});
+    h.channels.at(-1).deliver({cacheName:cacheName});
     assert.equal(h.guard.blocked(),false);
   }
   // 6) flush-зв'язка: заблокований runtime-guard зупиняє flush і syncAll, але

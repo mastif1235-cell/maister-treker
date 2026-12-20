@@ -13,10 +13,11 @@ for(const name of ['renderPhotoPreview','handlePhotoFile']) {
   assert.match(source,new RegExp('function '+name+'\\('));
 }
 assert.doesNotMatch(source,/addEventListener|setInterval|setTimeout/);
-const html=read('index.html');
-assert.ok(html.indexOf('src="js/ticket-editor-photos.js"')>html.indexOf('src="js/ticket-editor-domain.js"'));
-assert.ok(html.indexOf('src="js/ticket-editor-photos.js"')<html.indexOf('src="js/tickets-bindings.js"'));
-assert.equal((read('sw.js').match(/'\.\/js\/ticket-editor-photos\.js'/g)||[]).length,1);
+const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+const editorIndex=bootModules.indexOf('js/ticket-editor-domain.js');
+const photosIndex=bootModules.indexOf('js/ticket-editor-photos.js');
+assert.ok(editorIndex>=0 && editorIndex<photosIndex && photosIndex<bootModules.indexOf('js/tickets-bindings.js'));
+assert.equal(cachedModules.filter(file=>file==='js/ticket-editor-photos.js').length,1);
 const elements={};
 const callbacks=[];const deleted=[];const cache=[];
 const context={calcState:{photos:['original'],tgPhotoFileIds:['tg-original']},formSessionId:1,

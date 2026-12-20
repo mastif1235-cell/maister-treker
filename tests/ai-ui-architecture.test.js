@@ -5,7 +5,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const exists=f=>fs.existsSync(path.join(root,f));
-const html=read('index.html'),sw=read('sw.js'),tools=read('js/tools-domain.js');
+const html=read('index.html'),tools=read('js/tools-domain.js');
+const {loaded,cached}=require('./helpers/startup-modules.cjs');
 
 // 1) Модульна структура: жодного моноліту, старий single-file чернетку видалено
 const AI_FILES=[
@@ -20,12 +21,12 @@ for(const f of AI_FILES) assert.ok(exists(f),'exists '+f);
 assert.ok(!exists('js/ai-assistant.js'),'single-file draft removed (superseded by js/ai/)');
 
 // 2) index.html підключає всі модулі останніми (після security-обгорток)
-const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m=>m[1]);
+const scripts=loaded;
 for(const f of AI_FILES) assert.ok(scripts.includes(f),'wired in index.html: '+f);
 assert.equal(scripts[scripts.length-1],'js/ai/ai-settings.js','ai modules load last');
 
 // 3) SW pre-cache покриває всі ai-модулі (офлайн-запуск без мережі)
-for(const f of AI_FILES) assert.ok(sw.includes("'./"+f+"'"),'sw CORE_ASSETS: '+f);
+for(const f of AI_FILES) assert.ok(cached.includes(f),'sw CORE_ASSETS: '+f);
 
 // 4) Кнопка у «Інструментах»: УМОВНА (enabled+showInTools) + роутер дії
 assert.match(tools,/settings&&settings\.ai&&settings\.ai\.enabled&&settings\.ai\.showInTools\)\?'<button[^>]*data-tools-action="ai-assistant"/,'AI button conditional (hidden by default)');
@@ -37,11 +38,16 @@ assert.match(settingsUi,/aiShowInToolsToggle/,'show-in-tools toggle');
 assert.match(settingsUi,/ai\/config/,'onboarding reads /ai/config');
 assert.match(read('js/ai/ai-client.js'),/'\/ai\/config'/,'client exposes GET /ai/config');
 
-// 5) CSP: рівно два наші Workers-хости, паритет index/_headers
+// 5) CSP: лише погоджені Workers-хости (AI + приватна резервна копія), паритет index/_headers
+const allowedWorkerHosts=[
+  'maister-tracker-backup.mastif1235.workers.dev',
+  'maister-tracker-mcp-dev.mastif1235.workers.dev',
+  'maister-tracker-mcp.mastif1235.workers.dev'
+];
 for(const [name,src] of [['index.html',html],['_headers',read('_headers')]]){
   const csp=src.match(/connect-src[^;]+;/)?.[0]||'';
   const hosts=[...csp.matchAll(/https:\/\/([a-z0-9.-]+\.workers\.dev)/g)].map(m=>m[1]).sort();
-  assert.deepEqual(hosts,['maister-tracker-mcp-dev.mastif1235.workers.dev','maister-tracker-mcp.mastif1235.workers.dev'],name+': exact workers.dev allowlist');
+  assert.deepEqual(hosts,allowedWorkerHosts,name+': exact workers.dev allowlist');
 }
 
 // 6) Безпека модулів: без eval; innerHTML — лише статичні шаблони без

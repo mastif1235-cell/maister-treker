@@ -1,8 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..'),source=fs.readFileSync(path.join(root,'sw.js'),'utf8'),appSource=fs.readFileSync(path.join(root,'app.js'),'utf8'),handlers={},deleted=[],added=[],puts=[];let localTouches=0,idbTouches=0,networkResolve,fetchCalls=0,skipWaitingCalls=0,reloadCalls=0,messageHandler;
-assert.match(source,/CACHE_NAME\s*=\s*'maister-treker-v9125-runtime-9217'/,'installed-PWA cache revision is unique for v92.40');
-assert.match(appSource,/APP_VERSION\s*=\s*'v92\.40 · 2026-12-18'/,'canonical release identity is v92.40');
+const declaredCache=source.match(/\bCACHE_NAME\s*=\s*'([^']+)'/)?.[1];
+const proof=JSON.parse(fs.readFileSync(path.join(root,'runtime-proof.json'),'utf8'));
+assert.match(declaredCache,/^maister-treker-v\d+-runtime-\d+$/,'the worker owns a versioned app cache');
+assert.equal(declaredCache,proof.cacheName,'the runtime proof identifies exactly the installed worker cache');
+assert.match(appSource,/\bAPP_VERSION\s*=\s*'v\d+(?:\.\d+)+ · \d{4}-\d{2}-\d{2}'/,'visible release identity includes a version and date');
 assert.match(appSource,/register\('sw\.js',\{updateViaCache:'none'\}\)/,'browser cache cannot suppress the service-worker update check');
 assert.match(appSource,/function serviceWorkerUpdateIsSafe\(\)[\s\S]*hasUnsavedChanges\(\)[\s\S]*modalRoot[\s\S]*toolsSpeedController[\s\S]*isPointPlacementActive/,'update is deferred while a form, modal, speed test or map placement is active');
 assert.match(appSource,/function serviceWorkerApplyUpdate\(\)[\s\S]*if\(serviceWorkerRefreshing\) return false;[\s\S]*saveDraftToLocalStorage\(\)[\s\S]*window\.location\.reload\(\)/,'reload stays single-shot and still saves the draft');

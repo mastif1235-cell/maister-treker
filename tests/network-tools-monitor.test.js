@@ -71,15 +71,20 @@ async function runScripted(host,script,{attempts,extraOptions={},onEntries}={}){
   }
   /* 8-14. Лічильники: всього/успішних/без відповіді/втрати/мін/сер/макс */
   { // BLOCK0
-    const {entries}=await runScripted('1.1.1.1',[{ms:30},{ms:40},{fail:true},{ms:50}],{attempts:4});
+    const {entries}=await runScripted('1.1.1.1',[{ms:30},{ms:40},{fail:true},{ms:50}],{attempts:4,extraOptions:{timeoutMs:1000}});
     const stats=entries[3].stats;
     assert.equal(stats.total,4);
     assert.equal(stats.success,3);
     assert.equal(stats.failed,1);
     assert.equal(stats.lossPct,25,'loss = failed/total*100');
-    assert.ok(stats.minMs>=30&&stats.minMs<36,'мін ≈30 (реальний замір тривалості): '+stats.minMs);
-    assert.ok(stats.avgMs>=38&&stats.avgMs<=46,'сер тільки по успішних ≈40: '+stats.avgMs);
-    assert.ok(stats.maxMs>=48&&stats.maxMs<62,'макс ≈50: '+stats.maxMs);
+    const measured=entries.filter(entry=>entry.ok).map(entry=>entry.ms);
+    assert.ok(measured.every(ms=>Number.isFinite(ms)&&ms>0),'actual monitor attempts report valid measurements');
+    assert.equal(stats.minMs,Math.min(...measured));
+    assert.equal(stats.avgMs,Math.round(measured.reduce((total,ms)=>total+ms,0)/measured.length));
+    assert.equal(stats.maxMs,Math.max(...measured));
+    const exact=MTPing.createMonitorStats();
+    for(const ms of [30,40,null,50])MTPing.recordMonitorAttempt(exact,ms!==null,ms);
+    assert.deepEqual([exact.minMs,exact.avgMs,exact.maxMs],[30,40,50],'known samples give exact statistics, independent of the scheduler');
     /* напівпрозорі частки відсотка */
     const stats2=MTPing.createMonitorStats();
     for(let i=0;i<1000;i++)MTPing.recordMonitorAttempt(stats2,i%3!==0,i%3===0?null:10);
