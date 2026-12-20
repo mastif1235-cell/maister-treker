@@ -1,7 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+require('./helpers/current-release.cjs').assertCurrentRelease();
 const root=path.join(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8');
-const core=require('../js/tools-core.js'),domain=require('./helpers/tools-source').readToolsSource(),telegram=read('js/photo-telegram-domain.js'),address=read('js/ticket-address-domain.js'),styles=read('styles.css'),html=read('index.html'),app=read('app.js'),sw=read('sw.js');
+const core=require('../js/tools-core.js'),domain=require('./helpers/tools-source').readToolsSource(),telegram=read('js/photo-telegram-domain.js'),address=read('js/ticket-address-domain.js'),styles=read('styles.css'),html=read('index.html');
 
 // A-C: zoom changes real layout size; reset/next return to 100%, swipe is enabled only at 100%.
 const viewer=domain.slice(domain.indexOf('async function toolsOpenNetworkPhotoViewer'),domain.indexOf('function toolsMoveNetworkPoint'));
@@ -33,6 +34,5 @@ assert.match(html,/id="f_city" name="mt-f-a"[^>]+autocomplete="one-time-code"/);
 assert.match(domain,/options\.placement\?'tools-point-editor-overlay':'tools-point-editor-modal'/);
 assert.match(styles,/tools-point-editor-modal #modalBody\{[^}]*padding:2px 6px[^}]*overflow-x:hidden/);
 assert.match(styles,/tools-point-editor-footer\{position:sticky/);
-assert.match(app,/v92\.38 · 2026-12-18/);assert.match(sw,/maister-treker-v9119-runtime-9201/);
 
 console.log('PASS v85 viewer, Telegram media refs, profile coordinate flow, autofill semantics and mobile editor regressions');

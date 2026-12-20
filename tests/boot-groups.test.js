@@ -9,7 +9,7 @@ function load(order){
  const c=vm.createContext({crypto:crypto.webcrypto,performance:{mark(){},now:()=>100},atob,btoa,AbortController,TextEncoder,TextDecoder,URL,URLSearchParams,location:new URL('https://test.invalid/'),navigator:{onLine:false},localStorage:storage,sessionStorage:storage,document,addEventListener:listen,removeEventListener(){},setTimeout(){},clearTimeout(){},setInterval(){},clearInterval(){},requestAnimationFrame(){},matchMedia:()=>({matches:false,addEventListener(){}})});
  c.window=c;c.self=c;
  for(const n of order)vm.runInContext(read(n),c,{filename:n});
- assert.equal(c.MTAppRuntimeRevision,'runtime-9201');
+ assert.equal(c.MTAppRuntimeRevision,JSON.parse(read('runtime-proof.json')).cacheName.match(/runtime-\d+$/)[0]);
  assert.equal(typeof c.init,'function');
  assert.equal(typeof c.ensureAppUnlocked,'function');
  return [Object.keys(c).sort(),events,vm.runInContext('JSON.stringify([settings.theme,settings.appLockEnabled,tickets.length])',c)];

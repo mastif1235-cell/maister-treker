@@ -159,8 +159,8 @@ assert.ok(editor.includes('mtTicketAddressApply(calcState,previousTicket)'),'the
 assert.match(editor,/const previousTicket=mtHasEditingId\(\)\?tickets\.find\(t=>String\(t\.id\)===String\(editingTicketId\)\)\|\|null:null/,'the baseline is the stored ticket, not the form copy');
 const profile=fs.readFileSync(path.join(root,'js','ticket-profile-editor.js'),'utf8');
 assert.ok(profile.includes('mtTicketAddressApply(t,previousAddress)'),'the profile editor re-links every touched ticket against its previous address');
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-assert.ok(html.includes('js/address-book-link.js'),'the 2B module is registered in index.html');
-assert.ok(fs.readFileSync(path.join(root,'sw.js'),'utf8').includes('./js/address-book-link.js'),'the new modules are precached for offline boot');
+const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+assert.equal(bootModules.filter(file=>file==='js/address-book-link.js').length,1,'the 2B module is registered in index.html');
+assert.equal(cachedModules.filter(file=>file==='js/address-book-link.js').length,1,'the new modules are precached for offline boot');
 
 console.log('PASS Stage 2B: additive ticket address links (identity, aliases, legacy safety, foreign ids, stale relink, backup and Sheets payload)');

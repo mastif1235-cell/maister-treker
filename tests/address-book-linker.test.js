@@ -93,7 +93,8 @@ assert.ok(ui.includes('openConfirmModal'),'nothing is linked without an explicit
 assert.ok(ui.includes('id=\"addressLinkCheckBtn\"')||ui.includes('addressLinkCheckBtn'),'the review screen exposes a check button');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 assert.ok(html.includes('id="addressLinkCheck"'),'the review screen has its container');
-assert.ok(html.includes('js/address-book-linker.js'),'the 2C module is registered in index.html');
-assert.ok(fs.readFileSync(path.join(root,'sw.js'),'utf8').includes('./js/address-book-linker.js'),'the linker is precached for offline boot');
+const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+assert.equal(bootModules.filter(file=>file==='js/address-book-linker.js').length,1,'the 2C module is registered in index.html');
+assert.equal(cachedModules.filter(file=>file==='js/address-book-linker.js').length,1,'the linker is precached for offline boot');
 
 console.log('PASS Stage 2C: conservative linker (exact/alias only, no guessing, idempotent, rollback-safe)');

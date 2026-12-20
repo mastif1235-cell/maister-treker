@@ -7,8 +7,7 @@ const crypto = require('node:crypto');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\r\n/g, '\n');
 const source = read('js/ticket-editor-financial.js');
 const editor = read('js/ticket-editor-domain.js');
-const html = read('index.html');
-const sw = read('sw.js');
+const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 // Pin the published financial block after raw edit support was shared with imports.
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function computeTotal(){')).trim()).digest('hex'),
   'ac4de9e724135ffde78c5f473c3dfb4f7b963c2b2cc944298c307c9010bc8e60');
@@ -17,9 +16,10 @@ for (const name of ['computeTotal','buildMixedPaymentItems','renderMixedPaymentI
   assert.doesNotMatch(editor, new RegExp('function '+name+'\\('));
 }
 assert.doesNotMatch(source, /addEventListener|setInterval|setTimeout/);
-assert.ok(html.indexOf('src="js/ticket-editor-domain.js"') < html.indexOf('src="js/ticket-editor-financial.js"'));
-assert.ok(html.indexOf('src="js/ticket-editor-financial.js"') < html.indexOf('src="js/tickets-bindings.js"'));
-assert.equal((sw.match(/'\.\/js\/ticket-editor-financial\.js'/g) || []).length, 1);
+const editorIndex=bootModules.indexOf('js/ticket-editor-domain.js');
+const financeIndex=bootModules.indexOf('js/ticket-editor-financial.js');
+assert.ok(editorIndex>=0 && editorIndex<financeIndex && financeIndex<bootModules.indexOf('js/tickets-bindings.js'));
+assert.equal(cachedModules.filter(file=>file==='js/ticket-editor-financial.js').length,1);
 const elements = {};
 for (const id of ['f_rawSum','f_payment','f_callFee','f_tariff','calcTotal','mixedPaymentItemsWrap','mixedPaymentHint','mixedPaymentWrap']) {
   elements[id] = {value:'0', innerHTML:'', textContent:'', classList:{toggle(name,value){this[name]=value;}}};

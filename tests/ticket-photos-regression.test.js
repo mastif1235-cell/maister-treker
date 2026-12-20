@@ -254,7 +254,40 @@ function runBlock(ctx, source, name){
     assert.match(backup, /function mtBackupStripPhotoData\(/, 'strip helper exists');
     /* the MANUAL encrypted JSON export intentionally includes photoData —
        device-migration feature; pinned here so a future change is conscious */
-    assert.match(backup, /exportJsonBackup[\s\S]{0,700}photoData:photos\.photoData/, 'manual JSON export keeps photoData (documented behaviour)');
+    const exportStart=backup.indexOf('exportJsonBackup=async function(');
+    const importStart=backup.indexOf('handleJsonImportFile=async function(',exportStart);
+    assert.ok(exportStart>=0 && importStart>exportStart,'manual file export entry point exists');
+    const manual=backup.slice(exportStart,importStart);
+    assert.match(manual,/await mtBuildFullRecoveryArchive\(password\)/,'manual export uses the full archive builder');
+    const start=backup.indexOf('async function mtBuildFullRecoveryArchive(');
+    const end=backup.indexOf('\n  globalThis.mtStartMonthlyDriveBackup=',start);
+    assert.ok(start>=0&&end>start,'full recovery builder is present');
+    const {ctx}=await loadPhotoStorage();
+    const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const keys=['idb:backup-ticket','idb:backup-point','idb:backup-legacy-point'];
+    for(const key of keys)assert.equal(await ctx.photoDbPut(key,photo),true);
+    const photoSource=read('js/photo-telegram-domain.js');
+    const collect=photoSource.match(/async function collectLocalPhotoData\(ticketList\)\{[\s\S]*?\n\}/);
+    assert.ok(collect,'the local photo collector is defined');
+    runBlock(ctx,collect[0],'local photo collector');
+    const backupApi=require('../js/backup-system.js');
+    const fromBrowser=value=>JSON.parse(JSON.stringify(value));
+    Object.assign(ctx,{
+      tickets:[{id:'ticket',photos:[keys[0]]}],shifts:[],settings:{},
+      toolsExportData:()=>({networkPoints:[{id:'point',photoKeys:[keys[1]]},{id:'legacy-point',photoKey:keys[2]}]}),
+      mtBackupWithJournal:payload=>payload,mtBackupSafeExport:value=>JSON.parse(JSON.stringify(value)),
+      securitySanitizeSettingsForBackup:()=>({}),
+      MTBackupSystem:{
+        validatePayload:payload=>backupApi.validatePayload(fromBrowser(payload)),
+        encrypt:(payload,password)=>backupApi.encrypt(fromBrowser(payload),password)
+      }
+    });
+    runBlock(ctx,backup.slice(start,end),'full recovery builder');
+    const archive=await ctx.mtBuildFullRecoveryArchive('synthetic-backup-password');
+    assert.equal(archive.missingPhotos,0);
+    const encryptedInput=await backupApi.decrypt(archive.envelope,'synthetic-backup-password');
+    assert.deepEqual(Object.keys(encryptedInput.photoData).sort(),keys.slice().sort(),'ticket, current point and legacy point photos reach archive encryption');
+    for(const key of keys)assert.equal(encryptedInput.photoData[key],photo);
     console.log('PASS backups: daily/external have no photos; manual export photoData pinned');
   }
 
@@ -264,8 +297,11 @@ function runBlock(ctx, source, name){
     assert.match(html, /id="photoCameraBtn"[^>]*>Камера/, 'camera button in the ticket form');
     assert.match(html, /id="photoGalleryBtn"/, 'gallery button in the ticket form');
     assert.match(html, /<input type="file" id="f_photoInput" accept="image\/\*" multiple/, 'file input supports camera+gallery via the browser picker');
-    assert.match(read('sw.js'), /'\.\/js\/ticket-editor-photos\.js'/, 'editor photo module is precached for offline');
-    assert.match(read('sw.js'), /'\.\/js\/photo-storage\.js'/, 'photo storage is precached for offline');
+    const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
+    for(const file of ['js/ticket-editor-photos.js','js/photo-storage.js']){
+      assert.equal(bootModules.filter(name=>name===file).length,1,file+' loads once');
+      assert.equal(cachedModules.filter(name=>name===file).length,1,file+' is precached for offline');
+    }
     console.log('PASS wiring: photo section in the form, offline-precached modules');
   }
 

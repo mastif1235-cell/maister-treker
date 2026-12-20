@@ -1,25 +1,47 @@
 'use strict';
 const {test,expect,gotoApp,waitServiceWorkerCacheReady}=require('./app-test');
-const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
+const http=require('node:http');
 const {fixture}=require('../tests/helpers/offline-map-fixture');
-async function provider(appEnv,fixtureOptions={}){
+// Keep the shipped HTML, boot bundles and service worker byte-for-byte intact.
+// Only the map catalog/provider are substituted at the browser boundary, and
+// the fixture server forwards the app's static files on the same origin.
+async function provider(page,appEnv,fixtureOptions={}){
   const data=fixture(fixtureOptions),requests=[];let manifest={...data.manifest},mode='normal',signatures=0;
   const server=http.createServer((req,res)=>{
     const cors={'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'ETag, Content-Range, Content-Length, Last-Modified','Cache-Control':'no-store'};
     if(req.method==='OPTIONS'){res.writeHead(204,{...cors,'Access-Control-Allow-Methods':'GET, HEAD','Access-Control-Allow-Headers':'Authorization, Range, If-Match, If-Unmodified-Since'}).end();return;}
-    if(req.url==='/manifest.json'){res.writeHead(200,{...cors,'Content-Type':'application/json'}).end(JSON.stringify(manifest));return;}
+    if(!req.url.startsWith('/__map-fixture/')){
+      const upstream=http.request(appEnv.url,{method:req.method,path:req.url,headers:req.headers},response=>{
+        res.writeHead(response.statusCode,response.headers);
+        response.pipe(res);
+      });
+      upstream.on('error',()=>res.destroy());
+      res.on('close',()=>upstream.destroy());
+      req.pipe(upstream);
+      return;
+    }
+    if(req.url==='/__map-fixture/manifest.json'){res.writeHead(200,{...cors,'Content-Type':'application/json'}).end(JSON.stringify(manifest));return;}
     const requested=new URL(req.url,'http://localhost');
-    if(requested.pathname==='/sign'){
+    if(requested.pathname==='/__map-fixture/sign'){
       // TEST ONLY entitlement mock, not a production signer/auth mechanism.
       if(req.headers.authorization!=='Bearer test-authorized-user'){res.writeHead(401,cors).end();return;}
       const mapId=requested.searchParams.get('mapId'),version=requested.searchParams.get('version');
       if(mapId!==manifest.id||version!==manifest.version){res.writeHead(403,cors).end();return;}
-      res.writeHead(200,{...cors,'Content-Type':'application/json'}).end(JSON.stringify({mapId,version,downloadId:manifest.downloadId,sha256:manifest.sha256,size:manifest.size,url:`${url}/fixture.pmtiles?X-Amz-Signature=mock-${++signatures}`,expiresAt:new Date(Date.now()+(['cors-expired','cors403'].includes(mode)?20000:600000)).toISOString(),etag:'"fixture-v1"'}));return;
+      res.writeHead(200,{...cors,'Content-Type':'application/json'}).end(JSON.stringify({mapId,version,downloadId:manifest.downloadId,sha256:manifest.sha256,size:manifest.size,url:`${url}/__map-fixture/fixture.pmtiles?X-Amz-Signature=mock-${++signatures}`,expiresAt:new Date(Date.now()+(['network-expired','network-failure'].includes(mode)?20000:600000)).toISOString(),etag:'"fixture-v1"'}));return;
     }
-    if(requested.pathname!=='/fixture.pmtiles'||!requested.searchParams.has('X-Amz-Signature')){res.writeHead(403,cors).end();return;}
+    if(requested.pathname!=='/__map-fixture/fixture.pmtiles'||!requested.searchParams.has('X-Amz-Signature')){res.writeHead(403,cors).end();return;}
     const range=req.headers.range,start=range?Number(/^bytes=(\d+)-$/.exec(range)?.[1]):0;
     requests.push({range,start,ifMatch:req.headers['if-match'],signature:requested.searchParams.get('X-Amz-Signature')});
-    if(mode==='cors-expired'||mode==='cors403'){if(mode==='cors-expired')mode='normal';res.writeHead(403,{'Cache-Control':'no-store'}).end();return;}
+    // A truncated body gives the worker a DOWNLOAD_NETWORK just like a
+    // request masked by CORS. Send valid headers first, so the browser cannot
+    // transparently retry the GET as a closed idle connection.
+    if(mode==='network-expired'||mode==='network-failure'){
+      if(mode==='network-expired')mode='normal';
+      res.writeHead(206,{...cors,Connection:'close',ETag:'"fixture-v1"','Content-Length':data.bytes.length-start,
+        'Content-Range':`bytes ${start}-${data.bytes.length-1}/${data.bytes.length}`});
+      res.flushHeaders();res.end();
+      return;
+    }
     if(mode==='expired'||mode==='403'){if(mode==='expired')mode='normal';res.writeHead(403,cors).end();return;}
     const status=range&&mode!=='200'?206:200,at=status===206?start:0;
     res.writeHead(status,{...cors,'ETag':mode==='etag'?'"other"':'"fixture-v1"','Content-Length':data.bytes.length-at,'Content-Type':'application/octet-stream',...(status===206?{'Content-Range':`bytes ${mode==='range'?start+1:start}-${data.bytes.length-1}/${data.bytes.length}`}:{})});
@@ -32,11 +54,25 @@ async function provider(appEnv,fixtureOptions={}){
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url=`http://127.0.0.1:${server.address().port}`;
-  const config=path.join(appEnv.dir,'js/offline-map-catalog.js');
-  fs.writeFileSync(config,fs.readFileSync(config,'utf8').replace(/manifestUrl:'[^']*'/,`manifestUrl:'${url}/manifest.json'`));
-  fs.appendFileSync(config,`\n// Isolated test auth/provider; never shipped in production.\nwindow.getOfflineMapDownloadUrl=async(mapId,version,{signal})=>{const response=await fetch('${url}/sign?'+new URLSearchParams({mapId,version}),{headers:{Authorization:'Bearer test-authorized-user'},credentials:'omit',cache:'no-store',redirect:'error',signal});if(!response.ok)throw new Error('Not authorized');return response.json();};\n`);
-  const html=path.join(appEnv.dir,'index.html');fs.writeFileSync(html,fs.readFileSync(html,'utf8').replace("connect-src 'self'",`connect-src 'self' ${url}`));
+  const catalog={id:manifest.id,title:'Дніпропетровська область',size:manifest.size,manifestUrl:url+'/__map-fixture/manifest.json'};
+  await installMapFixture(page,url,catalog);
   return {requests,url,manifest:()=>manifest,setManifest:value=>{manifest={...manifest,...value};},setMode:value=>{mode=value;},close:()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);})};
+}
+async function installMapFixture(page,origin,catalog){
+  await page.addInitScript(({origin,catalog})=>{
+    if(location.origin!==origin)return;
+    // The production boot bundle writes this global, so set the fixture value
+    // before startup and return it when the real downloader reads the catalog.
+    Object.defineProperty(window,'MTOfflineMapCatalog',{get:()=>catalog?[catalog]:[],set(){}});
+    if(!catalog?.manifestUrl)return;
+    window.getOfflineMapDownloadUrl=async(mapId,version,{signal})=>{
+      const response=await fetch('/__map-fixture/sign?'+new URLSearchParams({mapId,version}),{
+        headers:{Authorization:'Bearer test-authorized-user'},credentials:'omit',cache:'no-store',redirect:'error',signal
+      });
+      if(!response.ok)throw new Error('Not authorized');
+      return response.json();
+    };
+  },{origin,catalog});
 }
 async function open(page){
   await page.click('.tab-btn[data-tab="settings"]');
@@ -47,9 +83,9 @@ async function open(page){
 }
 const click=(page,action)=>page.locator(`#toolsOfflineDownloadCard [data-tools-action="offline-download-${action}"]`).click();
 test('offline address detail: actual audited Dnipro Z15 tile renders house numbers and local streets at Z16–18',async({page,appEnv,context})=>{
-  const p=await provider(appEnv,{addressDetail:true});
+  const p=await provider(page,appEnv,{addressDetail:true});
   try{
-    await page.setViewportSize({width:390,height:844});await gotoApp(page,appEnv.url);await open(page);
+    await page.setViewportSize({width:390,height:844});await gotoApp(page,p.url);await open(page);
     await page.waitForFunction(()=>MTOfflineDownloader.snapshot().manifest!==null);
     await click(page,'start');await waitReady(page);await page.locator('[data-tools-action="open-offline-map"]').click();
     await page.waitForFunction(()=>MTToolsMapLibreAdapter.getMap().getSource('mt-offline'));
@@ -79,9 +115,9 @@ async function confirmDelete(page,action){
   await click(page,action);await page.locator('#modalRoot').getByRole('button',{name:'Видалити',exact:true}).click();
 }
 for(const width of [320,360,390])test(`offline-map ${width}px: stream, stop, reload, Range resume, offline MapLibre, delete`,async({page,context,appEnv})=>{
-  const p=await provider(appEnv);
+  const p=await provider(page,appEnv);
   try{
-    await page.setViewportSize({width,height:844});const errors=await gotoApp(page,appEnv.url);await waitServiceWorkerCacheReady(page);
+    await page.setViewportSize({width,height:844});const errors=await gotoApp(page,p.url);await waitServiceWorkerCacheReady(page);
     await page.evaluate(()=>{toolsNetworkPoints=[MTToolsCore.normalizeNetworkPoint({id:'offline-marker',name:'Офлайн-точка',type:'FOB',city:'Дніпро',lat:48.5,lng:34.5})];toolsSaveNetworkPoints();});await open(page);
     await expect(page.locator('#toolsOfflineDownloadCard')).toContainText('Дніпропетровська область');
     await page.waitForFunction(()=>MTOfflineDownloader.snapshot().manifest!==null);
@@ -125,9 +161,9 @@ for(const width of [320,360,390])test(`offline-map ${width}px: stream, stop, rel
   }finally{await p.close();}
 });
 test('offline-map: interrupted page reload resumes only the last flushed checkpoint, not a crash tail',async({page,appEnv})=>{
-  const p=await provider(appEnv);
+  const p=await provider(page,appEnv);
   try{
-    await gotoApp(page,appEnv.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);
+    await gotoApp(page,p.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);
     await page.reload();await page.waitForFunction(()=>window.__mtAppInitDone===true);await open(page);
     const checkpoint=await page.evaluate(async()=>{
       const j=MTOfflineMap.readJournal(),dir=await (await navigator.storage.getDirectory()).getDirectoryHandle(MTOfflineMap.DIRECTORY),file=await dir.getFileHandle(j.targetSlot);
@@ -138,9 +174,9 @@ test('offline-map: interrupted page reload resumes only the last flushed checkpo
   }finally{await p.close();}
 });
 test('offline-map: failed update preserves active slot; success switches A/B and deletes old; manual import survives',async({page,appEnv})=>{
-  const p=await provider(appEnv);
+  const p=await provider(page,appEnv);
   try{
-    await gotoApp(page,appEnv.url);await open(page);await click(page,'start');await waitReady(page);
+    await gotoApp(page,p.url);await open(page);await click(page,'start');await waitReady(page);
     const old=await page.evaluate(()=>MTOfflineMap.readMeta());
     p.setManifest({version:'2026-10-01',sha256:'a'.repeat(64)});await click(page,'start');
     await expect(page.locator('#toolsOfflineDownloadCard')).toContainText('Не вдалося перевірити офлайн-карту',{timeout:30000});
@@ -153,9 +189,9 @@ test('offline-map: failed update preserves active slot; success switches A/B and
   }finally{await p.close();}
 });
 test('offline-map: unsafe resume responses never append; missing network preserves partial',async({page,context,appEnv})=>{
-  const p=await provider(appEnv);
+  const p=await provider(page,appEnv);
   try{
-    await gotoApp(page,appEnv.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);await click(page,'stop');
+    await gotoApp(page,p.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);await click(page,'stop');
     await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
     const start=await page.evaluate(()=>MTOfflineMap.readJournal().downloadedBytes);
     for(const mode of ['200','range','etag']){
@@ -168,17 +204,15 @@ test('offline-map: unsafe resume responses never append; missing network preserv
   }finally{await p.close();}
 });
 test('offline-map: unconfigured hosting is honest and download is disabled',async({page,appEnv})=>{
-  // Explicitly simulate missing hosting in the isolated copy, not the shipped catalog.
-  const config=path.join(appEnv.dir,'js/offline-map-catalog.js');
-  fs.writeFileSync(config,fs.readFileSync(config,'utf8').replace(/manifestUrl:'[^']*'/,"manifestUrl:''"));
+  await installMapFixture(page,appEnv.url,{id:'dnipro-oblast',title:'Дніпропетровська область',size:114207260,manifestUrl:''});
   await gotoApp(page,appEnv.url);await open(page);await expect(page.locator('#toolsOfflineDownloadCard')).toContainText('Завантаження ще не налаштовано');await expect(page.locator('[data-tools-action="offline-download-start"]')).toBeDisabled();
 });
 test('offline-map: expired signed GET renews with fresh signature and same Range; repeated 403 pauses, never broken',async({page,appEnv})=>{
-  const p=await provider(appEnv);
+  const p=await provider(page,appEnv);
   try{
-    expect((await fetch(p.url+'/sign?mapId=dnipro-oblast&version=2026-09-30')).status).toBe(401);
-    expect((await fetch(p.url+'/fixture.pmtiles')).status).toBe(403);
-    await gotoApp(page,appEnv.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);await click(page,'stop');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
+    expect((await fetch(p.url+'/__map-fixture/sign?mapId=dnipro-oblast&version=2026-09-30')).status).toBe(401);
+    expect((await fetch(p.url+'/__map-fixture/fixture.pmtiles')).status).toBe(403);
+    await gotoApp(page,p.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);await click(page,'stop');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
     const checkpoint=await page.evaluate(()=>MTOfflineMap.readJournal().downloadedBytes);
     p.setMode('403');const before=p.requests.length;await click(page,'start');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
     expect(p.requests.length-before).toBe(2);expect(await page.evaluate(()=>MTOfflineMap.readJournal().broken)).toBe(false);expect(await page.evaluate(()=>MTOfflineMap.readJournal().downloadedBytes)).toBe(checkpoint);
@@ -187,14 +221,14 @@ test('offline-map: expired signed GET renews with fresh signature and same Range
     expect(await page.evaluate(()=>MTOfflineMap.readMeta().sha256)).toBe(p.manifest().sha256);
   }finally{await p.close();}
 });
-test('offline-map: near-expiry CORS-masked 403 renews once; second failure pauses safely',async({page,appEnv})=>{
-  const p=await provider(appEnv);
+test('offline-map: near-expiry fetch failure renews once; second failure pauses safely',async({page,appEnv})=>{
+  const p=await provider(page,appEnv);
   try{
-    await gotoApp(page,appEnv.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);await click(page,'stop');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
+    await gotoApp(page,p.url);await open(page);await click(page,'start');await page.waitForFunction(()=>MTOfflineMap.readJournal()?.downloadedBytes>0);await click(page,'stop');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
     const checkpoint=await page.evaluate(()=>MTOfflineMap.readJournal().downloadedBytes);
-    p.setMode('cors403');const before=p.requests.length;await click(page,'start');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
+    p.setMode('network-failure');const before=p.requests.length;await click(page,'start');await page.waitForFunction(()=>!MTOfflineDownloader.snapshot().busy);
     expect(p.requests.length-before).toBe(2);expect(await page.evaluate(()=>MTOfflineMap.readJournal().broken)).toBe(false);expect(await page.evaluate(()=>MTOfflineMap.readJournal().downloadedBytes)).toBe(checkpoint);
-    p.setMode('cors-expired');await click(page,'start');await waitReady(page);
+    p.setMode('network-expired');await click(page,'start');await waitReady(page);
     const [expired,fresh]=p.requests.slice(-2);expect(expired.range).toBe(`bytes=${checkpoint}-`);expect(fresh.range).toBe(expired.range);expect(fresh.ifMatch).toBe('"fixture-v1"');expect(fresh.signature).not.toBe(expired.signature);
   }finally{await p.close();}
 });

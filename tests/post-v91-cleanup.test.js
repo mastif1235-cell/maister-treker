@@ -2,14 +2,22 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const read=file=>fs.readFileSync(file,'utf8');
 
-const app=read('app.js'),tickets=read('js/tickets-domain.js'),domain=require('./helpers/tools-source').readToolsSource(),styles=read('styles.css'),phone=read('js/phone-utils.js');
+const app=read('app.js'),restore=require('../js/restore-from-sheets.js'),domain=require('./helpers/tools-source').readToolsSource(),styles=read('styles.css'),phone=read('js/phone-utils.js');
 const payloadSource=app.slice(app.indexOf('function ticketToSyncPayload'),app.indexOf('function shiftToSyncPayload'));
 const payloadContext={MTToolsCore:{googleMapsUrl:()=>'',networkPointIds:value=>value||[]},formatDate:()=>'',formatTime:()=>'',Date};vm.createContext(payloadContext);vm.runInContext(payloadSource,payloadContext);
+vm.runInContext(read('js/app-format-utils.js'),payloadContext);
 const masterNote='рядок 1\nрядок 2\nрядок 3';
 const payload=payloadContext.ticketToSyncPayload({id:'note-1',date:'06.09.2026',time:'12:00',content:'x',sum:0,tags:[],masterNote});
-assert.equal(JSON.parse(payload.fullDataJson).masterNote,masterNote,'NOTE structured payload carries canonical masterNote');
-assert.match(tickets,/structuredMasterNote[\s\S]*hasOwnProperty\.call\(fullData,'masterNote'\)/,'structured masterNote is detected explicitly');
-assert.match(tickets,/masterNote:structuredMasterNote \? String\(fullData\.masterNote\|\|''\)/,'structured masterNote wins over fallback backup text');
+assert.ok(!JSON.stringify(payload).includes('рядок 1'),'a new Sheets row omits the private note');
+assert.ok(!Object.hasOwn(JSON.parse(payload.fullDataJson),'masterNote'),'the private note is not a synced field');
+const deps={blankTicketObject:()=>({}),parseBackupNote:payloadContext.parseBackupNote};
+const oldRow={...payload,backupNote:'Приватна примітка майстра: стара примітка\nпродовження\nЛогін: legacy-user'};
+const fromText=restore.cloudTicketToLocal({...oldRow,fullDataJson:''},deps);
+assert.equal(fromText.invalid,false);
+assert.equal(fromText.ticket.masterNote,'стара примітка\nпродовження','a legacy multiline note is preserved');
+const fromFull=restore.cloudTicketToLocal({...oldRow,fullDataJson:JSON.stringify({masterNote})},deps);
+assert.equal(fromFull.invalid,false);
+assert.equal(fromFull.ticket.masterNote,masterNote,'a legacy structured private note wins over the fallback text');
 
 assert.match(domain,/tools-map-service-controls[\s\S]*map-my-location[\s\S]*map-add-object/,'MAP-UI-4 service controls share the left mobile column');
 assert.match(domain,/tools-map-fullscreen-control[\s\S]*map-toggle-fullscreen/,'MAP-UI-2 fullscreen owns a separate control position');

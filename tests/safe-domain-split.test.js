@@ -1,13 +1,12 @@
 const fs=require('fs');
 const assert=require('assert');
 
-const index=fs.readFileSync('index.html','utf8');
-const sw=fs.readFileSync('sw.js','utf8');
+const {loaded,cached}=require('./helpers/startup-modules.cjs');
 const main=fs.readFileSync('js/tools-domain.js','utf8');
 const diagnostics=fs.readFileSync('js/tools-diagnostics-network.js','utf8');
 
-assert(index.indexOf('js/tools-domain.js')<index.indexOf('js/tools-diagnostics-network.js'),'diagnostics extension must load after shared tools state');
-assert(sw.includes("'./js/tools-diagnostics-network.js'"),'diagnostics extension must remain in offline app shell');
+assert(loaded.includes('js/tools-domain.js')&&loaded.indexOf('js/tools-domain.js')<loaded.indexOf('js/tools-diagnostics-network.js'),'diagnostics extension must load after shared tools state');
+assert(cached.includes('js/tools-diagnostics-network.js'),'diagnostics extension must remain in offline app shell');
 for(const name of ['runToolsDiagnostics','toolsRunSpeedTest','toolsCancelSpeedTest']){
   assert(diagnostics.includes(`function ${name}`),`${name} must live in diagnostics extension`);
   assert(!main.includes(`function ${name}`),`${name} must not be duplicated in tools-domain`);

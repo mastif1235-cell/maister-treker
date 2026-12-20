@@ -166,9 +166,8 @@ test('v91.68: нагляд переживає збої («Немає відпо�
 test('v91.68: після нагляду разова перевірка через Globalping працює і UI не лишається в монітор-стані', async ({page, context, appEnv}) => {
   await openTools(page, appEnv);
   let directHits = 0, measurements = 0;
-  await context.route(/^https:\/\/1\.1\.1\.1\//, route => { directHits++; return route.fulfill({status: 200, body: 'ok'}); });
+  await context.route(/^https:\/\/8\.8\.8\.8\//, route => { directHits++; return route.fulfill({status: 200, body: 'ok'}); });
   await context.route('**/api.globalping.org/v1/measurements**', route => {
-    const url = route.request().url();
     if (route.request().method() === 'POST') { measurements++; return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(GP_JSON)}); }
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(GP_DONE)});
   });
@@ -177,6 +176,8 @@ test('v91.68: після нагляду разова перевірка чере
   await page.click('[data-ping-preset="8.8.8.8"]');
   await page.click('[data-tools-action="ping-start"]');
   await expect(page.locator('#toolsPingLog .tools-ping-line').first()).toContainText('Відповідь від 8.8.8.8', {timeout: 5000});
+  expect(directHits).toBeGreaterThanOrEqual(1);
+  expect(measurements).toBe(0);
   await page.click('[data-tools-action="ping-stop"]');
   await expect(page.locator('[data-tools-action="ping-start"]')).toContainText('Почати знову');
   /* 2) разова перевірка example.com: стара монітор-сесія не перешкоджає */

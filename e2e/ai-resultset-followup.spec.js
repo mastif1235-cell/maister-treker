@@ -16,7 +16,7 @@ test('shown resultSet resolves voice address locally, preserves filters and surv
  await send('а ремонты Покажи пожалуйста');expect(asks).toBe(1);
  await send('Открой память на три');await expect(page.locator('.ai-msg-assistant').last().locator('[data-ai-ticket-card="RESULT_B"]')).toHaveCount(1);expect(asks).toBe(1);
  let saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('mtAiChatHistoryV1')));expect(saved.selectedTicketId).toBe('RESULT_B');expect(saved.messages.at(-1).queryContext).toEqual(qc);expect(saved.activeResultSet.ticketIds).toEqual(['RESULT_A','RESULT_B']);expect(saved.activeResultItems).toHaveLength(2);
- await page.reload();await page.waitForFunction(()=>__mtAppInitDone===true);await page.evaluate(()=>MTAI.ui.open());
+ await page.reload();await page.waitForFunction(()=>window.__mtAppInitDone===true);await page.evaluate(()=>MTAI.ui.open());
  await send('открой первую');await expect(page.locator('.ai-msg-assistant').last().locator('[data-ai-ticket-card="RESULT_A"]')).toHaveCount(1);expect(asks).toBe(1);
  await send('открой вторую');await expect(page.locator('.ai-msg-assistant').last().locator('[data-ai-ticket-card="RESULT_B"]')).toHaveCount(1);expect(asks).toBe(1);
  await send('відкрий другу');await expect(page.locator('.ai-msg-assistant').last().locator('[data-ai-ticket-card="RESULT_B"]')).toHaveCount(1);expect(asks).toBe(1);
@@ -32,7 +32,7 @@ test('explicit ID survives reload and voice ambiguity clarifies locally before h
    const now=Date.now(),qc={mode:'list',resolved_filters:{type:'Ремонт',coworker_exclude:'Женя',semantic:{entity:'onu',action:'install',profile:'onu_physical',category:'definite'}}};
    localStorage.setItem('mtAiChatHistoryV1',JSON.stringify({ai_contract_version:MTAI.config.AI_CONTRACT_VERSION,chatSessionId:'browser-resultset-session',messages:[{role:'assistant',text:'Synthetic list',queryContext:qc}],activeResultSet:{version:1,id:'synthetic-list',chatSessionId:'browser-resultset-session',createdAt:now,expiresAt:now+600000,total:rows.length,ticketIds:rows.map(r=>r.id)},activeResultItems:rows.map(r=>({ticket_id:r.id,address:r.address})),selectedTicketId:null}));
   },rows);
-  await page.reload();await page.waitForFunction(()=>__mtAppInitDone===true);await page.evaluate(()=>MTAI.ui.open());
+  await page.reload();await page.waitForFunction(()=>window.__mtAppInitDone===true);await page.evaluate(()=>MTAI.ui.open());
  };
  const send=async q=>{await page.locator('#aiInput').fill(q);await page.locator('#aiSendBtn').click();await expect(page.locator('#aiSendBtn')).toBeEnabled();};
  await seed([{id:'2',address:'Адрес один',type:'Ремонт'},{id:'other',address:'Адрес два',type:'Ремонт'}]);

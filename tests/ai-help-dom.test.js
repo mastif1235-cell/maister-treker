@@ -163,10 +163,10 @@ function bootHelp(withSettings){
 
   /* 8) index.html + sw.js подключают новые модули */
   {
-    const html=read('index.html'), sw=read('sw.js');
+    const {loaded,cached}=require('./helpers/startup-modules.cjs');
     for(const f of ['js/ai/ai-result-cards.js','js/ai/ai-help.js']){
-      assert.ok(html.includes('<script src="'+f+'"></script>'),'index.html: '+f);
-      assert.ok(sw.includes("'./"+f+"'"),'sw CORE_ASSETS: '+f);
+      assert.ok(loaded.includes(f),'index.html: '+f);
+      assert.ok(cached.includes(f),'sw CORE_ASSETS: '+f);
     }
     console.log('PASS wiring: index.html script tags + sw pre-cache for new modules');
   }
