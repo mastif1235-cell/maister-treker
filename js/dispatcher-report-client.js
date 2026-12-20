@@ -627,7 +627,7 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9218',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9219',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
   // Keep the transport on its last confirmed configuration while the vault commits.
   let confirmedDuringSave=null;
@@ -661,6 +661,15 @@
   });if(typeof renderSyncQueueBanner==='function')renderSyncQueueBanner();}
   function renderSettings(){const c=cfg(),u=document.getElementById('dispatcherReportEndpoint'),k=document.getElementById('dispatcherHmacSecret'),enable=document.getElementById('dispatcherReportEnabled'),s=document.getElementById('dispatcherReportStatus');if(u&&document.activeElement!==u)u.value=c.dispatcherReportEndpoint||'';if(k&&document.activeElement!==k)k.value=c.dispatcherHmacSecret||'';if(enable)enable.checked=!!c.dispatcherReportEnabled;const legacy=document.querySelector('[data-dispatcher-action="authorize"]');if(legacy)legacy.hidden=directMode();const x=outbox.status();if(s)s.textContent=`У черзі: ${x.unresolved}. Помилки заявок: ${x.failed}.${x.deferred?' Відкладені зміни: '+x.deferred+'. Після звільнення місця натисніть «Повторити чергу».':''}${x.volatile?' Запис не підтверджено: '+x.volatile+'. Повторіть до закриття застосунку.':''}${!x.journalReady?' Журнал відкладених змін поки недоступний.':''}${x.running?' Надсилання…':''}${x.lastSuccess?' Остання синхронізація: '+x.lastSuccess:''}${x.lastError?' Канал: '+x.lastError:''}`;}
   function message(text){const e=document.getElementById('dispatcherReportResult');if(e)e.textContent=text;}
+  // Use the same release pins as the runtime guard, not a second cache name.
+  function diagnosticsRuntimeVerified(proof,runtime,loadedModules){
+    const guard=root.MTDispatcherRuntimeGuard;
+    if(!guard?.CACHE_EXPECTED||!guard.EXPECTED||root.MTAppRuntimeRevision!==guard.EXPECTED||
+       proof?.cacheName!==guard.CACHE_EXPECTED||runtime?.cacheName!==guard.CACHE_EXPECTED)return false;
+    const assets=Object.entries(proof.assets||{});
+    return assets.length===8&&assets.every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&runtime.assets?.[asset]===hash)&&
+      ['compact','renderer','report'].every(module=>loadedModules?.[module]===guard.EXPECTED);
+  }
   // Safe copy-diagnostics (v91.95): counts/codes/revisions ONLY. Never the
   // endpoint URL, ticket IDs or any private ticket field. Telemetry events are
   // pre-filtered to the safe field whitelist by dispatcher-telemetry.js.
@@ -684,7 +693,7 @@
       try{
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);let proof;
         try{const response=await fetch('./runtime-proof.json',{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('RUNTIME_PROOF_UNAVAILABLE');proof=await response.json();}finally{clearTimeout(timer);}
-        payload.runtime_verified=proof.cacheName==='maister-treker-v9125-runtime-9218'&&payload.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&payload.runtime.assets?.[asset]===hash)&&Object.values(payload.loaded_modules).every(revision=>revision==='runtime-9218');
+        payload.runtime_verified=diagnosticsRuntimeVerified(proof,payload.runtime,payload.loaded_modules);
       }catch(e){payload.runtime_verified=false;payload.runtime_proof_reason=/^[A-Z_]+$/.test(e?.message)?e.message:'RUNTIME_PROOF_UNAVAILABLE';}
     }else{payload.runtime_verified=false;}
     return payload;
@@ -736,7 +745,7 @@
           try{
             const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);let proof;
             try{const response=await fetch('./runtime-proof.json',{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('RUNTIME_PROOF_UNAVAILABLE');proof=await response.json();}finally{clearTimeout(timer);}
-            diagnostics.runtime_verified=proof.cacheName==='maister-treker-v9125-runtime-9218'&&diagnostics.runtime?.cacheName===proof.cacheName&&Object.keys(proof.assets||{}).length===8&&Object.entries(proof.assets).every(([asset,hash])=>/^[a-f0-9]{64}$/.test(hash)&&diagnostics.runtime.assets?.[asset]===hash)&&Object.values(diagnostics.loaded_modules).every(revision=>revision==='runtime-9218');
+            diagnostics.runtime_verified=diagnosticsRuntimeVerified(proof,diagnostics.runtime,diagnostics.loaded_modules);
           }catch(e){diagnostics.runtime_verified=false;diagnostics.runtime_proof_reason=/^[A-Z_]+$/.test(e?.message)?e.message:'RUNTIME_PROOF_UNAVAILABLE';}
         }
         try{const remote=await sendRequest(cfg().dispatcherReportEndpoint,{action:'report_status',request_id:crypto.randomUUID()});if(!remote?.ok)throw new Error(remote?.code||'REPORT_NETWORK_ERROR');diagnostics.report={written_tickets:remote.active_count,earliest_report:remote.earliest_date||'UNKNOWN',latest_report:remote.latest_date||'UNKNOWN'};}catch(e){diagnostics.connection=/^[A-Z_]+$/.test(e?.message)?e.message:'REPORT_NETWORK_ERROR';}

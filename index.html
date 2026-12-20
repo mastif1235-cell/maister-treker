@@ -766,10 +766,10 @@
         <button class="btn btn-block" id="exportJsonBtn" style="margin-bottom:10px;">💾 Експорт у JSON (повний бекап: заявки, зміни, налаштування)</button>
         <button class="btn btn-block" id="importJsonBtn" style="margin-bottom:10px;">📤 Імпорт із JSON</button>
         <button class="btn btn-block" id="shareRecoveryBackupBtn" type="button" style="margin-bottom:10px;">📁 Зберегти копію поза телефоном</button>
-        <p class="muted">Збережіть зашифрований файл на Google Диску або іншому пристрої. Пароль зберігайте окремо. Ключі підключень і біометрія не переносяться.</p>
+        <p class="muted">Повний зашифрований архів містить фото й точки. Офлайн-карта до архіву не входить: на новому пристрої завантажте її знову. Пароль зберігайте окремо. Ключі підключень і біометрія не переносяться.</p>
         <details id="monthlyDriveBackupSettings">
           <summary>Повна щомісячна копія на Google Диск</summary>
-          <p class="muted">Закрита папка «Майстер-Трекер · Резервні копії». Перша копія після підключення, далі раз на календарний місяць після відкриття й розблокування з інтернетом. Заявки, фото, зміни, точки, налаштування без секретів і черга. Коли застосунок закритий, копія не запускається. Файл шифрується на пристрої. Пароль копії зберігайте окремо.</p>
+          <p class="muted">Закрита папка «Майстер-Трекер · Резервні копії». Перша копія після підключення, далі раз на календарний місяць після відкриття й розблокування з інтернетом. Заявки, фото, зміни, точки, налаштування без секретів і черга. Офлайн-карта зберігається окремо. Коли застосунок закритий, копія не запускається. Файл шифрується на пристрої. Пароль копії зберігайте окремо.</p>
           <p id="monthlyDriveBackupStatus" aria-live="polite"></p>
           <a id="monthlyDriveBackupLink" target="_blank" rel="noopener noreferrer" hidden>Відкрити підтверджений файл на Диску</a>
           <div class="row wrap">
@@ -822,7 +822,7 @@
         <summary>📅 Щоденні бекапи <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">
-          При першому відкритті застосунку за день з’являється пропозиція вручну зберегти зашифрований файл (master-tracker-daily-РРРР-ММ-ДД-encrypted.json) у папку «Завантаження» — саме він переживе очищення даних сайту чи перевстановлення. Без натискання кнопки файл не завантажується.
+          При першому відкритті застосунку за день з’являється пропозиція вручну зберегти зашифрований файл (master-tracker-daily-РРРР-ММ-ДД-encrypted.json) у папку «Завантаження» — саме він переживе очищення даних сайту чи перевстановлення. Щоденний файл не містить самих фото. Щоб перенести фото, скористайтеся повним зашифрованим архівом. Без натискання кнопки файл не завантажується.
           Список нижче — це окрема швидка копія за останні 10 днів усередині самого застосунку (для зручного перегляду й відновлення в один дотик), вона зникне разом з рештою, якщо почистити дані сайту.
         </div>
         <div class="settings-row" style="display:block; margin-bottom:10px;">
@@ -834,7 +834,7 @@
             <button type="button" class="btn btn-sm btn-ghost hidden" id="backupPasswordForgetBtn">Забути пароль</button>
           </div>
         </div>
-        <button class="btn btn-accent btn-block" id="downloadExternalBackupNowBtn" style="margin-bottom:10px;">Завантажити резервну копію зараз</button>
+        <button class="btn btn-accent btn-block" id="downloadExternalBackupNowBtn" style="margin-bottom:10px;">Завантажити щоденну копію без фото</button>
         <div id="dailyBackupList"></div>
         </div>
       </details>
@@ -880,16 +880,16 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-8ztyYWan7dfKnMenRRxVSyYGNhqBn/TuV7Tmi1sXY78="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-DZd9nubplK8mcGcf/ots0IoXtrBcauIkOz6h40EpBvY="></script>
 <script src="js/boot-687904d3fc55b8d6.js" integrity="sha256-aHkE0/xVuNYBNrOWB8cgIdl1KRD+G3JGMPM0dGYiQaE="></script>
 <script src="js/boot-5061255bf69d44a0.js" integrity="sha256-UGElW/adRKBtym23fLbGnUXn7C5nYA3HtiNkGDxOzyw="></script>
-<script src="js/tickets-render.js" integrity="sha256-BOSRy6n9UPAX9+vyc9h/8F5wUJufM7lGH9sIkIhi0iE="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-1BcvsuKH0JKZly2FapB9syTxDylcHkV00DcA7hRWadA="></script>
+<script src="js/tickets-render.js" integrity="sha256-C+sBpxHsXWOJwKnqH8bvZbqS05SLze0HqGCAFgxeivQ="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-K3HjjKqB3SpHEg8pd2pdgqO5LAQEDLYVT2s8d7Yy0K0="></script>
 <script src="js/boot-590f04f90e3ea020.js" integrity="sha256-WQ8E+Q4+oCDsJbyY5B33Wnpnci9Gh0HBNSRlnfBE2hU="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-oIkeWze9XCtGxgo9/iw9WJoimbhhxdMGyiYjnZdGQrI="></script>
-<script src="js/runtime-guard.js" integrity="sha256-t3BgAovixz8xLEo/k9TEv7PdDsr90B8qVzdr+YJEP8o="></script>
+<script src="app.js" integrity="sha256-YCu+zOeLGgmYWjzUFKD1T3TAoCAYXePr+Z71FswCloc="></script>
+<script src="js/runtime-guard.js" integrity="sha256-gfppl9VHfB5Xgb9wGmU9Z5KTOjBKZhG1elNs5XX/+4M="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
 <script src="js/boot-fd453147ffac51fc.js" integrity="sha256-/UUxR/+sUfzsA1CQXNRWp8muqNTA+V6/cDFna8qoPbU="></script>
@@ -905,7 +905,7 @@
 <script src="js/security-runtime-v65-9.js" integrity="sha256-tVTY7TdZS1eh/pC7X+hVN8Ux8pD4f21nLMMRm2hXbbE="></script>
 <script src="js/telegram-backup-reliability-v65-13.js" integrity="sha256-fjnn0P64tUA3cjEwTC+/8USHCIsCpMvRsU31XqTOzfU="></script>
 <script src="js/security-dom-final-v65-18.js" integrity="sha256-D6AwhjknxMEVf4VCOPvL+JzlpfIAK8u+7K8AlPOAkz4="></script>
-<script src="js/backup-system.js" integrity="sha256-IFwNav0ZdsziOaJepjOgtLX7js9m2OLMqqd8hM2qnmk="></script>
+<script src="js/backup-system.js" integrity="sha256-ee0ZLlB0wFtq97K3vLwhsYxNqulAly18/fmeebYZVm0="></script>
 <script src="js/monthly-drive-backup.js" integrity="sha256-GuuDwM1Gq1Um4T1x4r12Hp1JeLBvd7BUm5bkfiKipQ4="></script>
 <script src="js/restore-from-sheets.js" integrity="sha256-2ENuQ1CgTImI9persqA/1In0CUKHeiglPQtEnGpuc+Y="></script>
 <script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>
