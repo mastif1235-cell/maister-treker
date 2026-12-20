@@ -12,7 +12,7 @@
   const MAX_LEGACY_DATA_URL_CHARS=16*1024*1024;
   const enc=new TextEncoder(),dec=new TextDecoder();
   function bytesToBase64(bytes){let out='';for(let i=0;i<bytes.length;i+=0x8000)out+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));return btoa(out);}
-  function base64ToBytes(value){const text=String(value||'');if(!text||!/^[A-Za-z0-9+/]+={0,2}$/.test(text))throw new Error('BAD_BASE64');const raw=atob(text);return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+  function base64ToBytes(value){const text=String(value||'');if(!text||!/^[A-Za-z0-9+/]+={0,2}$/.test(text))throw new Error('BAD_BASE64');const raw=atob(text),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;}
   function hasUnsafeKeys(value,depth=0,seen=new Set()){if(depth>24)return true;if(value===null||typeof value!=='object')return false;if(seen.has(value))return false;seen.add(value);for(const key of Object.keys(value)){if(key==='__proto__'||key==='prototype'||key==='constructor'||hasUnsafeKeys(value[key],depth+1,seen))return true;}return false;}
   function isPlainObject(value){if(!value||typeof value!=='object'||Array.isArray(value))return false;const proto=Object.getPrototypeOf(value);return proto===Object.prototype||proto===null;}
   function hasOversizedDataUrl(value){
@@ -390,26 +390,59 @@ if(typeof window!=='undefined'){
     }
     saveDailyBackupIndex(index.slice(0,DAILY_BACKUP_MAX));localStorage.removeItem('autoBackupSlots');
   }
+  async function mtBuildFullRecoveryArchive(password,strict=false){
+    if((typeof loadPendingTicketsFallback==='function'&&loadPendingTicketsFallback())||
+       (typeof hasConfirmedShiftsFallback==='function'&&hasConfirmedShiftsFallback()))throw new Error('RECOVERY_PENDING');
+    if(typeof syncEngine!=='undefined')await syncEngine?.write;
+    const tools=typeof toolsExportData==='function'?toolsExportData():{};
+    const payload=mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),
+      tickets:mtBackupSafeExport(tickets),shifts:mtBackupSafeExport(shifts),settings:securitySanitizeSettingsForBackup(settings),
+      diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[])});
+    if(strict&&(!payload.syncJournal?.records||!Array.isArray(payload.tickets)||!Array.isArray(payload.shifts)||
+      !Array.isArray(tools.networkPoints)||!Array.isArray(tools.diagnostics)||!settings||
+      typeof securityStripSystemSecrets!=='function'))throw new Error('RECOVERY_PENDING');
+    const owners=payload.networkPoints.map(p=>({photos:p.photoKeys?.length?p.photoKeys:(p.photoKey?[p.photoKey]:[])}));
+    const photos=await collectLocalPhotoData(payload.tickets.concat(owners));
+    if(strict&&photos.missingPhotos)throw new Error('MISSING_PHOTOS');
+    payload.photoData=photos.photoData;
+    if(!MTBackupSystem.validatePayload(payload))throw new Error('ARCHIVE_INVALID');
+    return {envelope:await MTBackupSystem.encrypt(payload,password),missingPhotos:photos.missingPhotos};
+  }
+  globalThis.mtStartMonthlyDriveBackup=ready=>{
+    const stateKey='__monthlyPrivateDriveBackupV1';
+    globalThis.MTMonthlyDriveBackup?.start({
+      ready:()=>ready()&&!syncEngine?.state?.restorePaused,
+      hasPassword:async()=>!!(await mtBackupVaultRead()),
+      read:async()=>{
+        try{
+          const [key,record]=await Promise.all([mtBackupVaultStoredKey(),backupDbGet(stateKey)]);
+          if(!key||!record)return null;
+          const value=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv},key,record.ciphertext);
+          return JSON.parse(new TextDecoder().decode(value));
+        }catch(_e){return null;}
+      },
+      write:async state=>{
+        try{
+          const key=await mtBackupVaultStoredKey();if(!key)return false;
+          const iv=crypto.getRandomValues(new Uint8Array(12));
+          const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(state)));
+          return await backupDbPut(stateKey,{iv,ciphertext});
+        }catch(_e){return false;}
+      },
+      remove:()=>backupDbDelete(stateKey),
+      archive:async()=>{
+        const password=await mtBackupVaultRead();if(!password)throw new Error('PASSWORD_REQUIRED');
+        const {envelope}=await mtBuildFullRecoveryArchive(password,true);
+        return new Blob([JSON.stringify(envelope)],{type:'application/json'});
+      }
+    });
+  };
   exportJsonBackup=async function(opts={}){
     const password=await mtBackupPasswordForExport();if(!password)return;
     try{
-      if((typeof loadPendingTicketsFallback==='function'&&loadPendingTicketsFallback())||
-         (typeof hasConfirmedShiftsFallback==='function'&&hasConfirmedShiftsFallback())){
-        showToast('Спершу завершіть аварійне збереження заявок або змін. Копію не створено.');return;
-      }
-      if(typeof syncEngine!=='undefined')await syncEngine?.write;
-      const tools=typeof toolsExportData==='function'?toolsExportData():{};
-      const payload=mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),
-        tickets:mtBackupSafeExport(tickets),shifts:mtBackupSafeExport(shifts),settings:securitySanitizeSettingsForBackup(settings),
-        diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[])});
-      const photos=await collectLocalPhotoData(payload.tickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]));
-      payload.photoData=photos.photoData;
-      if(!MTBackupSystem.validatePayload(payload)){
-        showToast('Копію не створено: дані або фото перевищують межі архіву. Нічого не видалено.');return;
-      }
-      const envelope=await MTBackupSystem.encrypt(payload,password);
+      const {envelope,missingPhotos}=await mtBuildFullRecoveryArchive(password);
       const name=`master-tracker-backup-${localDateKey(new Date())}-encrypted.json`;
-      const detail=photos.missingPhotos?` Не знайдено фото: ${photos.missingPhotos}. Їх немає в копії.`:'';
+      const detail=missingPhotos?` Не знайдено фото: ${missingPhotos}. Їх немає в копії.`:'';
       if(!opts.share){mtBackupDownload(envelope,name);showToast('🔐 Бекап зашифровано.'+detail);return;}
       openModal('Зберегти зашифровану копію',`<p>Передайте файл на Google Диск або інший пристрій. Пароль зберігайте окремо.${detail}</p>
         <div class="row wrap"><button type="button" class="btn btn-accent" id="sendRecoveryFileBtn">Поділитися файлом</button>
@@ -424,6 +457,8 @@ if(typeof window!=='undefined'){
         download.onclick=()=>{mtBackupDownload(envelope,name);closeModal();showToast('Файл завантажено. Перенесіть його за межі телефону.');};
       }});
     }catch(error){
+      if(error?.message==='RECOVERY_PENDING'){showToast('Спершу завершіть аварійне збереження заявок або змін. Копію не створено.');return;}
+      if(error?.message==='ARCHIVE_INVALID'){showToast('Копію не створено: дані або фото перевищують межі архіву. Нічого не видалено.');return;}
       globalThis.MTSafeError?.reportError?.(error,{scope:'backup-export'});showToast('Не вдалося створити зашифрований бекап');
     }
   };

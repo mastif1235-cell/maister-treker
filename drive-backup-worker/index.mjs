@@ -1,0 +1,146 @@
+import { createHash } from 'node:crypto';
+import { createPersonalOauth, marker } from './personal-oauth.mjs';
+const SCOPE='https://www.googleapis.com/auth/drive.file';
+const DRIVE='https://www.googleapis.com/drive/v3';
+const UPLOAD='https://www.googleapis.com/upload/drive/v3/files';
+const CHUNK=4*1024*1024, MAX=220*1024*1024;
+const filePattern=/^[A-Za-z0-9_-]{10,150}$/;
+const sessionPattern=/^[A-Za-z0-9_.-]{10,3600}$/;
+const monthPattern=/^20[0-9]{2}-(0[1-9]|1[0-2])$/;
+const kind='maister-tracker-encrypted-full-v1';
+const fail=(status,code)=>{throw Object.assign(new Error(code),{status,code});};
+const part=(override={})=>({redirect:'manual',signal:AbortSignal.timeout(55000),...override});
+const bearer=token=>({Authorization:'Bearer '+token});
+async function parse(request){
+  if(!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||''))fail(400,'REQUEST');
+  // Read at most one small request before parsing; all uploads use the chunk route.
+  const reader=request.body?.getReader();
+  if(!reader)fail(400,'REQUEST');
+  let total=0;const pieces=[];
+  for(;;){const {done,value}=await reader.read();if(done)break;
+    total+=value.byteLength;if(total>1024){await reader.cancel();fail(413,'REQUEST');}pieces.push(value);}
+  try{return JSON.parse(await new Blob(pieces).text());}catch(_e){fail(400,'REQUEST');}
+}
+async function token(fetcher,env){
+  if(!env.DRIVE_CLIENT_ID||!env.DRIVE_CLIENT_SECRET||!env.DRIVE_REFRESH_TOKEN)fail(503,'AUTH');
+  const res=await fetcher('https://oauth2.googleapis.com/token',part({
+    method:'POST',body:new URLSearchParams({client_id:env.DRIVE_CLIENT_ID,client_secret:env.DRIVE_CLIENT_SECRET,
+      refresh_token:env.DRIVE_REFRESH_TOKEN,grant_type:'refresh_token'})
+  }));
+  if(!res.ok)fail(res.status>=500?502:401,'AUTH');
+  const t=await res.json();
+  if((t.scope!==SCOPE&&!(env.sealedExactGrant===true&&t.scope==null))||t.token_type?.toLowerCase()!=='bearer'||typeof t.access_token!=='string'||!t.access_token)fail(401,'AUTH');
+  return t.access_token;
+}
+async function driveFolder(fetcher,id,access){
+  if(!filePattern.test(id||''))fail(503,'FOLDER');
+  const r=await fetcher(DRIVE+'/files/'+id+'?fields=id,mimeType,shared,ownedByMe,trashed,appProperties,capabilities(canAddChildren)',part({headers:bearer(access)}));
+  if(!r.ok)fail(409,'FOLDER');
+  const f=await r.json();
+  if(f.appProperties?.purpose!==marker||f.id!==id||f.mimeType!=='application/vnd.google-apps.folder'||f.ownedByMe!==true||f.shared!==false||f.trashed!==false||f.capabilities?.canAddChildren!==true)fail(409,'FOLDER');
+}
+async function check(fetcher,folder,access,meta){
+  const r=await fetcher(DRIVE+'/files/'+meta.id+'?fields=id,size,parents,trashed,shared,ownedByMe,appProperties',part({headers:bearer(access)}));
+  if(r.status===404)return {saved:false};
+  if(!r.ok)fail(502,'DRIVE');
+  const f=await r.json(),size=Number(f.size);
+  if(f.id!==meta.id||!f.parents?.includes(folder)||f.trashed!==false||f.shared!==false||f.ownedByMe!==true||
+    f.appProperties?.kind!==kind||f.appProperties?.month!==meta.month||
+    !Number.isSafeInteger(size)||size<1||size>MAX)fail(409,'UNCONFIRMED');
+  return {saved:true,id:f.id,size};
+}
+async function uploadChunk(request,fetcher,personal,env){
+  const id=request.headers.get('x-upload-id')||'', value=request.headers.get('x-upload-range')||'';
+  const match=/^bytes (\d{1,9})-(\d{1,9})\/(\d{1,9})$/.exec(value);
+  if(!sessionPattern.test(id)||!match)fail(400,'REQUEST');
+  const [start,end,total]=match.slice(1).map(Number);
+  const length=end-start+1;
+  if(start%CHUNK||length<1||length>CHUNK||end>=total||total>MAX||(end+1!==total&&length!==CHUNK))fail(400,'REQUEST');
+  if(request.headers.get('content-length')&&Number(request.headers.get('content-length'))!==length)fail(400,'REQUEST');
+  const reader=request.body?.getReader();if(!reader)fail(400,'REQUEST');
+  const bytes=new Uint8Array(length);let offset=0;
+  for(;;){const {done,value:piece}=await reader.read();if(done)break;
+    if(offset+piece.byteLength>length){await reader.cancel();fail(413,'REQUEST');}
+    bytes.set(piece,offset);offset+=piece.byteLength;}
+  if(offset!==length)fail(400,'REQUEST');
+  const destination=await personal.uploadUrl(env,id);
+  const r=await fetcher(destination,part({method:'PUT',headers:{'Content-Range':value,'Content-Type':'application/json'},body:bytes}));
+  if(r.status===308&&end+1<total){
+    if(r.headers.get('range')!=='bytes=0-'+end)fail(409,'UNCONFIRMED');
+    return{next:end+1};
+  }
+  if(!r.ok||end+1!==total)fail(502,'DRIVE');
+  const f=await r.json();if(!filePattern.test(f.id||''))fail(409,'UNCONFIRMED');
+  return{id:f.id};
+}
+export function createHandler(fetcher=fetch){
+  const personal=createPersonalOauth(fetcher);
+  return async (request,env)=>{
+    if(!env.OAUTH_CALLBACK||!env.APP_ORIGIN)return new Response(null,{status:503});
+    const oauthResponse=await personal.handle(request,env);
+    if(oauthResponse)return oauthResponse;
+    const origin=request.headers.get('origin');
+    const cors=origin&&origin===env.APP_ORIGIN?{'Access-Control-Allow-Origin':origin}:null;
+    const reply=(status,body)=>new Response(body==null?null:JSON.stringify(body),{status,headers:{
+      ...cors,'Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json'
+    }});
+    if(!cors)return reply(403,{code:'AUTH'});
+    const {pathname,search}=new URL(request.url);
+    if(search||!['/verify','/allocate','/check','/begin','/chunk','/oauth/prepare','/month'].includes(pathname))return reply(404,{code:'REQUEST'});
+    if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors,'Vary':'Origin',
+      'Access-Control-Allow-Methods':'POST, PUT','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Upload-Id, X-Upload-Range, X-Drive-Grant','Access-Control-Max-Age':'600'}});
+    if(request.method!==(pathname==='/chunk'?'PUT':'POST'))return reply(405,{code:'REQUEST'});
+    {
+      const raw=request.headers.get('authorization')||'';
+      if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(raw))return reply(401,{code:'AUTH'});
+      env={...env,deviceHash:createHash('sha256').update(raw.slice(7)).digest('base64url')};
+    }
+    try{
+      if(pathname==='/oauth/prepare')return reply(200,await personal.prepare(env));
+      try{
+        const grant=await personal.credentials(env,request.headers.get('x-drive-grant'));
+        env={...env,DRIVE_REFRESH_TOKEN:grant.refresh,DRIVE_FOLDER_ID:grant.folder,sealedExactGrant:true};
+      }catch(_){return reply(401,{code:'AUTH'});}
+      if(pathname==='/chunk')return reply(200,await uploadChunk(request,fetcher,personal,env));
+      const meta=await parse(request),folder=env.DRIVE_FOLDER_ID;
+      if(!meta||typeof meta!=='object')fail(400,'REQUEST');
+      if((pathname==='/begin'||pathname==='/check')&&(!filePattern.test(meta.id||'')||!monthPattern.test(meta.month||'')))fail(400,'REQUEST');
+      if(pathname==='/begin'&&(!Number.isSafeInteger(meta.size)||meta.size<=0||meta.size>MAX))fail(400,'REQUEST');
+      const access=await token(fetcher,env);
+      await driveFolder(fetcher,folder,access);
+      if(pathname==='/verify')return reply(200,{ready:true});
+      if(pathname==='/allocate'){
+        const r=await fetcher(DRIVE+'/files/generateIds?count=1&space=drive',part({headers:bearer(access)}));if(!r.ok)fail(502,'DRIVE');
+        const id=(await r.json()).ids?.[0];if(!filePattern.test(id||''))fail(502,'DRIVE');return reply(200,{id});
+      }
+      if(pathname==='/month'){
+        if(!monthPattern.test(meta.month||''))fail(400,'REQUEST');
+        const query=new URLSearchParams({spaces:'drive',pageSize:'1',orderBy:'createdTime desc',
+          q:"'"+folder+"' in parents and trashed=false and appProperties has { key='kind' and value='"+kind+"' } and appProperties has { key='month' and value='"+meta.month+"' }",
+          fields:'files(id,createdTime),nextPageToken,incompleteSearch'});
+        const list=await fetcher(DRIVE+'/files?'+query,part({headers:bearer(access)}));
+        if(!list.ok)fail(502,'DRIVE');
+        const items=await list.json();
+        if(items.incompleteSearch||!Array.isArray(items.files))fail(409,'UNCONFIRMED');
+        if(!items.files.length&&!items.nextPageToken)return reply(200,{saved:false});
+        const latest=items.files[0];
+        if(!filePattern.test(latest?.id||'')||!Number.isFinite(Date.parse(latest.createdTime)))fail(409,'UNCONFIRMED');
+        const saved=await check(fetcher,folder,access,{id:latest.id,month:meta.month});
+        if(!saved.saved)fail(409,'UNCONFIRMED');
+        return reply(200,{...saved,when:latest.createdTime});
+      }
+      if(pathname==='/check')return reply(200,await check(fetcher,folder,access,meta));
+      const name='master-tracker-full-'+meta.month+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'-encrypted.json';
+      const r=await fetcher(UPLOAD+'?uploadType=resumable&fields=id,size',part({method:'POST',
+        headers:{...bearer(access),'Content-Type':'application/json','X-Upload-Content-Type':'application/json','X-Upload-Content-Length':String(meta.size)},
+        body:JSON.stringify({id:meta.id,name,parents:[folder],appProperties:{kind,month:meta.month}})
+      }));
+      if(!r.ok)fail(502,'DRIVE');
+      const u=new URL(r.headers.get('location')||'');
+      const session=u.searchParams.get('upload_id');
+      if(u.origin!=='https://www.googleapis.com'||u.pathname!=='/upload/drive/v3/files'||!sessionPattern.test(session||''))fail(502,'DRIVE');
+      return reply(200,{upload:await personal.uploadSession(env,u.href)});
+    }catch(e){return e?.status&&typeof e.code==='string'?reply(e.status,{code:e.code}):reply(502,{code:'DRIVE'});}
+  };
+}
+export default{fetch:createHandler()};

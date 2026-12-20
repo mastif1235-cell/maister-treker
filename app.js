@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.40 · 2026-12-18';
+const APP_VERSION = 'v92.41 · 2026-12-19';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9217';
+globalThis.MTAppRuntimeRevision = 'runtime-9218';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -367,8 +367,10 @@ async function init(){
   bindToolsScreen();
   bindSettingsScreen();
 
+  let fullTicketsRead=false;
   try{
-    await loadTicketsFromIdb(); // підвантажує заявки з IndexedDB (з одноразовою міграцією зі старого localStorage) — має відбутись ДО міграції фото
+    await loadTicketsFromIdb();
+    fullTicketsRead=!!ticketsDb&&!ticketsStorageDegraded; // підвантажує заявки з IndexedDB (з одноразовою міграцією зі старого localStorage) — має відбутись ДО міграції фото
   }catch(loadError){
     globalThis.MTSafeError?.reportError?.(loadError,{scope:'tickets-load',userMessage:'Не вдалося прочитати локальну базу заявок.'});
     try{ const fallbackLegacy=loadJSON('tickets',[]); if(Array.isArray(fallbackLegacy)) tickets=fallbackLegacy; }catch(_legacyError){}
@@ -465,6 +467,7 @@ async function init(){
   window.addEventListener('offline', renderSyncQueueBanner);
   // Stage 2D: довідник адрес для AI — надсилаємо лише якщо є непередані зміни
   if(typeof mtDirectorySyncBoot==='function'){ try{ mtDirectorySyncBoot(); }catch(_e){} }
+  globalThis.mtStartMonthlyDriveBackup?.(()=>fullTicketsRead&&!ticketsStorageDegraded&&!!photoDb&&!!backupDb&&!!syncEngine?.state?.records&&!syncEngine.restoreBlocked&&MTSingleWriterLock.canWrite());
   // Маркер завершення init(): використовують браузерні E2E-тести (e2e/) і
   // діагностика, щоб відрізнити «застосунок ще ініціалізується» від «готовий».
   globalThis.performance?.mark?.('mt-ready');

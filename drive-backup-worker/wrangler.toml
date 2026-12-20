@@ -1,0 +1,12 @@
+name = "maister-tracker-backup"
+main = "index.mjs"
+compatibility_date = "2026-12-20"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+[observability]
+enabled = false
+[vars]
+APP_ORIGIN = "https://mastif1235-cell.github.io"
+OAUTH_RETURN = "https://mastif1235-cell.github.io/maister-treker/index.html"
+OAUTH_CALLBACK = "https://maister-tracker-backup.mastif1235.workers.dev/oauth/callback"

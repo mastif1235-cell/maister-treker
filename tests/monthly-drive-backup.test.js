@@ -1,0 +1,141 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {create}=require('../js/monthly-drive-backup.js');
+const backup=require('../js/backup-system.js');
+const origin='https://mastif1235-cell.github.io',key='K'.repeat(43),folder='folder_0123456789';
+const env={APP_ORIGIN:origin,OAUTH_CALLBACK:'https://test.invalid/oauth/callback',OAUTH_RETURN:origin+'/maister-treker/index.html',DRIVE_CLIENT_ID:'test',DRIVE_CLIENT_SECRET:'test'};
+const fakePayload={app:'master-tracker',backupVersion:6,tickets:[{id:'fixture'}],shifts:[{id:'shift'}],settings:{},
+  networkPoints:[{id:'point',lat:48,lng:35}],photoData:{'idb:ticket':'data:image/png;base64,YQ==','idb:point':'data:image/png;base64,Yg=='}};
+const kind='maister-tracker-encrypted-full-v1';
+const j=(x,status=200)=>Response.json(x,{status});
+async function harness(){
+  const {createHandler}=await import('../drive-backup-worker/index.mjs');
+  const files=new Map();let pending;let seq=0,allocated=0,chunkCalls=0,lost=false,online=true,ready=true,writeOK=true;
+  let now=new Date(2026,11,19,12),state={key},data;
+  const privateFolder={id:folder,mimeType:'application/vnd.google-apps.folder',shared:false,ownedByMe:true,trashed:false,capabilities:{canAddChildren:true},appProperties:{purpose:'mt-private-backups-v1'}};
+  const remote=async(url,opts)=>{
+    assert.equal(opts.redirect,'manual');
+    const u=new URL(url);
+    if(u.hostname==='oauth2.googleapis.com')return j({scope:'https://www.googleapis.com/auth/drive.file',token_type:'Bearer',access_token:'mock',refresh_token:'synthetic'});
+    if(u.pathname==='/drive/v3/files/'+folder)return j(privateFolder);
+    if(u.pathname==='/drive/v3/files'){
+      const q=u.searchParams.get('q');
+      if(q.includes('purpose'))return j({files:[privateFolder]});
+      return j({files:[...files.values()].filter(f=>q.includes(f.appProperties.month)).slice(-1)});
+    }
+    if(u.pathname.endsWith('/generateIds')){allocated++;return j({ids:['backup_id_'+ ++seq]});}
+    if(u.pathname=== '/upload/drive/v3/files' && opts.method==='POST'){
+      const metadata=JSON.parse(opts.body);
+      assert.deepEqual(metadata.parents,[folder]);assert.equal(metadata.appProperties.kind,kind);
+      pending={metadata,pieces:[]};
+      return new Response(null,{headers:{location:'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=test_session_987'}});
+    }
+    if(u.pathname=== '/upload/drive/v3/files' && opts.method==='PUT'){
+      chunkCalls++;pending.pieces.push(Buffer.from(opts.body));
+      const [,end,total]=/-(\d+)\/(\d+)/.exec(opts.headers['Content-Range']);
+      if(+end+1<+total)return new Response(null,{status:308,headers:{range:'bytes=0-'+end}});
+      data=Buffer.concat(pending.pieces);
+      files.set(pending.metadata.id,{...pending.metadata,createdTime:now.toISOString(),size:String(data.length),trashed:false,shared:false,ownedByMe:true});
+      assert.equal(+total,data.length);
+      return j({id:pending.metadata.id});
+    }
+    const f=files.get(u.pathname.split('/').at(-1));return f?j(f):j({},404);
+  };
+  const handle=createHandler(remote);
+  const authHeaders={origin,authorization:'Bearer '+key};
+  const launch=await (await handle(new Request('https://test.invalid/oauth/prepare',{method:'POST',headers:authHeaders}),env)).json();
+  const response=await handle(new Request(launch.url),env);
+  const oauthState=new URL(response.headers.get('location')).searchParams.get('state');
+  const done=await handle(new Request(env.OAUTH_CALLBACK+'?code=fake&state='+oauthState,{headers:{cookie:response.headers.get('set-cookie').split(';')[0]}}),env);
+  assert.equal(done.status,303);
+  state.grant=new URLSearchParams(new URL(done.headers.get('location')).hash.slice(1)).get('mtDriveGrant');
+  const request=async(path,body,k=key,method='POST',head={})=>{
+    const res=await handle(new Request('https://test.invalid'+path,{method,headers:{origin,authorization:'Bearer '+k,
+      'content-type':method==='PUT'?'application/octet-stream':'application/json',...head},body:method==='PUT'?body:JSON.stringify(body)}),env);
+    const json=await res.json();if(!res.ok)throw Object.assign(Error(json.code),json);
+    if(path==='/chunk'&&lost){lost=false;throw Error('network lost after write');}
+    return json;
+  };
+  const make=(archive)=>create({read:async()=>state,write:async s=>{if(writeOK)state=structuredClone(s);return writeOK;},
+    ready:()=>ready,online:()=>online,clock:()=>now,request,archive});
+  return{make,request,handle,files,privateFolder,change(opts){({online=online,ready=ready,writeOK=writeOK,lost=lost,now=now,state=state}=opts);},
+    get state(){return state;},get data(){return data;},get allocated(){return allocated;},get chunks(){return chunkCalls;}};
+}
+test('full encrypted archive reaches private Drive and decrypts, but only once in a month',async()=>{
+  const h=await harness();
+  const payload={...fakePayload,tickets:[{id:'fixture',note:'x'.repeat(3600000)}]};
+  const envelope=await backup.encrypt(payload,'test copy local password');
+  const app=h.make(async()=>new Blob([JSON.stringify(envelope)]));
+  assert.equal((await app.run()).month,'2026-12');
+  assert.equal(h.chunks,2);
+  assert.deepEqual(await backup.decrypt(JSON.parse(h.data),'test copy local password'),payload);
+  assert.equal(h.data.includes(Buffer.from('idb:point')),false);
+  await app.run();assert.equal(h.allocated,1);
+  h.change({now:new Date(2027,0,1,1)});await app.run();
+  assert.equal(h.files.size,2);assert.equal(h.state.last.month,'2027-01');
+});
+test('worker confirms an upload after lost acknowledgement without a duplicate or second upload',async()=>{
+  const h=await harness();let built=0;
+  const newApp=()=>h.make(async()=>{built++;return new Blob(['existing encrypted bytes']);});
+  h.change({lost:true});assert.equal(await newApp().run(),undefined);
+  assert.equal(h.state.last,undefined);assert.equal(h.files.size,1);
+  assert.equal((await newApp().run()).id,'backup_id_1');
+  assert.equal(built,1);assert.equal(h.allocated,1);assert.equal(h.chunks,1);
+});
+test('offline, degraded storage, missing photos and failed intent writes never upload',async()=>{
+  const h=await harness();const app=h.make(async()=>{throw Error('MISSING_PHOTOS');});
+  h.change({online:false});await app.run();
+  h.change({online:true,ready:false});await app.run();
+  h.change({ready:true});await app.run();
+  assert.match(app.status().notice,/фото/);assert.equal(h.allocated,0);
+  h.change({writeOK:false});await h.make(async()=>new Blob(['test bytes'])).run();
+  assert.equal(h.chunks,0);assert.equal(h.files.size,0);
+});
+test('unapproved origin, wrong device key and missing or shared folder are refused',async()=>{
+  const h=await harness();
+  const req=(o,k)=>new Request('https://test.invalid/verify',{method:'POST',headers:{origin:o,authorization:'Bearer '+k,'x-drive-grant':h.state.grant,'content-type':'application/json'},body:'{}'});
+  assert.equal((await h.handle(req('https://other.invalid',key),env)).status,403);
+  assert.equal((await h.handle(req(origin,'J'.repeat(43)),env)).status,401);
+  h.privateFolder.shared=true;
+  assert.equal((await h.handle(req(origin,key),env)).status,409);
+  h.privateFolder.shared=false;
+  delete h.privateFolder.appProperties;
+  assert.equal((await h.handle(req(origin,key),env)).status,409);
+});
+test('after reconnect a verified file for this month suppresses another automatic upload',async()=>{
+  const h=await harness();
+  const file=await h.make(async()=>new Blob(['synthetic'])).run();
+  h.change({state:{key,grant:h.state.grant}});
+  const again=await h.make(async()=>{throw Error('must not rebuild');}).run();
+  assert.equal(again.id,file.id);assert.equal(h.allocated,1);
+});
+
+test('interrupted first chunk reuses the assigned ID after reconnect and manual saves still work',async()=>{
+  const h=await harness(),bytes=new Blob([new Uint8Array(5*1024*1024)]);
+  h.change({lost:true});
+  const app=h.make(async()=>bytes);
+  await app.run();
+  assert.equal(h.state.last,undefined);
+  assert.equal(h.files.size,0);
+  const id=h.state.pending.id;
+  h.change({online:false});app.clearNotice();await app.run();
+  assert.equal(h.chunks,1);
+  h.change({online:true});await Promise.all([app.run(),app.run()]);
+  assert.equal(h.state.last.id,id);assert.equal(h.files.size,1);
+  assert.equal(h.allocated,1);assert.equal(h.state.pending,null);
+  await app.run();assert.equal(h.files.size,1);
+  await app.run({manual:true});assert.equal(h.files.size,2);
+  await app.run();assert.equal(h.files.size,2);
+});
+test('locking while building the archive prevents any upload until unlock',async()=>{
+  const h=await harness();
+  let first=true;
+  const app=h.make(async()=>{
+    if(first){h.change({ready:false});first=false;}
+    return new Blob(['mock ciphertext']);
+  });
+  await app.run();assert.equal(h.allocated,0);
+  await app.run();assert.equal(h.files.size,0);
+  h.change({ready:true});await app.run();
+  assert.equal(h.files.size,1);
+});
