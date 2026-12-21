@@ -45,7 +45,7 @@
       node.id=id;
       if(type==='style'){node.rel='stylesheet';node.href=mapAssetUrl(path);}
       else{node.src=mapAssetUrl(path);node.async=true;}
-      node.onload=()=>resolve(node);node.onerror=()=>reject(new Error(`MAP_RUNTIME_LOAD_FAILED:${path}`));
+      node.onload=()=>resolve(node);node.onerror=()=>{node.remove();reject(new Error(`MAP_RUNTIME_LOAD_FAILED:${path}`));};
       (doc.head||doc.documentElement).appendChild(node);
     }).catch(error=>{mapRuntimeLoads.delete(id);throw error;});
     mapRuntimeLoads.set(id,loaded);return loaded;
@@ -229,11 +229,19 @@
     if(node)node.classList.toggle('hidden',!visible);
   }
   async function addOfflineBaseLayer(targetMap,statusNode,emptyStateNode){
+    const pm=await loadPmtiles();
+    if(!pm?.PMTiles||!pm?.FileSource)throw new Error('PMTILES_LIBRARY_UNAVAILABLE');
     const stored=await root.MTOfflineMap?.archive?.();
     if(!stored){setStatus(statusNode,'Для цієї області офлайн-карта ще не завантажена. Маркери доступні без підкладки.');setOfflineEmptyState(emptyStateNode,true);return null;}
     const header=stored.info.header||{};
+    if(Number(header.tileType)===1){
+      setStatus(statusNode,'Векторна офлайн-карта потребує MapLibre/WebGL2. Резервний Leaflet показує лише маркери.');
+      setOfflineEmptyState(emptyStateNode,false);
+      return null;
+    }
+    if(![2,3,4,5].includes(Number(header.tileType))||typeof pm.leafletRasterLayer!=='function')throw new Error('UNSUPPORTED_OFFLINE_RASTER');
     const bounds=root.L.latLngBounds([[header.minLat,header.minLon],[header.maxLat,header.maxLon]]);
-    const layer=root.pmtiles.leafletRasterLayer(stored.archive,{
+    const layer=pm.leafletRasterLayer(stored.archive,{
       minZoom:header.minZoom,maxNativeZoom:header.maxZoom,maxZoom:19,bounds,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     });
@@ -439,7 +447,7 @@
     addBaseLayer(mountedMap,statusNode,options.baseMode,options.emptyStateNode||null).then(layer=>{
       if(map===mountedMap){tileLayer=layer;addLayerSwitcher(mountedMap,statusNode);}
       else if(layer){layer.remove();}
-    }).catch(()=>setStatus(statusNode,'Офлайн-підкладку не вдалося відкрити. Маркери не змінено.'));
+    }).catch(error=>{if(map===mountedMap){root.MTSafeError?.reportError?.(error,{scope:'leaflet-offline-base'});setStatus(statusNode,'Офлайн-підкладку не вдалося відкрити. Маркери не змінено.');}});
     categories.forEach(category=>groups.set(category,root.L.layerGroup()));
     const bounds=[];
     objects.forEach(item=>{
@@ -508,7 +516,7 @@
       if(statusNode){statusNode.textContent='Завантаження карти…';statusNode.classList.remove('hidden');}
       (requestedEngine(options)==='maplibre'?loadMapLibreAdapter():loadLeaflet())
         .then(retry)
-        .catch(()=>loadLeaflet().then(retry).catch(()=>{if(statusNode){statusNode.textContent='Модуль карти не завантажився. Координати можна вказати вручну.';statusNode.classList.remove('hidden');}}));
+        .catch(()=>loadLeaflet().then(()=>{if(!cancelled&&container.isConnected)active=mountPicker(container,{...options,engine:'leaflet'});}).catch(()=>{if(statusNode){statusNode.textContent='Модуль карти не завантажився. Координати можна вказати вручну.';statusNode.classList.remove('hidden');}}));
       return pending;
     };
     if(requestedEngine(options)==='maplibre'){

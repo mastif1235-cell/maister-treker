@@ -232,3 +232,53 @@ test('offline-map: near-expiry fetch failure renews once; second failure pauses 
     const [expired,fresh]=p.requests.slice(-2);expect(expired.range).toBe(`bytes=${checkpoint}-`);expect(fresh.range).toBe(expired.range);expect(fresh.ifMatch).toBe('"fixture-v1"');expect(fresh.signature).not.toBe(expired.signature);
   }finally{await p.close();}
 });
+
+test('cold offline start opens downloaded vector map without warmed HTTP cache',async({page,context,appEnv})=>{
+  await page.setViewportSize({width:390,height:844});
+  const data=fixture({addressDetail:true});
+  const initialSession=await context.newCDPSession(page);
+  await initialSession.send('Network.enable');
+  await initialSession.send('Network.setCacheDisabled',{cacheDisabled:true});
+  // Verify install-time cache before any app code can lazily fetch the modules.
+  require('node:fs').writeFileSync(require('node:path').join(appEnv.dir,'cache-bootstrap.html'),'<!doctype html><title>Cache bootstrap</title>');
+  await page.goto(appEnv.url+'/cache-bootstrap.html');
+  await page.evaluate(async()=>{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;});
+  expect(await page.evaluate(async()=>{
+    const files=['./js/map-marker-renderer.js','./js/offline-map-download-core.js'];
+    return (await Promise.all(files.map(async file=>(await caches.match(file))?null:file))).filter(Boolean);
+  })).toEqual([]);
+  await gotoApp(page,appEnv.url);
+  await waitServiceWorkerCacheReady(page);
+  await page.evaluate(async encoded=>{
+    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    await MTMapAssets.loadPmtiles();
+    await MTOfflineMap.install(new File([Uint8Array.from(bytes)],'test.pmtiles'),null,{areaId:'test-dnipro'});
+    toolsNetworkPoints=[MTToolsCore.normalizeNetworkPoint({id:'cold-map-point',name:'Тестова точка',type:'FOB',city:'Дніпро',lat:48.45,lng:34.98})];
+    toolsSaveNetworkPoints();
+  },data.bytes.toString('base64'));
+  // Do not open either map screen before switching off the network.
+  await context.setOffline(true);
+  await page.close();
+  const cold=await context.newPage();
+  await cold.setViewportSize({width:390,height:844});
+  const session=await context.newCDPSession(cold);
+  await session.send('Network.enable');
+  await session.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await cold.goto(appEnv.url+'/index.html',{waitUntil:'domcontentloaded'});
+  await cold.waitForFunction(()=>window.__mtAppInitDone===true,null,{timeout:15000});
+  await cold.evaluate(()=>{MTOfflineMap.setMode('offline');});
+  await cold.click('.tab-btn[data-tab="tools"]');
+  await cold.locator('[data-tools-view="map"]').click({timeout:4500});
+  try{
+    await cold.waitForFunction(()=>window.MTToolsMapLibreAdapter?.getMap()?.getSource('mt-offline'),null,{timeout:6500});
+  }catch(error){
+    console.log('COLD_OFFLINE_MAP:',await cold.locator('#toolsMapStatus').textContent());
+    throw error;
+  }
+  await cold.evaluate(center=>MTToolsMapLibreAdapter.getMap().jumpTo({center,zoom:17}),require('../tests/fixtures/dnipro-address-tile.json').viewCenter);
+  await cold.waitForFunction(()=>{
+    const map=MTToolsMapLibreAdapter.getMap();
+    return map.isStyleLoaded()&&map.queryRenderedFeatures({layers:['mt-offline-house-numbers']}).length>0&&map.queryRenderedFeatures({layers:['mt-offline-road-labels-local']}).length>0;
+  },null,{timeout:15000});
+  await cold.waitForFunction(()=>MTToolsMapLibreAdapter.getMap().getStyle().sources['mt-objects']?.data?.features?.some(f=>f.properties.label==='Тестова точка'));
+});
