@@ -1,0 +1,36 @@
+'use strict';
+const {test,expect,gotoApp,waitAppReady,waitServiceWorkerCacheReady,createTicketViaUi}=require('./app-test');
+
+test('Kyiv 2026 to 2027: previous tickets survive midnight, new save and offline restart',async({context,page,appEnv})=>{
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/,r=>r.abort());
+  await page.clock.setFixedTime(new Date('2026-12-31T23:59:30+02:00'));
+  const errors=await gotoApp(page,appEnv.url);
+  await waitServiceWorkerCacheReady(page);
+  const disk=()=>page.evaluate(async()=> (await ticketsDbRead()).value);
+  const cards=name=>page.locator('#ticketList .ticket-card',{hasText:name});
+  await createTicketViaUi(page,'Synthetic December');
+  const december=await disk();
+  expect(december).toHaveLength(1);
+  expect(december[0].date).toBe('31.12.2026');
+  await page.clock.setFixedTime(new Date('2027-01-01T00:00:30+02:00'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  expect(await page.evaluate(()=>currentTicketDate)).toBe('01.01.2027');
+  await expect(cards('Synthetic December')).toHaveCount(0);
+  await createTicketViaUi(page,'Synthetic January');
+  const both=await disk();
+  expect(both).toHaveLength(2);
+  expect(both).toContainEqual(december[0]);
+  expect(both.find(t=>t.clientName==='Synthetic January').date).toBe('01.01.2027');
+  expect(new Set(both.map(t=>t.id)).size).toBe(2);
+  await context.setOffline(true);
+  await page.reload();await waitAppReady(page);
+  await expect(cards('Synthetic January')).toHaveCount(1);
+  await expect(page.locator('#cleanupReminderOverlay')).toBeVisible();
+  await page.click('#cleanupReminderLaterBtn');
+  await page.click('#prevDayBtn');
+  await expect(cards('Synthetic December')).toHaveCount(1);
+  await page.click('#nextDayBtn');
+  await expect(cards('Synthetic January')).toHaveCount(1);
+  expect(await disk()).toEqual(both);
+  expect(errors).toEqual([]);
+});

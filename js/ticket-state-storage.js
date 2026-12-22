@@ -4,21 +4,123 @@ const PENDING_TICKETS_FALLBACK_KEY = 'pendingTicketsFallback';
 let pendingTicketsConflict = false;
 let pendingTicketsFallbackWarningShown = false;
 
-function loadPendingTicketsFallback(){
+let ticketPrimarySnapshot=null;
+let pendingTicketIntentId=null;
+let legacyTicketIntent=null;
+const ticketCopy=rows=>JSON.parse(JSON.stringify(rows));
+function ticketIndex(rows){
+  const map=new Map();
+  for(const row of rows){
+    if(!row||row.id==null||!String(row.id)||map.has(String(row.id)))return null;
+    map.set(String(row.id),row);
+  }
+  return map;
+}
+function ticketEmergencyRecord(){
   try{
-    const fallback = JSON.parse(localStorage.getItem(PENDING_TICKETS_FALLBACK_KEY));
-    return Array.isArray(fallback) ? fallback : null;
-  }catch(e){ return null; }
+    const raw=localStorage.getItem(PENDING_TICKETS_FALLBACK_KEY);
+    if(raw==null)return null;
+    const data=JSON.parse(raw);
+    if(Array.isArray(data))return {rows:data};
+    if(data?.version===2&&Array.isArray(data.rows)&&Array.isArray(data.changes))return data;
+  }catch(_){}
+  return {invalid:true,rows:[]};
+}
+function loadPendingTicketsFallback(){
+  return ticketEmergencyRecord()?.rows||null;
+}
+function ticketEmergencyMatches(entry){
+  const saved=ticketEmergencyRecord();
+  if(!entry.id||!saved||saved.invalid)return false;
+  if(saved.intentId===entry.id)return true;
+  // v1 carried no intent id. Only an exact match can supply a baseline.
+  if(!saved.version&&Array.isArray(entry.before)&&JSON.stringify(saved.rows)===JSON.stringify(entry.after)){
+    legacyTicketIntent=entry;
+    return true;
+  }
+  return false;
+}
+function ticketDelta(before,after){
+  const a=ticketIndex(before),b=ticketIndex(after);
+  if(!a||!b)throw Error('TICKET_ID_CONFLICT');
+  const changes=[];
+  for(const id of new Set([...a.keys(),...b.keys()])){
+    if(JSON.stringify(a.get(id))!==JSON.stringify(b.get(id)))changes.push({id,prior:a.get(id)??null});
+  }
+  return changes;
+}
+async function ticketCommitCleanup(intentId){
+  if(pendingTicketsConflict)return;
+  const storage=globalThis.MTSyncJournalStorage||globalThis.syncEngine?.storage;
+  for(const id of new Set([pendingTicketIntentId,intentId])){
+    if(id&&typeof clearRecoveredDraft==='function')clearRecoveredDraft(id);
+    if(id&&storage?.finishRecovery)await storage.finishRecovery(id);
+  }
+  pendingTicketIntentId=null;
+  localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
+  pendingTicketsFallbackWarningShown=false;
+}
+async function ticketChooseVersion(id,primary,rescue){
+  if(typeof openConfirmModal!=='function')return 'later';
+  const describe=t=>t?[t.date,t.type,String(t.content||'').slice(0,100)].filter(Boolean).join(' · ')||'наявна':'немає (видалення)';
+  const message='ID '+id+'\nОсновна: '+describe(primary)+'\nАварійна: '+describe(rescue);
+  if(await openConfirmModal({title:'Версії заявки відрізняються',message,confirmLabel:rescue?'Взяти аварійну':'Підтвердити видалення',cancelLabel:'Інші варіанти',danger:true}))return 'rescue';
+  if(await openConfirmModal({title:'Залишити основну версію?',message:message+'\nАварійну версію буде відкинуто після запису.',confirmLabel:'Залишити основну',cancelLabel:'Вирішити пізніше',danger:true}))return 'primary';
+  return 'later';
+}
+async function ticketRecoverSnapshot(primary,saved){
+  tickets=ticketCopy(primary);
+  pendingTicketsConflict=true;
+  const main=ticketIndex(primary),extra=ticketIndex(saved.rows);
+  const warn=()=>showPendingTicketsFallbackWarning('⚠️ Є невирішені версії заявок. Аварійну копію збережено. Відкрийте застосунок знову для звірки.');
+  if(saved.invalid||!main||!extra||globalThis.MTSingleWriterLock?.canWrite?.()===false)return warn();
+  try{
+    const journal=await globalThis.MTSyncJournalStorage?.load?.();
+    // Old arrays have no baseline. Never infer deletion from absence in them.
+    const changes=saved.changes||saved.rows.map(t=>({id:String(t.id)}));
+    const seen=new Set();
+    for(const {id,prior} of changes){
+      if(typeof id!=='string'||seen.has(id)||(prior!=null&&String(prior.id)!==id))return warn();
+      seen.add(id);
+      const current=main.get(id),next=extra.get(id);
+      if(JSON.stringify(current)===JSON.stringify(next))continue;
+      const row=journal?.records?.['ticket:'+id];
+      const deleted=row?.tombstone||[row?.head,row?.tail].some(x=>x?.action==='deleteTicket');
+      const clean=prior!==undefined&&JSON.stringify(current??null)===JSON.stringify(prior)&&!(next&&deleted);
+      const choice=clean?'rescue':await ticketChooseVersion(id,current,next);
+      if(choice==='later')return warn();
+      if(choice==='rescue'){
+        if(next)main.set(id,next);else main.delete(id);
+      }
+    }
+    tickets=Array.from(main.values());
+    pendingTicketIntentId=saved.intentId||null;
+    pendingTicketsConflict=false;
+    if(await ticketPersistSnapshot())await ticketCommitCleanup();
+    else showPendingTicketsFallbackWarning('⚠️ Аварійні дані відкрито. Копію збережено до успішного запису.');
+  }catch(_){pendingTicketsConflict=true;warn();}
+}
+function ticketPersistSnapshot(){
+  const snapshot=ticketCopy(tickets);
+  return ticketsDbPut(snapshot).then(ok=>{
+    if(ok)ticketPrimarySnapshot=snapshot;
+    return ok;
+  });
 }
 function showPendingTicketsFallbackWarning(message){
   if(pendingTicketsFallbackWarningShown) return;
   pendingTicketsFallbackWarningShown = true;
   showToast(message);
 }
-function savePendingTicketsFallback(){
+function savePendingTicketsFallback(intentId){
   if(pendingTicketsConflict) return false;
   try{
-    localStorage.setItem(PENDING_TICKETS_FALLBACK_KEY, JSON.stringify(tickets));
+    const id=intentId||pendingTicketIntentId;
+    const value=ticketPrimarySnapshot===null?tickets:{
+      version:2,rows:tickets,changes:ticketDelta(ticketPrimarySnapshot,tickets),intentId:id
+    };
+    localStorage.setItem(PENDING_TICKETS_FALLBACK_KEY,JSON.stringify(value));
+    pendingTicketIntentId=id;
     showPendingTicketsFallbackWarning('⚠️ Локальна база не записалася в IndexedDB. Дані тимчасово збережено в аварійній копії.');
     return true;
   }catch(e){
@@ -44,47 +146,25 @@ async function loadTicketsFromIdb(){
     return;
   }
   const stored = read && read.status==='ok' ? read.value : undefined;
-  const pendingFallback = loadPendingTicketsFallback();
-  const hasPendingFallbackTickets = Array.isArray(pendingFallback);
-  pendingTicketsConflict = hasPendingFallbackTickets && !!stored?.length &&
-    JSON.stringify(stored)!==JSON.stringify(pendingFallback);
-  if(Array.isArray(stored) && stored.length > 0){
-    tickets = stored;
-    if(hasPendingFallbackTickets) showPendingTicketsFallbackWarning('⚠️ Є аварійна копія заявок, але основна база також містить дані. Автоматичне відновлення не виконано, щоб не перезаписати новіші зміни.');
-    return;
-  }
-  if(Array.isArray(stored) && hasPendingFallbackTickets){
-    tickets = pendingFallback;
-    if(await ticketsDbPut(tickets)){
-      localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
-      pendingTicketsFallbackWarningShown = false;
-    }else{
-      showPendingTicketsFallbackWarning('⚠️ Не вдалося відновити аварійну копію в IndexedDB. Дані лишаються в пам’яті — не закривайте застосунок.');
+  const fallback=ticketEmergencyRecord();
+  const legacy=Array.isArray(stored)?null:loadJSON('tickets',[]);
+  const primary=Array.isArray(stored)?stored:(Array.isArray(legacy)?legacy:[]);
+  ticketPrimarySnapshot=read?.status==='ok'?ticketCopy(primary):null;
+  if(fallback){
+    if(read?.status!=='ok'){
+      pendingTicketsConflict=true;
+      tickets=primary.length?primary:fallback.rows;
+      showPendingTicketsFallbackWarning('Основна база недоступна. Аварійну копію збережено для звірки.');
+      return;
     }
-    return;
-  }
-  const legacy = loadJSON('tickets', []);
-  // Не порівнюємо legacy і fallback автоматично: заявки не мають надійної
-  // позначки часу останнього редагування. Старий сценарій міграції лишається
-  // пріоритетним, а аварійна копія зберігається для ручного розбору конфлікту.
-  if(hasPendingFallbackTickets && Array.isArray(legacy) && legacy.length){
-    pendingTicketsConflict = true;
-    tickets = legacy;
-    if(await ticketsDbPut(tickets)) localStorage.removeItem('tickets');
-    showPendingTicketsFallbackWarning('⚠️ Є аварійна копія і legacy-база заявок. Автоматичне об’єднання не виконано, щоб не втратити новіші зміни.');
-    return;
-  }
-  if(hasPendingFallbackTickets){
-    tickets = pendingFallback;
-    if(await ticketsDbPut(tickets)){
-      localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
-      pendingTicketsFallbackWarningShown = false;
-    }else{
-      showPendingTicketsFallbackWarning('⚠️ Не вдалося відновити аварійну копію в IndexedDB. Дані лишаються в пам’яті — не закривайте застосунок.');
+    if(legacyTicketIntent&&!fallback.version&&JSON.stringify(fallback.rows)===JSON.stringify(legacyTicketIntent.after)){
+      fallback.changes=ticketDelta(legacyTicketIntent.before,fallback.rows);
+      fallback.intentId=legacyTicketIntent.id;
     }
-    return;
+    return ticketRecoverSnapshot(primary,fallback);
   }
-  tickets = Array.isArray(legacy) ? legacy : [];
+  tickets=primary;
+  if(Array.isArray(stored))return;
   // Legacy-копію можна прибрати лише після підтвердженого запису в IndexedDB.
   // Якщо сховище недоступне або заповнене, вона лишається страховкою на
   // наступний запуск замість безповоротної втрати всієї старої бази.
@@ -120,6 +200,7 @@ function saveTickets(reportId){
   const intent=storage?.finishRecovery && !pendingTicketsConflict && !loadPendingTicketsFallback() &&
     !(typeof isTicketsStorageDegraded==='function' && isTicketsStorageDegraded())
     ? {kind:'save',id:MTSyncEngineRuntime.uuid(),reportId,before,after} : null;
+  if(intent&&typeof bindDraftSaveIntent==='function')bindDraftSaveIntent(intent);
   const journalPersist=syncEngine ? syncEngine.recordDiff('ticket',before,after,intent,changed) : Promise.resolve();
   // Журнал не записався: локальні дані все одно зберігаємо, але знімок
   // синхронізації НЕ рухаємо — інакше різниця загубилась би назавжди.
@@ -139,11 +220,8 @@ function saveTickets(reportId){
     try{ globalThis.MTSafeError?.reportError?.(error,{scope:'tickets-journal'}); }catch(_reportError){}
     return ticketsStorePersistSafely();
   }).then(async ok=>{
-    const saved=ok || savePendingTicketsFallback();
-    if(intent && saved)await storage.finishRecovery(intent.id);
-    if(!ok)return saved;
-    if(!pendingTicketsConflict) localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
-    pendingTicketsFallbackWarningShown = false;
+    if(!ok)return savePendingTicketsFallback(intent?.id);
+    await ticketCommitCleanup(intent?.id);
     return true;
   }).catch(error=>{
     // saveTickets викликають ~12 місцями як fire-and-forget. будь-який
@@ -164,10 +242,9 @@ function saveTicketsLocalOnly(){
   try{
   if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn()) return Promise.resolve(false);
   const persist=ticketsStorePersistSafely();
-  return persist.then(ok=>{
+  return persist.then(async ok=>{
     if(!ok) return savePendingTicketsFallback();
-    if(!pendingTicketsConflict) localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
-    pendingTicketsFallbackWarningShown = false;
+    await ticketCommitCleanup();
     return true;
   }).catch(error=>{
     // Та сама гарантія «без необроблених реєкцій», що й у saveTickets().
@@ -186,8 +263,8 @@ function saveTicketsLocalOnly(){
    лише підтверджене читання відкриває запис. Інакше — аварійна копія. */
 function ticketsStorePersistSafely(){
   const gateAvailable=(typeof isTicketsStorageDegraded==='function' && typeof ticketsStorageRecoverRead==='function');
-  if(!gateAvailable || !isTicketsStorageDegraded()) return ticketsDbPut(tickets);
+  if(!gateAvailable || !isTicketsStorageDegraded()) return ticketPersistSnapshot();
   // false → викликнач обробить це як звичайну невдачу запису: збереже аварійну
   // копію НЕ тут, а у своєму `.then(ok)`, і не видалить її тим самим одразу.
-  return ticketsStorageRecoverRead().then(recovered=> recovered ? ticketsDbPut(tickets) : Promise.resolve(false));
+  return ticketsStorageRecoverRead().then(recovered=> recovered ? ticketPersistSnapshot() : Promise.resolve(false));
 }

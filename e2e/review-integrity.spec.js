@@ -46,7 +46,7 @@ test('archived lines survive editing, reload and reporting',async({page})=>{
   expect(result.onu).toBe(0);
 });
 
-test('a second save preserves divergent recovery data and missing ACK stays unconfirmed',async({page})=>{
+test('a second save preserves recovered tickets and missing ACK stays unconfirmed',async({page})=>{
   await page.evaluate(async()=>{
     const record=id=>({...blankTicketObject(),id,date:'01.12.2026',time:'12:00',payment:'Готівка'});
     tickets=[record('A')];
@@ -66,8 +66,38 @@ test('a second save preserves divergent recovery data and missing ACK stays unco
     await saveTickets();
   });
   await reload(page);
-  expect(await page.evaluate(()=>[tickets[0].note,loadPendingTicketsFallback().map(t=>t.id),
-    isEntitySynced('ticket','A')])).toEqual(['offline edit',['A','B'],false]);
+  expect(await page.evaluate(async()=>[tickets[0].note,tickets.map(t=>t.id),
+    (await ticketsDbRead()).value.map(t=>[t.id,t.note||'']),loadPendingTicketsFallback(),
+    isEntitySynced('ticket','A')])).toEqual(['offline edit',['A','B'],[['A','offline edit'],['B','']],null,false]);
+});
+
+test('a second save preserves a genuinely divergent emergency version until the user decides',async({page})=>{
+  const original=await page.evaluate(async()=>{
+    const record=id=>({...blankTicketObject(),id,date:'01.12.2026',time:'12:00',payment:'Готівка'});
+    tickets=[record('A'),record('B')];
+    await saveTickets();
+    const put=ticketsDbPut;
+    ticketsDbPut=async()=>false;
+    tickets[1].content='emergency B';
+    await saveTickets();
+    ticketsDbPut=put;
+    const rows=(await ticketsDbRead()).value;
+    rows[1].content='new primary B';
+    if(!await ticketsDbPut(rows))throw Error('fixture write failed');
+    return localStorage.getItem('pendingTicketsFallback');
+  });
+  expect(original).toBeTruthy();
+  for(let i=0;i<2;i++){
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByText('Інші варіанти',{exact:true}).click({timeout:10000});
+    await page.getByText('Вирішити пізніше',{exact:true}).click({timeout:10000});
+    await page.waitForFunction(()=>window.__mtAppInitDone===true);
+    expect(await page.evaluate(()=>localStorage.getItem('pendingTicketsFallback'))).toBe(original);
+    expect(await page.evaluate(()=>loadPendingTicketsFallback().map(t=>t.id))).toEqual(['A','B']);
+    expect(await page.evaluate(()=>tickets[1].content)).toBe('new primary B');
+    if(!i)expect(await page.evaluate(async()=>{tickets[0].note='QA';return saveTickets()})).toBe(true);
+  }
+  expect(await page.evaluate(()=>tickets[0].note)).toBe('QA');
 });
 
 test('replacement failure keeps original photo, quota failure rejects enqueue',async({page})=>{

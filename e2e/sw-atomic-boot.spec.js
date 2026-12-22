@@ -12,15 +12,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect, gotoApp, waitServiceWorkerCacheReady, waitAppReady, readSwCacheName, readBootAssets, inspectBootCache } = require('./app-test');
 
-test('SW-atomic: 404 на обов\'язковому скрипті не активує нову версію і не руйнує стару (B/C/E)', async ({ page, appEnv }) => {
+for(const missing of ['bundle','map'])test(`SW-atomic: 404 на обов’язковому скрипті ${missing} не активує нову версію і не руйнує стару (B/C/E)`,  async ({ page, appEnv }) => {
   const errors = await gotoApp(page, appEnv.url);
   const oldCache = await waitServiceWorkerCacheReady(page);
 
   // «Ломаем» обов'язковий boot-скрипт: сервер честно віддає 404 на нього,
   // і випускаємо оновлення з новим CACHE_NAME.
   const bootAssets = await readBootAssets(page);
-  const brokenScript = bootAssets.find(asset => /^\/js\/boot-[a-f0-9]+\.js$/.test(asset));
-  expect(brokenScript, 'index.html loads a required boot bundle').toBeTruthy();
+  const brokenScript = missing==='map'?'/js/tools-map-maplibre.js':bootAssets.find(asset => /^\/js\/boot-[a-f0-9]+\.js$/.test(asset));
+  expect(brokenScript, 'required runtime script exists').toBeTruthy();
+  if(missing==='map')bootAssets.push(brokenScript);
   fs.rmSync(path.join(appEnv.dir, brokenScript));
   const unavailable = await page.request.get(appEnv.url + brokenScript);
   expect(unavailable.status()).toBe(404);
@@ -69,8 +70,9 @@ test('SW-atomic: відсутній лінивий runtime-актив не бл�
   const errors = await gotoApp(page, appEnv.url);
   const oldCache = await waitServiceWorkerCacheReady(page);
 
-  // Лінивий актив (динамічний import() карти) відсутній — boot він не потребує.
-  fs.rmSync(path.join(appEnv.dir, 'js', 'tools-map-maplibre.js'));
+  // QR is optional. The offline map module is now required and covered above.
+  fs.rmSync(path.join(appEnv.dir, 'qrcode.js'));
+  expect((await page.request.get(appEnv.url+'/qrcode.js')).status()).toBe(404);
   const swPath = path.join(appEnv.dir, 'sw.js');
   const swSource = fs.readFileSync(swPath, 'utf8');
   const newName = readSwCacheName(swPath) + '-lazy-missing';

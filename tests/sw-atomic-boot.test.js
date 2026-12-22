@@ -34,10 +34,12 @@ function parseBootAssets(html){
   }
   return [...assets];
 }
-const bootAssets=parseBootAssets(indexHtml);
+const maps=Array.from(source.match(/const MAP_RUNTIME_ASSETS\s*=\s*\[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g),m=>m[1]);
+for(const path of ['./js/tools-map-maplibre.js','./vendor/maplibre/maplibre-gl.mjs','./vendor/leaflet/leaflet.js'])assert.ok(maps.includes(path));
+const bootAssets=[...new Set([...parseBootAssets(indexHtml),...maps])];
 const requiredBundle=bootAssets.find(asset=>/^\.\/js\/boot-[0-9a-f]+\.js$/.test(asset));
 assert.ok(requiredBundle,'exercise an actual script bundle referenced by index.html');
-const lazyAssets=['./js/tools-map-maplibre.js','./vendor/maplibre/maplibre-gl.mjs','./qrcode.js'];
+const lazyAssets=['./qrcode.js'];
 
 /* Статична стійкість: кожен boot-актив index.html має бути і в CORE_ASSETS,
    інакше прекеш його навіть не спробує завантажити (розсинхрон списків). */
@@ -180,6 +182,14 @@ function makeCaches({network,failures={},offline=false}){
     await assert.rejects(()=>worker.fire('install'),error=>error.message.startsWith('MT_BOOT_RUNTIME_INCOMPLETE:')&&error.message.includes(requiredBundle),'C: 404 на обов\'язковому скрипті так само відхиляє install');
     assert.equal(env.log.skipWaiting,0,'C: skipWaiting НЕ викликався');
     assert.deepEqual([...env.stores.keys()],[OLD_CACHE],'C: старий робочий кеш не знищений');
+  }
+
+  for(const asset of maps){
+    const network=releaseBodies();delete network[asset];
+    const env=makeCaches({network});env.seed(OLD_CACHE,oldRelease());
+    await assert.rejects(()=>env.makeWorker(NEW_CACHE).fire('install'),e=>e.message.includes('MT_BOOT_RUNTIME_INCOMPLETE')&&e.message.includes(asset));
+    assert.equal(env.log.skipWaiting,0);
+    assert.deepEqual([...env.stores.keys()],[OLD_CACHE]);
   }
 
   /* ── D: ліниві runtime-активи недоступні → boot НЕ блокується ── */

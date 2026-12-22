@@ -32,7 +32,7 @@
     }
     return scan(value,0);
   }
-  function validatePayload(data){
+  function validatePayload(data,mode){
     if(!isPlainObject(data)||hasUnsafeKeys(data))return false;
     if(data.app&&data.app!=='master-tracker')return false;
     const validCollection=value=>Array.isArray(value)&&value.length<=MAX_ITEMS&&value.every(isPlainObject);
@@ -46,7 +46,12 @@
     if(data.dispatcherPending!==undefined&&(!validCollection(data.dispatcherPending)||data.dispatcherPending.length>10000||
         data.dispatcherPending.some(x=>typeof x.id!=='string'||x.id.length<1||x.id.length>128||
           !['upsert','delete'].includes(x.action)||!Number.isSafeInteger(x.version)||x.version<0)))return false;
-    try{if(enc.encode(JSON.stringify(data)).byteLength>MAX_PLAIN_BYTES)return false;}catch(_e){return false;}
+    let size;
+    try{size=enc.encode(JSON.stringify(data)).byteLength;}catch(_e){return false;}
+    if(size>MAX_PLAIN_BYTES){
+      if(mode==='export')throw new Error('BACKUP_TOO_LARGE');
+      return false;
+    }
     // Run only after the 120 MiB payload cap; that cap also bounds this depth-limited walk.
     if(hasOversizedDataUrl(data))return false;
     return Array.isArray(data.tickets)||Array.isArray(data.shifts)||isPlainObject(data.settings)||Array.isArray(data.diagnostics)||Array.isArray(data.networkPoints);
@@ -57,7 +62,7 @@
     try{const salt=base64ToBytes(value.salt),iv=base64ToBytes(value.iv),cipher=base64ToBytes(value.ciphertext);return salt.length===16&&iv.length===12&&cipher.length>=16&&cipher.length<=MAX_FILE_BYTES;}catch(_e){return false;}
   }
   async function derive(password,salt,iterations){const material=await crypto.subtle.importKey('raw',enc.encode(String(password)),{name:'PBKDF2'},false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
-  async function encrypt(payload,password){if(!validatePayload(payload))throw new Error('BAD_PAYLOAD');const plain=enc.encode(JSON.stringify(payload));if(plain.length>MAX_PLAIN_BYTES)throw new Error('BACKUP_TOO_LARGE');const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await derive(password,salt,ITERATIONS);const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain));return{format:FORMAT,version:VERSION,app:'master-tracker',algorithm:'AES-GCM-256',kdf:'PBKDF2-SHA256',iterations:ITERATIONS,salt:bytesToBase64(salt),iv:bytesToBase64(iv),ciphertext:bytesToBase64(cipher)};}
+  async function encrypt(payload,password){if(!validatePayload(payload,'export'))throw new Error('BAD_PAYLOAD');const plain=enc.encode(JSON.stringify(payload));if(plain.length>MAX_PLAIN_BYTES)throw new Error('BACKUP_TOO_LARGE');const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await derive(password,salt,ITERATIONS);const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain));return{format:FORMAT,version:VERSION,app:'master-tracker',algorithm:'AES-GCM-256',kdf:'PBKDF2-SHA256',iterations:ITERATIONS,salt:bytesToBase64(salt),iv:bytesToBase64(iv),ciphertext:bytesToBase64(cipher)};}
   async function decrypt(envelope,password){if(!validateEnvelope(envelope))throw new Error('BAD_ENVELOPE');const key=await derive(password,base64ToBytes(envelope.salt),Number(envelope.iterations));const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:base64ToBytes(envelope.iv)},key,base64ToBytes(envelope.ciphertext));if(plain.byteLength>MAX_PLAIN_BYTES)throw new Error('BACKUP_TOO_LARGE');const data=JSON.parse(dec.decode(plain));if(!validatePayload(data))throw new Error('BAD_PAYLOAD');return data;}
   return{FORMAT,VERSION,ITERATIONS,MAX_FILE_BYTES,MAX_PLAIN_BYTES,MAX_LEGACY_DATA_URL_CHARS,hasUnsafeKeys,validatePayload,validateEnvelope,encrypt,decrypt};
 });
@@ -238,6 +243,8 @@ if(typeof window!=='undefined'){
     if(!entry)return;
     let reportNotice='';
     if(entry.kind==='save'){
+      // The fallback may already include later edits. Resolve it once, without replaying delivery.
+      if(typeof ticketEmergencyMatches==='function'&&ticketEmergencyMatches(entry))return;
       const read=await ticketsDbRead();
       if(read.status!=='ok')throw new Error('RECOVERY_READ_FAILED');
       const current=JSON.stringify(read.value||[]);
@@ -245,7 +252,9 @@ if(typeof window!=='undefined'){
         if(current!==JSON.stringify(entry.before))throw new Error('RECOVERY_CONFLICT');
         if(!await ticketsDbPut(entry.after))throw new Error('RECOVERY_WRITE_FAILED');
       }
-      if(entry.reportId!=null){
+      if(typeof clearRecoveredDraft==='function')clearRecoveredDraft(entry.id);
+      // An already committed snapshot may have been delivered before the crash.
+      if(current!==JSON.stringify(entry.after)&&entry.reportId!=null){
         const ticket=entry.after.find(t=>String(t.id)===String(entry.reportId));
         try{
           const report=globalThis.MTDispatcherReport;
@@ -405,7 +414,7 @@ if(typeof window!=='undefined'){
     const photos=await collectLocalPhotoData(payload.tickets.concat(owners));
     if(strict&&photos.missingPhotos)throw new Error('MISSING_PHOTOS');
     payload.photoData=photos.photoData;
-    if(!MTBackupSystem.validatePayload(payload))throw new Error('ARCHIVE_INVALID');
+    if(!MTBackupSystem.validatePayload(payload,'export'))throw new Error('ARCHIVE_INVALID');
     return {envelope:await MTBackupSystem.encrypt(payload,password),missingPhotos:photos.missingPhotos};
   }
   globalThis.mtStartMonthlyDriveBackup=ready=>{
@@ -458,6 +467,7 @@ if(typeof window!=='undefined'){
       }});
     }catch(error){
       if(error?.message==='RECOVERY_PENDING'){showToast('Спершу завершіть аварійне збереження заявок або змін. Копію не створено.');return;}
+      if(error?.message==='BACKUP_TOO_LARGE'){showToast('Повна копія перевищує 120 МіБ до шифрування. Нову копію не створено. Попередню не змінено.');return;}
       if(error?.message==='ARCHIVE_INVALID'){showToast('Копію не створено: дані або фото перевищують межі архіву. Нічого не видалено.');return;}
       globalThis.MTSafeError?.reportError?.(error,{scope:'backup-export'});showToast('Не вдалося створити зашифрований бекап');
     }

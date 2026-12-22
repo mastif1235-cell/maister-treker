@@ -104,13 +104,51 @@ function hasUnsavedChanges(){
 /* ---- Автозбереження чернетки ---- */
 const DRAFT_KEY = 'ticketDraft';
 
+let draftTimer=null;
+let draftSaveIntent=null;
+function bindDraftSaveIntent(intent){
+  if(intent?.reportId==null||String(intent.reportId)!==String(editingTicketId)||!formTouchedByUser)return;
+  draftSaveIntent=intent.id;
+  saveDraftToLocalStorage();
+}
+function clearRecoveredDraft(id){
+  try{
+    const draft=JSON.parse(localStorage.getItem(DRAFT_KEY));
+    if(id&&draft?.saveIntent===id)localStorage.removeItem(DRAFT_KEY);
+  }catch(_){ /* Never discard an unreadable or unrelated draft. */ }
+}
+function stopDraftTimer(){
+  if(draftTimer!==null)clearTimeout(draftTimer);
+  draftTimer=null;
+}
+function bindDraftAutosave(){
+  const form=document.getElementById('calcForm');
+  const flush=()=>{
+    stopDraftTimer();
+    if(formTouchedByUser)saveDraftToLocalStorage();
+  };
+  function schedule(event){
+    // The save button bubbles after its handler has started the journal write.
+    if(event.target?.id==='saveTicketBtn')return;
+    draftSaveIntent=null;
+    stopDraftTimer();
+    draftTimer=setTimeout(flush,350);
+  }
+  for(const event of ['input','change','click'])form.addEventListener(event,schedule);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
+  window.addEventListener('pagehide',flush);
+}
 function saveDraftToLocalStorage(){
-  syncFormToState(); // NEW: без цього calcState міг лишатись застарілим (не оновлювався на кожне натискання клавіші) — автозбереження раз на 30с іноді записувало старі дані, а не те, що реально введено в полях
-  if(!hasUnsavedChanges()) return; // немає що зберігати — не смітимо сховище
-  if(!formTouchedByUser) return; // NEW: форму лише відкрили (можливо, з автопідстановкою з наряду/профілю) — руками ще нічого не вводили, це не "чернетка"
+  if(!formTouchedByUser||globalThis.MTSingleWriterLock?.canWrite?.()===false)return;
+  if(!draftSaveIntent)syncFormToState(); // NEW: без цього calcState міг лишатись застарілим (не оновлювався на кожне натискання клавіші) — автозбереження раз на 30с іноді записувало старі дані, а не те, що реально введено в полях
+  if(!hasUnsavedChanges()&&!mtHasEditingId()){
+    try{localStorage.removeItem(DRAFT_KEY);}catch(_){}
+    return;
+  }
   try{
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       ts: Date.now(),
+      saveIntent:draftSaveIntent||undefined,
       editingTicketId,
       state: calcState,
       // Потрібно після перезапуску відрізнити фото самої збереженої заявки
@@ -121,7 +159,10 @@ function saveDraftToLocalStorage(){
 }
 
 function clearDraft(){
-  localStorage.removeItem(DRAFT_KEY);
+  draftSaveIntent=null;
+  stopDraftTimer();
+  formTouchedByUser=false;
+  try{localStorage.removeItem(DRAFT_KEY);}catch(_){showToast('Не вдалося прибрати локальну чернетку.');}
 }
 
 // NEW: прибирає з IndexedDB фото, додані в поточному сеансі редагування,
@@ -1103,6 +1144,9 @@ async function saveTicketFromForm(e){
     await deleteUnreferencedTicketPhotos([{photos:prevPhotoKeys}],deletedTickets.concat(owners));
   }
   showToast(successMessage);
+  // Clear both drafts after durable save, before waiting on the report queue.
+  clearDraft();
+  if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
   // Independent report outbox starts only AFTER durable local persistence.
   // Its own bounded failures must never block the form or legacy sync.
   if(savedTicketRef){
@@ -1154,13 +1198,12 @@ async function saveTicketFromForm(e){
   if(savedTicketRef) backupTicketToTelegram(savedTicketRef); // NEW: фонова резервна копія тексту/фото в Telegram (не блокує збереження)
 
   currentTicketDate = calcState.date;
-  clearDraft();
-  if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
   resetCalcForm();
   appNavigationDrop('ticket-editor');
   returnAfterTicketEdit();
   renderTicketsScreen();
   }finally{
+    draftSaveIntent=null;
     saveBtn.disabled = false;
     saveBtn.textContent = saveBtnOriginalText;
   }

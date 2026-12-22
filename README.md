@@ -10,7 +10,7 @@
 python3 -m http.server 8080
 ```
 
-Для browser E2E потрібні Node.js 18+ та Chromium:
+Для browser E2E потрібні Node.js 22 (як у CI) та Chromium:
 
 ```sh
 npm ci

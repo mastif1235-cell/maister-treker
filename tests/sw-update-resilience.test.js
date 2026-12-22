@@ -44,7 +44,7 @@ function createSwHarness({addAllAttempts=()=>Promise.resolve(), addImpl=null}={}
     put:async()=>{},
     // v91.30 atomic boot: перевірка повноти читає index.html/manifest із НОВОГО
     // кешу; у цьому харнесті кеш «здоровий», тож верифікація проходить далі.
-    match:async request=>{const url=String(request&&request.url||request);return /(?:index\.html|manifest\.json|\/)$/.test(url)?{status:200,text:async()=>''}:null;}
+    match:async request=>{const url=String(request&&request.url||request);return state.added.includes(url)||state.addedIndividually.includes(url)?{status:200,text:async()=>''}:null;}
   };
   const context={
     console:{log(){},warn(){},error(){}},

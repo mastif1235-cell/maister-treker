@@ -139,3 +139,24 @@ test('locking while building the archive prevents any upload until unlock',async
   h.change({ready:true});await app.run();
   assert.equal(h.files.size,1);
 });
+
+test('120 MiB UTF-8 boundary preserves the last confirmed copy without allocating or sending',async()=>{
+  const h=await harness();
+  const last={month:'2026-11',id:'previous_file_id',when:'2026-11-10T00:00:00Z'};
+  h.change({state:{...h.state,last}});
+  const data={tickets:[{id:'уявна',note:''}]};
+  const limit=120*1024*1024;
+  data.tickets[0].note='x'.repeat(limit-Buffer.byteLength(JSON.stringify(data))-1);
+  assert.equal(backup.validatePayload(data),true);
+  data.tickets[0].note+='x';
+  assert.equal(backup.validatePayload(data),true);
+  data.tickets[0].note+='x';
+  assert.equal(backup.validatePayload(data),false);
+  const job=h.make(()=>backup.encrypt(data,'local fake password'));
+  await job.run();
+  assert.match(job.status().notice,/120 МіБ до шифрування/);
+  assert.deepEqual(h.state.last,last);
+  assert.equal(h.allocated,0);
+  assert.equal(h.chunks,0);
+  assert.equal(h.files.size,0);
+});
