@@ -7,6 +7,7 @@
 - `index.html`, `styles.css` — інтерфейс; `app.js` — основний стан, навігація й оркестрація; `js/` — модулі функцій. Порядок classic scripts є частиною контракту.
 - Заявки: `js/ticket-editor-domain.js` (чернетки, автозбереження при згортанні), `js/tickets-bindings.js`; диктування: `js/ticket-voice.js`; адресний довідник: `docs/STAGE2_ADDRESSBOOK.md`.
 - Зміни, наряди й локальне збереження: `js/storage-orchestration.js`, `js/ticket-state-storage.js` (аварійна копія і звірка при запуску); синхронізація: `js/sync-transport.js`, `js/sync-journal-storage.js`, `js/sync-full-push.js`.
+- Великі файли MTB2 — `js/backup-blocks.js`, `js/backup-writer.js`, `js/backup-system.js`, `js/monthly-drive-backup.js`, `drive-backup-worker/`. Формат, перевірки та локальний пакет для телефона — `docs/LARGE-BACKUP.md`.
 - Бекапи: `js/backup-storage.js`, реєстр у `docs/STORAGE.md`; секрети: `js/settings-secrets-vault.js`.
 - Карти: `js/map-marker-renderer.js`, `js/offline-map-storage.js`, `js/offline-map-download-core.js`, `docs/OFFLINE_MAP_DOWNLOAD.md`; зберігай MapLibre та Leaflet fallback.
 - AI: `mcp/`, `docs/AI-PROVIDERS.md`; зовнішні інтеграції — опційні, звичайна робота не залежить від AI чи мережі.

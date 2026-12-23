@@ -89,9 +89,11 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
         // ідемпотентно. Ack лише за точного збігу revision+fingerprint (це
         // саме наша мутація, не чужа правка); розбіжність за однакової
         // ревізії — конфлікт; «невідомо» — звичайний POST-шлях нижче.
-        if(item.attempted&&typeof this.transport.verifyStrict==='function'){
+        let verifiedPrevious=false;
+        if((item.attempted||item.restoreCheck)&&typeof this.transport.verifyStrict==='function'){
           let probe=null;
           try{probe=await this.transport.verifyStrict(item);}catch(_probeError){probe=null;}
+          verifiedPrevious=probe?.status==='previous'&&probe.state?.revision===item.revision-1;
           if(probe&&probe.state&&probe.status==='applied'){
             await this.commitReceipt(item,probe.state,true);
             this.resetBackoff();
@@ -102,6 +104,10 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
             failedEntities.add(key);
             return;
           }
+        }
+        // Never replay restored work when a receipt could have been lost.
+        if(item.restoreCheck&&!verifiedPrevious){
+          this.lastFailureCode='RESTORE_REVIEW';failedEntities.add(key);return;
         }
         const request=this.transport.send(item);
         const tracked=(async()=>{

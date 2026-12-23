@@ -24,6 +24,7 @@ function openPhotoDb(){
   });
 }
 function photoDbPut(key, dataUrl){
+  globalThis.mtPhotoChanges=(globalThis.mtPhotoChanges||0)+1;
   return new Promise((resolve)=>{
     if(!photoDb){ resolve(false); return; }
     try{
@@ -35,6 +36,7 @@ function photoDbPut(key, dataUrl){
   });
 }
 function photoDbDelete(key){
+  globalThis.mtPhotoChanges=(globalThis.mtPhotoChanges||0)+1;
   return new Promise((resolve)=>{
     if(!photoDb){ resolve(false); return; }
     try{

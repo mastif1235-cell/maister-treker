@@ -95,6 +95,8 @@
   "js/security-runtime-v65-9.js",
   "js/telegram-backup-reliability-v65-13.js",
   "js/security-dom-final-v65-18.js",
+  "js/offline-map-sha256.js",
+  "js/backup-blocks.js",
   "js/backup-system.js",
   "js/monthly-drive-backup.js",
   "js/restore-from-sheets.js",

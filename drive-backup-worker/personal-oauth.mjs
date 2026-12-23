@@ -66,13 +66,13 @@ export function createPersonalOauth(fetcher=fetch) {
         !/^[A-Za-z0-9_-]{10,150}$/.test(grant.folder||''))throw Error('Grant');
       return {refresh:grant.refresh,folder:grant.folder};
     },
-    async uploadSession(env,location) {
-      return seal(env,'mt-upload-v1',{location,device:env.deviceHash,folder:env.DRIVE_FOLDER_ID,exp:unix()+3600});
+    async uploadSession(env,location,archive=null) {
+      return seal(env,'mt-upload-v1',{location,archive,device:env.deviceHash,folder:env.DRIVE_FOLDER_ID,exp:unix()+(archive?6*86400:3600)});
     },
-    async uploadUrl(env,session) {
+    async uploadUrl(env,session,details=false) {
       const saved=await open(env,'mt-upload-v1',session);
       if(saved.device!==env.deviceHash||saved.folder!==env.DRIVE_FOLDER_ID||saved.exp<unix())throw Error('Session');
-      return saved.location;
+      return details?saved:saved.location;
     },
     async handle(request,env) {
       const url=new URL(request.url);

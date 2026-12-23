@@ -25,7 +25,7 @@ test('mobile settings save and confirm the real full archive against a synthetic
       case '/allocate':allocations++;json={id};break;
       case '/begin':month=req.postDataJSON().month;json={upload:'test_upload_session'};break;
       case '/chunk':sent=req.postDataBuffer();json={id};break;
-      case '/check':json={saved:!!sent,id,size:sent?.byteLength};break;
+      case '/check':json={saved:!!sent,id,size:sent?.byteLength,digest:sent&&require('node:crypto').createHash('sha256').update(sent).digest('hex')};break;
       default:throw Error('unexpected mock route');
     }
     return route.fulfill({json,headers:cors});
@@ -74,7 +74,9 @@ test('mobile settings save and confirm the real full archive against a synthetic
   expect(new URL(page.url()).hash).toBe('');
   expect(sent.toString()).not.toContain('Synthetic Name');
   expect(sent.toString()).not.toContain(key);
-  const saved=await page.evaluate(async({pw,raw})=>MTBackupSystem.decrypt(JSON.parse(raw),pw),{pw,raw:sent.toString()});
+  const photoData={};
+  const saved=await require('../js/backup-blocks').read(new Blob([sent]),pw,()=>true,(id,url)=>{photoData[id]=url;});
+  saved.photoData=photoData;
   expect(saved.tickets[0].id).toBe('monthly-ticket');
   expect(saved.shifts[0].hours).toBe(7);
   expect(saved.networkPoints[0].id).toBe('monthly-point');

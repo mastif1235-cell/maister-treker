@@ -3,7 +3,8 @@ import { createPersonalOauth, marker } from './personal-oauth.mjs';
 const SCOPE='https://www.googleapis.com/auth/drive.file';
 const DRIVE='https://www.googleapis.com/drive/v3';
 const UPLOAD='https://www.googleapis.com/upload/drive/v3/files';
-const CHUNK=4*1024*1024, MAX=220*1024*1024;
+const CHUNK=4*1024*1024, MAX=1024**3+65536, LEGACY=220*1024*1024;
+const digestPattern=/^[a-f0-9]{64}$/;
 const filePattern=/^[A-Za-z0-9_-]{10,150}$/;
 const sessionPattern=/^[A-Za-z0-9_.-]{10,3600}$/;
 const monthPattern=/^20[0-9]{2}-(0[1-9]|1[0-2])$/;
@@ -40,31 +41,37 @@ async function driveFolder(fetcher,id,access){
   if(f.appProperties?.purpose!==marker||f.id!==id||f.mimeType!=='application/vnd.google-apps.folder'||f.ownedByMe!==true||f.shared!==false||f.trashed!==false||f.capabilities?.canAddChildren!==true)fail(409,'FOLDER');
 }
 async function check(fetcher,folder,access,meta){
-  const r=await fetcher(DRIVE+'/files/'+meta.id+'?fields=id,size,parents,trashed,shared,ownedByMe,appProperties',part({headers:bearer(access)}));
+  const r=await fetcher(DRIVE+'/files/'+meta.id+'?fields=id,size,sha256Checksum,parents,trashed,shared,ownedByMe,appProperties',part({headers:bearer(access)}));
   if(r.status===404)return {saved:false};
   if(!r.ok)fail(502,'DRIVE');
   const f=await r.json(),size=Number(f.size);
   if(f.id!==meta.id||!f.parents?.includes(folder)||f.trashed!==false||f.shared!==false||f.ownedByMe!==true||
     f.appProperties?.kind!==kind||f.appProperties?.month!==meta.month||
     !Number.isSafeInteger(size)||size<1||size>MAX)fail(409,'UNCONFIRMED');
+  if(f.appProperties.format==='MTB2'){
+    if(!digestPattern.test(f.sha256Checksum)||f.appProperties.digest!==f.sha256Checksum)fail(409,'UNCONFIRMED');
+    return {saved:true,id:f.id,size,digest:f.sha256Checksum};
+  }
   return {saved:true,id:f.id,size};
 }
 async function uploadChunk(request,fetcher,personal,env){
   const id=request.headers.get('x-upload-id')||'', value=request.headers.get('x-upload-range')||'';
-  const match=/^bytes (\d{1,9})-(\d{1,9})\/(\d{1,9})$/.exec(value);
+  const match=/^bytes (\d{1,10})-(\d{1,10})\/(\d{1,10})$/.exec(value);
   if(!sessionPattern.test(id)||!match)fail(400,'REQUEST');
   const [start,end,total]=match.slice(1).map(Number);
   const length=end-start+1;
-  if(start%CHUNK||length<1||length>CHUNK||end>=total||total>MAX||(end+1!==total&&length!==CHUNK))fail(400,'REQUEST');
+  if(length<1||length>CHUNK||end>=total||total>MAX||(end+1!==total&&length!==CHUNK))fail(400,'REQUEST');
   if(request.headers.get('content-length')&&Number(request.headers.get('content-length'))!==length)fail(400,'REQUEST');
+  const session=await personal.uploadUrl(env,id,true);
+  if(session.archive?total!==session.archive.size:(total>LEGACY||start%CHUNK))fail(400,'REQUEST');
   const reader=request.body?.getReader();if(!reader)fail(400,'REQUEST');
   const bytes=new Uint8Array(length);let offset=0;
   for(;;){const {done,value:piece}=await reader.read();if(done)break;
     if(offset+piece.byteLength>length){await reader.cancel();fail(413,'REQUEST');}
     bytes.set(piece,offset);offset+=piece.byteLength;}
   if(offset!==length)fail(400,'REQUEST');
-  const destination=await personal.uploadUrl(env,id);
-  const r=await fetcher(destination,part({method:'PUT',headers:{'Content-Range':value,'Content-Type':'application/json'},body:bytes}));
+  const destination=session.location;
+  const r=await fetcher(destination,part({method:'PUT',headers:{'Content-Range':value,'Content-Type':session.archive?'application/octet-stream':'application/json'},body:bytes}));
   if(r.status===308&&end+1<total){
     if(r.headers.get('range')!=='bytes=0-'+end)fail(409,'UNCONFIRMED');
     return{next:end+1};
@@ -86,7 +93,7 @@ export function createHandler(fetcher=fetch){
     }});
     if(!cors)return reply(403,{code:'AUTH'});
     const {pathname,search}=new URL(request.url);
-    if(search||!['/verify','/allocate','/check','/begin','/chunk','/oauth/prepare','/month'].includes(pathname))return reply(404,{code:'REQUEST'});
+    if(search||!['/verify','/allocate','/check','/begin','/chunk','/oauth/prepare','/month','/position'].includes(pathname))return reply(404,{code:'REQUEST'});
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors,'Vary':'Origin',
       'Access-Control-Allow-Methods':'POST, PUT','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Upload-Id, X-Upload-Range, X-Drive-Grant','Access-Control-Max-Age':'600'}});
     if(request.method!==(pathname==='/chunk'?'PUT':'POST'))return reply(405,{code:'REQUEST'});
@@ -102,10 +109,29 @@ export function createHandler(fetcher=fetch){
         env={...env,DRIVE_REFRESH_TOKEN:grant.refresh,DRIVE_FOLDER_ID:grant.folder,sealedExactGrant:true};
       }catch(_){return reply(401,{code:'AUTH'});}
       if(pathname==='/chunk')return reply(200,await uploadChunk(request,fetcher,personal,env));
+      if(pathname==='/position'){
+        const id=request.headers.get('x-upload-id')||'';
+        if(!sessionPattern.test(id))fail(400,'REQUEST');
+        let session;
+        try{session=await personal.uploadUrl(env,id,true);}catch{return reply(200,{expired:true});}
+        if(!session.archive)fail(400,'REQUEST');
+        const {size}=session.archive;
+        const result=await fetcher(session.location,part({method:'PUT',headers:{'Content-Range':'bytes */'+size},body:new Uint8Array(0)}));
+        if([404,410].includes(result.status))return reply(200,{expired:true});
+        if(result.ok)return reply(200,{next:size});
+        if(result.status!==308)fail(502,'DRIVE');
+        const range=result.headers.get('range');
+        if(!range)return reply(200,{next:0});
+        const match=/^bytes=0-(\d{1,10})$/.exec(range);
+        if(!match||Number(match[1])>=size)fail(409,'UNCONFIRMED');
+        return reply(200,{next:Number(match[1])+1});
+      }
       const meta=await parse(request),folder=env.DRIVE_FOLDER_ID;
       if(!meta||typeof meta!=='object')fail(400,'REQUEST');
       if((pathname==='/begin'||pathname==='/check')&&(!filePattern.test(meta.id||'')||!monthPattern.test(meta.month||'')))fail(400,'REQUEST');
       if(pathname==='/begin'&&(!Number.isSafeInteger(meta.size)||meta.size<=0||meta.size>MAX))fail(400,'REQUEST');
+      const binary=meta.format==='MTB2';
+      if(pathname==='/begin'&&(binary?!digestPattern.test(meta.digest):meta.size>LEGACY))fail(400,'REQUEST');
       const access=await token(fetcher,env);
       await driveFolder(fetcher,folder,access);
       if(pathname==='/verify')return reply(200,{ready:true});
@@ -130,16 +156,16 @@ export function createHandler(fetcher=fetch){
         return reply(200,{...saved,when:latest.createdTime});
       }
       if(pathname==='/check')return reply(200,await check(fetcher,folder,access,meta));
-      const name='master-tracker-full-'+meta.month+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'-encrypted.json';
+      const name='master-tracker-full-'+meta.month+'-'+new Date().toISOString().replace(/[:.]/g,'-')+(binary?'.mtbackup':'-encrypted.json');
       const r=await fetcher(UPLOAD+'?uploadType=resumable&fields=id,size',part({method:'POST',
-        headers:{...bearer(access),'Content-Type':'application/json','X-Upload-Content-Type':'application/json','X-Upload-Content-Length':String(meta.size)},
-        body:JSON.stringify({id:meta.id,name,parents:[folder],appProperties:{kind,month:meta.month}})
+        headers:{...bearer(access),'Content-Type':'application/json','X-Upload-Content-Type':binary?'application/octet-stream':'application/json','X-Upload-Content-Length':String(meta.size)},
+        body:JSON.stringify({id:meta.id,name,parents:[folder],appProperties:{kind,month:meta.month,...(binary?{format:'MTB2',digest:meta.digest}:{})}})
       }));
       if(!r.ok)fail(502,'DRIVE');
       const u=new URL(r.headers.get('location')||'');
       const session=u.searchParams.get('upload_id');
       if(u.origin!=='https://www.googleapis.com'||u.pathname!=='/upload/drive/v3/files'||!sessionPattern.test(session||''))fail(502,'DRIVE');
-      return reply(200,{upload:await personal.uploadSession(env,u.href)});
+      return reply(200,{upload:await personal.uploadSession(env,u.href,binary?{id:meta.id,size:meta.size}:null)});
     }catch(e){return e?.status&&typeof e.code==='string'?reply(e.status,{code:e.code}):reply(502,{code:'DRIVE'});}
   };
 }

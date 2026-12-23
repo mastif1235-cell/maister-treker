@@ -94,6 +94,7 @@
         const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
         if(!response.ok) return {status:'unknown'};
         const data=response.body; const state=data&&data.state;
+        if(mutation.restoreCheck&&state&&Number.isSafeInteger(state.revision)&&state.revision===mutation.revision-1)return {status:'previous',state};
         if(!state||Number(state.revision)!==Number(mutation.revision)) return {status:'unknown'};
         const expectedFingerprint=await semanticFingerprint(mutation);
         if(state.fingerprint===expectedFingerprint || state.fingerprint===await semanticFingerprint(outgoingMutation(mutation))) return {status:'applied',state};

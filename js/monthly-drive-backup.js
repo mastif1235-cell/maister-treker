@@ -7,6 +7,12 @@
   const SESSION=/^[A-Za-z0-9_.-]{10,3600}$/;
   const monthKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
   const fault=code=>Object.assign(new Error(code),{code});
+  async function fileHash(file){
+    const Hash=typeof module==='object'?require('./offline-map-sha256.js'):root.MTOfflineSHA256;
+    const hash=new Hash();
+    for(let i=0;i<file.size;i+=CHUNK)hash.update(new Uint8Array(await file.slice(i,i+CHUNK).arrayBuffer()));
+    return hash.digest();
+  }
   function create(options){
     const {read,write,archive,ready,online,clock,request}=options;
     let busy=false,nextAttempt=0,notice='';
@@ -29,7 +35,7 @@
           if(!FILE.test(p.id))throw fault('LOCAL_STATE');
           const previous=await call('/check',{id:p.id,month:p.month});
           if(previous.saved){
-            if(previous.id!==p.id||previous.size!==p.size)throw fault('UNCONFIRMED');
+            if(previous.id!==p.id||previous.size!==p.size||(p.digest&&previous.digest!==p.digest))throw fault('UNCONFIRMED');
             state={...state,pending:null,last:{month:p.month,when:clock().toISOString(),id:p.id}};
             if(!await write(state))throw fault('LOCAL_STATE');
             p=null;
@@ -48,6 +54,51 @@
             notice='';return last;
           }
           if(remote.saved!==false)throw fault('UNCONFIRMED');
+        }
+        if(options.binary){
+          // Persist only an encrypted local reference, digest, id and sealed session.
+          // Re-probe Drive on every retry, even if a response was lost.
+          let file,upload,offset=0;
+          if(p?.format==='MTB2'){
+            file=await options.resume();
+            if(!file||file.size!==p.size||await fileHash(file)!==p.digest)file=null;
+          }
+          if(!file){
+            file=await archive();
+            if(!(file instanceof Blob)||!file.size||file.size>1024**3+65536)throw fault('ARCHIVE_INVALID');
+            const digest=await fileHash(file);
+            const id=p?.id||(await call('/allocate',{})).id;
+            if(!FILE.test(id))throw fault('UNCONFIRMED');
+            p={id,month,size:file.size,digest,format:'MTB2'};
+            if(!await write({...state,pending:p}))throw fault('LOCAL_STATE');
+          }
+          if(p.upload){
+            if(!SESSION.test(p.upload))throw fault('LOCAL_STATE');
+            const pos=await call('/position',{},'POST',{'X-Upload-Id':p.upload});
+            if(!pos.expired){
+              if(!Number.isSafeInteger(pos.next)||pos.next<0||pos.next>file.size)throw fault('UNCONFIRMED');
+              offset=pos.next;upload=p.upload;
+            }
+          }
+          if(!upload){
+            const {id,size,digest,format}=p;
+            upload=(await call('/begin',{id,size,digest,format,month})).upload;
+            if(!SESSION.test(upload))throw fault('UNCONFIRMED');
+            if(!await write({...state,pending:{...p,upload}}))throw fault('LOCAL_STATE');
+          }
+          while(offset<file.size){
+            const next=Math.min(offset+CHUNK,file.size);
+            const ack=await call('/chunk',file.slice(offset,next),'PUT',{
+              'X-Upload-Id':upload,'X-Upload-Range':'bytes '+offset+'-'+(next-1)+'/'+file.size});
+            if(next<file.size?ack.next!==next:ack.id!==p.id)throw fault('UNCONFIRMED');
+            offset=next;
+            notice='Передано '+Math.floor(offset*100/file.size)+' %. Очікую підтвердження…';options.render?.();
+          }
+          const result=await call('/check',{id:p.id,month});
+          if(!result.saved||result.id!==p.id||result.size!==file.size||result.digest!==p.digest)throw fault('UNCONFIRMED');
+          const last={month,id:p.id,when:clock().toISOString()};
+          if(!await write({...state,pending:null,last}))throw fault('LOCAL_STATE');
+          notice='';return last;
         }
         const file=await archive();
         if(!(file instanceof Blob)||!file.size||file.size>220*1024*1024)throw fault('ARCHIVE_INVALID');
@@ -80,6 +131,10 @@
           AUTH:'Перевірте ключ підключення або дозвіл Google Диска.',
           FOLDER:'Папка Google Диска недоступна або має спільний доступ.',
           BACKUP_TOO_LARGE:'Повна копія перевищує 120 МіБ до шифрування. Нову копію не створено. Попередню не змінено.',
+          NO_SPACE:'Недостатньо місця для зашифрованої копії.',
+          TOO_LARGE:'Дані перевищують 1 ГіБ. Попередню копію збережено.',
+          CHANGED:'Дані змінилися. Повторю пізніше.',
+          NO_WRITER:'Браузер не підтримує потоковий запис.',
           ARCHIVE_INVALID:'Дані перевищують розмір повної копії.',
           LOCAL_STATE:'Не вдалося зберегти стан на пристрої.'
         })[e?.code||e?.message]||'Копію на Google Диску не підтверджено. Повторю пізніше.';

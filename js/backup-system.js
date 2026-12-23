@@ -210,6 +210,9 @@ if(typeof window!=='undefined'){
     if(previous.tools&&typeof toolsRestoreData==='function'){
       try{toolsRestoreData(previous.tools);}catch(_e){rollbackFailed.push('інструменти');}
     }
+    if(previous.extras){
+      try{applyExtras(previous.extras);}catch{rollbackFailed.push('чернетки та кошик');}
+    }
     return rollbackFailed;
   }
   // Пункт 18 (аудит v91.27): один backup-файл міг містити кілька записів з
@@ -264,6 +267,18 @@ if(typeof window!=='undefined'){
       }
     }else if(entry.kind==='restore'){
       const old=entry.previous;
+      if(old.addedPhotoKeys?.length){
+        // Startup recovery precedes opening the normal photo connection.
+        const db=await openPhotoDb();
+        if(!db)throw Error('PHOTO_DB_UNAVAILABLE');
+        try{
+          await new Promise((resolve,reject)=>{
+            const tx=db.transaction(PHOTO_STORE,'readwrite'),store=tx.objectStore(PHOTO_STORE);
+            for(const key of old.addedPhotoKeys)store.delete(key);
+            tx.onabort=()=>reject(Error('PHOTO_ROLLBACK'));tx.oncomplete=resolve;
+          });
+        }finally{db.close();}
+      }
       if(old.settings)old.settings=securityMergeImportedSettings(old.settings,settings);
       if(old.tickets && !await ticketsDbPut(old.tickets))throw new Error('RECOVERY_WRITE_FAILED');
       if(old.tickets)localStorage.removeItem(PENDING_TICKETS_FALLBACK_KEY);
@@ -274,18 +289,27 @@ if(typeof window!=='undefined'){
     if(reportNotice){showToast('Заявку відновлено локально. '+reportNotice);return;}
     showToast(entry.kind==='restore'?'Перерване відновлення скасовано':'Перерване збереження завершено');
   };
-  async function mtBackupRestore(data){
+  async function mtBackupRestore(data,large=null){
     if(!MTBackupSystem.validatePayload(data))throw new Error('BAD_PAYLOAD');
     const hasTickets=Array.isArray(data.tickets),hasShifts=Array.isArray(data.shifts),hasSettings=data.settings&&typeof data.settings==='object',hasTools=Array.isArray(data.diagnostics)||Array.isArray(data.networkPoints);
     const nextTickets=hasTickets?mtBackupDedupeById(data.tickets.map((ticket,index)=>mtBackupCleanTicket(JSON.parse(JSON.stringify(ticket)),index)),()=>MTSyncEngineRuntime.uuid()):null;
-    const nextShifts=hasShifts?mtBackupDedupeById(data.shifts.map(s=>({id:String(s.id||MTSyncEngineRuntime.uuid()),date:String(s.date||''),hours:Number(s.hours)||0,coworker:String(s.coworker||'Сам')})),()=>MTSyncEngineRuntime.uuid()):null;
+    const nextShifts=large?structuredClone(data.shifts):hasShifts?mtBackupDedupeById(data.shifts.map(s=>({id:String(s.id||MTSyncEngineRuntime.uuid()),date:String(s.date||''),hours:Number(s.hours)||0,coworker:String(s.coworker||'Сам')})),()=>MTSyncEngineRuntime.uuid()):null;
+    if(large){
+      for(const [i,t] of data.tickets.entries()){
+        if(String(nextTickets[i].id)!==String(t.id)||
+          JSON.stringify(MTBackupBlocks.refs(t))!==JSON.stringify(MTBackupBlocks.refs(nextTickets[i])))throw Error('INVALID_ARCHIVE');
+      }
+      if(JSON.stringify(MTBackupBlocks.refs(data.networkPoints))!==JSON.stringify(MTBackupBlocks.refs(MTToolsCore.sanitizeNetworkPoints(data.networkPoints))))throw Error('INVALID_ARCHIVE');
+    }
     const nextSettings=hasSettings?(typeof securityMergeImportedSettings==='function'?securityMergeImportedSettings(JSON.parse(JSON.stringify(data.settings)),settings):settings):null;
     const nextTools=hasTools?{diagnostics:Array.isArray(data.diagnostics)?JSON.parse(JSON.stringify(data.diagnostics)):undefined,networkPoints:Array.isArray(data.networkPoints)?JSON.parse(JSON.stringify(data.networkPoints)):undefined}:null;
     const photoEntries=data.photoData?Object.entries(data.photoData):[];
     const importedQueue=Object.values(data.syncJournal?.records||{}).filter(x=>x?.head).length;
     if(!await openConfirmModal({title:'Відновити резервну копію?',message:`Буде відновлено: ${[hasTickets?'заявки':'',hasShifts?'зміни':'',hasSettings?'налаштування':'',hasTools?'інструменти':''].filter(Boolean).join(', ')}. Поточні дані відповідного типу буде замінено; секрети та захист входу на цьому пристрої залишаться. Відновлена черга (${importedQueue}) залишиться на паузі.`,confirmLabel:'Відновити',danger:true}))return false;
     // Знімок робимо після підтвердження користувача й до першої заміни даних.
+    if(large&&(!syncEngine?.storage?.beginRestore||!MTSingleWriterLock.canWrite()||ticketsStorageDegraded||!photoDb||!ticketsDb))throw Error('RECOVERY_PENDING');
     const previous={
+      extras:large?extraState():null,
       tickets:hasTickets&&typeof tickets!=='undefined'?JSON.parse(JSON.stringify(tickets||[])):null,
       ticketSnapshot:hasTickets&&typeof syncTicketsSnapshot!=='undefined'?JSON.parse(JSON.stringify(syncTicketsSnapshot||[])):null,
       shifts:hasShifts&&typeof shifts!=='undefined'?JSON.parse(JSON.stringify(shifts||[])):null,
@@ -308,14 +332,22 @@ if(typeof window!=='undefined'){
       return false;
     }
     const original=engine?.state;
-    const unchanged=()=>JSON.stringify(previous.tickets)===JSON.stringify(hasTickets?tickets:null) &&
+    const unchanged=()=> (!large||(
+      JSON.stringify(previous.extras)===JSON.stringify(extraState())&&
+      JSON.stringify(previous.tools)===JSON.stringify(toolsExportData())&&
+      JSON.stringify(previous.settings)===JSON.stringify(settings)))&&JSON.stringify(previous.tickets)===JSON.stringify(hasTickets?tickets:null) &&
       JSON.stringify(previous.shifts)===JSON.stringify(hasShifts?shifts:null);
     const journal=JSON.parse(JSON.stringify(original||{records:{}}));
     if(data.syncJournal && (!data.syncJournal.records || Array.isArray(data.syncJournal.records) ||
        typeof data.syncJournal.records!=='object')) throw new Error('BAD_JOURNAL');
     for(const key of Object.keys(journal.records)) if(affected(key)) delete journal.records[key];
     for(const [key,row] of Object.entries(data.syncJournal?.records||{})){
-      if(affected(key)) journal.records[key]=row;
+      if(affected(key)){
+        journal.records[key]=JSON.parse(JSON.stringify(row));
+        for(const task of [journal.records[key].head,journal.records[key].tail]){
+          if(task)task.restoreCheck=true;
+        }
+      }
     }
     if(Object.entries(journal.records).some(([key,row])=>affected(key)&&row?.head))journal.restorePaused=true;
     if(data.dispatcherPending?.length)journal.dispatcherArchive=mtDispatcherBackupRows(original?.dispatcherArchive,data.dispatcherPending);
@@ -328,10 +360,21 @@ if(typeof window!=='undefined'){
     const checkpoint=journalChanged && engine?.storage?.beginRestore ? engine.storage : null;
     if(checkpoint){
       if(!MTSingleWriterLock.canWrite())return false;
+      let addedPhotoKeys;
+      if(large){
+        const revision=globalThis.mtPhotoChanges||0;
+        const keys=await new Promise((resolve,reject)=>{
+          const req=photoDb.transaction(PHOTO_STORE).objectStore(PHOTO_STORE).getAllKeys();
+          req.onsuccess=()=>resolve(new Set(req.result));req.onerror=()=>reject(req.error);
+        });
+        if(revision!==(globalThis.mtPhotoChanges||0)||!unchanged()||!MTSingleWriterLock.canWrite())throw Error('CHANGED');
+        addedPhotoKeys=MTBackupBlocks.refs(data).filter(k=>!keys.has(k));
+      }
       await checkpoint.beginRestore({
+        addedPhotoKeys,
         tickets:previous.tickets,shifts:previous.shifts,shiftSnapshot:previous.shiftSnapshot,
         settings:previous.settings?securitySanitizeSettingsForBackup(previous.settings):null,
-        tools:previous.tools
+        tools:previous.tools,extras:previous.extras
       });
       if(!unchanged() || busy() || engine.state!==original){
         await checkpoint.finishRecovery();
@@ -344,6 +387,26 @@ if(typeof window!=='undefined'){
     let retainGuard=false;
     const newPhotos=[];
     try{
+      if(large){
+        // Re-authenticate during the write pass. Immutable keys are add-only.
+        const second=await MTBackupBlocks.read(large.file,large.password,validLarge,async(key,value)=>{
+          if(!MTSingleWriterLock.canWrite())throw Error('RECOVERY_PENDING');
+          const inserted=await new Promise((resolve,reject)=>{
+            const tx=photoDb.transaction(PHOTO_STORE,'readwrite'),store=tx.objectStore(PHOTO_STORE);
+            const req=store.get(key);let exists=false;
+            req.onsuccess=()=>{
+              if(req.result===undefined)store.add(value,key);
+              else if(req.result!==value)tx.abort();
+              else exists=true;
+            };
+            tx.onabort=()=>reject(tx.error||Error('PHOTO_CONFLICT'));
+            tx.oncomplete=()=>resolve(!exists);
+          });
+          if(inserted)newPhotos.push(key);
+          if(await photoDbGet(key)!==value)throw Error('PHOTO_WRITE_FAILED');
+        });
+        if(JSON.stringify(safeLarge(second))!==JSON.stringify(data)||!unchanged()||!MTSingleWriterLock.canWrite())throw Error('CHANGED');
+      }
       if(hasTickets||hasTools){
         for(const [key,value] of photoEntries){
           const existing=typeof photoDbGet==='function'?await photoDbGet(key):null;
@@ -361,6 +424,12 @@ if(typeof window!=='undefined'){
       if(hasShifts){shifts=nextShifts;syncShiftsSnapshot=JSON.parse(JSON.stringify(nextShifts));if(!await saveShiftsLocalOnly() || shiftsFallback())throw new Error('SHIFT_WRITE_FAILED');}
       if(hasSettings){settings=nextSettings;if(saveSettings()===false)throw new Error('SETTINGS_WRITE_FAILED');}
       if(hasTools&&typeof toolsRestoreData==='function')toolsRestoreData(nextTools);
+      if(large){
+        applyExtras(data.extras);
+        const disk=await ticketsDbRead();
+        if(disk.status!=='ok'||JSON.stringify(disk.value)!==JSON.stringify(tickets)||
+           JSON.stringify(extraState())!==JSON.stringify(data.extras)||!MTSingleWriterLock.canWrite())throw Error('RESTORE_READBACK');
+      }
       if(journalChanged){
         if(engine?.state!==original || engine?.loop) throw new Error('SYNC_CHANGED');
         // replaceState validates and persists once, before publishing in memory.
@@ -385,6 +454,10 @@ if(typeof window!=='undefined'){
       if(error instanceof Error) error.restoreReported=true;
       throw error;
     }finally{if(checkpoint){if(!retainGuard)engine.restoreBlocked=false;document.body.inert=false;}}
+    if(large){
+      stopDraftTimer();formTouchedByUser=false;
+      mtRenderBackupRecoveryState();
+    }
     renderTicketsScreen();renderShiftsScreen();renderSettingsScreen();showToast('Відновлені дані збережено локально й не відправлено в хмару');return true;
   }
   async function mtBackupMigrateLegacySlots(){
@@ -417,6 +490,193 @@ if(typeof window!=='undefined'){
     if(!MTBackupSystem.validatePayload(payload,'export'))throw new Error('ARCHIVE_INVALID');
     return {envelope:await MTBackupSystem.encrypt(payload,password),missingPhotos:photos.missingPhotos};
   }
+  const extraKeys=['deletedTickets','naryadQueue','ticketDraft','mtToolsCalculatorDraftV1'];
+  function extraState(){
+    return Object.fromEntries(extraKeys.map(k=>[k,JSON.parse(localStorage.getItem(k)||'null')]));
+  }
+  function applyExtras(values){
+    for(const k of extraKeys){
+      if(values[k]==null)localStorage.removeItem(k);
+      else localStorage.setItem(k,JSON.stringify(values[k]));
+    }
+    deletedTickets=values.deletedTickets||[];
+    naryadQueue=values.naryadQueue||[];
+    toolsCalculatorDraft=values.mtToolsCalculatorDraftV1;
+  }
+  function safeLarge(data){
+    return JSON.parse(JSON.stringify(securityStripSystemSecrets(data),(k,v)=>
+      /^(?:password|passphrase|access_token|refresh_token|client_secret|clientSecret|apiKey|token|saveIntent|grant|privateKey|secret|botToken|bearerToken|pendingCloudDelete|syncAction|synced)$/i.test(k)?undefined:v));
+  }
+  function uniqueRows(rows){
+    return Array.isArray(rows)&&rows.every(x=>x&&['number','string'].includes(typeof x.id)&&String(x.id).trim())&&
+      new Set(rows.map(x=>String(x.id))).size===rows.length;
+  }
+  function validLarge(d){
+    const x=d?.extras;
+    if(!d||d.app!=='master-tracker'||d.backupVersion!==7||!Number.isFinite(Date.parse(d.exportedAt))||
+       !x||!extraKeys.every(k=>Object.hasOwn(x,k))||!Array.isArray(x.naryadQueue)||!Array.isArray(x.deletedTickets)||
+       ![...x.naryadQueue,...x.deletedTickets].every(v=>v&&typeof v==='object'&&!Array.isArray(v))||
+       ![x.ticketDraft,x.mtToolsCalculatorDraftV1].every(v=>v===null||(v?.state&&typeof v.state==='object'&&!Array.isArray(v.state)))||
+       !d.settings||!Array.isArray(d.diagnostics)||!d.syncJournal?.records||Array.isArray(d.syncJournal.records)||
+       d.photoData!==undefined||!MTBackupSystem.validatePayload(d))return false;
+    if(![d.tickets,d.shifts,d.networkPoints].every(uniqueRows))return false;
+    for(const [key,row] of Object.entries(d.syncJournal.records)){
+      if(!row||typeof row!=='object'||Array.isArray(row))return false;
+      for(const task of [row.head,row.tail])if(task&&(
+        key!==task.entity+':'+task.id||!task.requestId||!task.body||
+        !Number.isSafeInteger(task.revision)||task.action!==task.body.action||
+        !/^(add|delete|update)(Ticket|Shift)$/.test(task.action)))return false;
+    }
+    if(Object.keys(d.syncJournal.records).some(k=>! /^(ticket|shift):.+/.test(k)))return false;
+    MTSyncEngineCore.assertInvariants(d.syncJournal);
+    return true;
+  }
+  function largeSnapshot(when){
+    if(!MTSingleWriterLock.canWrite()||!photoDb||!ticketsDb||ticketsStorageDegraded||
+       !syncEngine?.state?.records||syncEngine.restoreBlocked||loadPendingTicketsFallback()||
+       hasConfirmedShiftsFallback())throw Error('RECOVERY_PENDING');
+    const tools=toolsExportData(),extras=extraState();
+    // Bound metadata before any deep copy, including old embedded images.
+    const raw={tickets,shifts,deletedTickets,naryadQueue,extras,settings,tools,records:syncEngine.state.records};
+    MTBackupBlocks.refs(raw);
+    if(MTBackupSystem.hasUnsafeKeys(raw))throw Error('INVALID_ARCHIVE');
+    let chars=0;
+    function bound(v){
+      if(typeof v==='string')chars+=v.length;
+      else if(v&&typeof v==='object')for(const k of Object.keys(v)){chars+=k.length+3;bound(v[k]);}
+      if(chars>32*1024**2)throw Error('META_LIMIT');
+    }
+    bound(raw);
+    extras.deletedTickets=deletedTickets;extras.naryadQueue=naryadQueue;
+    const data=safeLarge(mtBackupWithJournal({app:'master-tracker',backupVersion:7,exportedAt:when,
+      tickets,shifts,settings:securitySanitizeSettingsForBackup(settings),extras,
+      diagnostics:tools.diagnostics,networkPoints:tools.networkPoints,secretsExcluded:true}));
+    if(!validLarge(data))throw Error('INVALID_ARCHIVE');
+    return data;
+  }
+  async function space(bytes){
+    const info=await navigator.storage?.estimate?.();
+    if(info&&info.quota-info.usage<bytes+8*1024**2)throw Error('NO_SPACE');
+  }
+  async function largeDir(){
+    if(!navigator.storage?.getDirectory)throw Error('NO_WRITER');
+    return (await navigator.storage.getDirectory()).getDirectoryHandle('mt-backup-v2',{create:true});
+  }
+  const statusLarge=message=>{const el=document.getElementById('largeStatus');if(el)el.textContent=message;};
+  async function openLargeWriter(handle){
+    if(handle.createWritable)return handle.createWritable();
+    if(!window.Worker)throw Error('NO_WRITER');
+    const worker=new Worker('./js/backup-writer.js');
+    const call=data=>new Promise((resolve,reject)=>{
+      const error=reason=>{worker.terminate();reject(Error(reason));};
+      worker.onerror=()=>error('NO_WRITER');
+      worker.onmessage=e=>e.data===true?resolve():error(e.data);
+      try{worker.postMessage(data);}catch{error('NO_WRITER');}
+    });
+    await call({handle});
+    return {write:bytes=>call({bytes}),abort:()=>worker.terminate(),
+      close:async()=>{await call({close:true});worker.terminate();}};
+  }
+  async function makeLarge(handle,password){
+    await syncEngine?.write;
+    if(await MTSyncJournalStorage.recovery())throw Error('RECOVERY_PENDING');
+    if(typeof saveDraftToLocalStorage==='function')saveDraftToLocalStorage();
+    const when=new Date().toISOString(),revision=ticketsRevision,photos=globalThis.mtPhotoChanges||0;
+    const data=largeSnapshot(when),initial=JSON.stringify(data);
+    const writer=await openLargeWriter(handle);
+    let count=0;
+    try{
+      await MTBackupBlocks.pack(MTBackupBlocks.encode(data,photoDbGet),password,async bytes=>{
+        if(bytes.length>1000)await space(bytes.length);
+        await writer.write(bytes);count+=bytes.length;
+        if(bytes.length>1000)statusLarge('Записано '+Math.ceil(count/1048576)+' МіБ…');
+      });
+      if(revision!==ticketsRevision||photos!==(globalThis.mtPhotoChanges||0)||JSON.stringify(largeSnapshot(when))!==initial)
+        throw Error('CHANGED');
+      await writer.close();
+    }catch(e){try{await writer.abort();}catch{}throw e;}
+    const file=await handle.getFile();
+    statusLarge('Перевіряю всі блоки…');
+    await MTBackupBlocks.read(file,password,validLarge);
+    return file;
+  }
+  async function spool(name,password){
+    const dir=await largeDir(),handle=await dir.getFileHandle(name,{create:true});
+    return makeLarge(handle,password);
+  }
+  async function unlockLarge(file){
+    let password=await mtBackupVaultRead();
+    if(password){
+      try{return {password,data:await MTBackupBlocks.read(file,password,validLarge)};}
+      catch(e){if(e.message!=='PASSWORD_OR_DAMAGE')throw e;}
+    }
+    password=await mtBackupPasswordInteractive(false);
+    if(!password)return null;
+    return {password,data:await MTBackupBlocks.read(file,password,validLarge)};
+  }
+  function largeMessage(e){
+    return ({
+      EXISTS:'Виберіть новий порожній файл, щоб зберегти попередню копію.',
+      NO_SPACE:'Бракує місця для безпечної копії.',NO_WRITER:'Цей браузер не підтримує потоковий запис. Спробуйте актуальний Chrome.',
+      CHANGED:'Дані змінено під час копіювання. Повторіть збереження.',
+      RECOVERY_PENDING:'Спочатку завершіть локальне відновлення.',
+      TOO_LARGE:'Перевищено 1 ГіБ.',META_LIMIT:'Дані без фото перевищують 32 МіБ.',
+      MISSING_PHOTOS:'Бракує фотографій. Повну копію не створено.',
+      UNKNOWN_FORMAT:'Невідомий формат архіву.',PASSWORD_OR_DAMAGE:'Невірний пароль або пошкоджений архів.',
+      PHOTO_CONFLICT:'Є інша фотографія з таким самим ключем. Відновлення скасовано.',
+      INLINE_PHOTO:'Вбудовані фото потрібно перенести до локальної бази.'
+    })[e.message]||(e.name==='QuotaExceededError'?'Бракує місця.':e.name==='AbortError'?'Скасовано.':'Операцію не завершено. Перевірте файл, місце та права запису.');
+  }
+  let largeBusy=false;
+  async function largeTask(job){
+    if(largeBusy)return;
+    largeBusy=true;statusLarge('Перевіряю…');
+    try{await job();}catch(e){statusLarge(largeMessage(e));showToast(largeMessage(e));}
+    finally{largeBusy=false;}
+  }
+  function bindLarge(){
+    const save=document.getElementById('largeSave'),open=document.getElementById('largeOpen');
+    if(!save||!open)return;
+    let url;
+    save.onclick=()=>largeTask(async()=>{
+      const password=await mtBackupPasswordForExport();if(!password)return statusLarge('Скасовано.');
+      document.getElementById('largeDownload').hidden=true;
+      document.getElementById('largePick').hidden=true;
+      const file=await spool('local.mtbackup',password);
+      const name='MT-'+new Date().toISOString().replace(/[:.]/g,'-')+'.mtbackup';
+      const link=document.getElementById('largeDownload');
+      if(url)URL.revokeObjectURL(url);
+      url=URL.createObjectURL(file);link.href=url;link.download=name;link.hidden=false;
+      const pick=document.getElementById('largePick');
+      pick.hidden=typeof window.showSaveFilePicker!=='function';
+      pick.onclick=()=>largeTask(async()=>{
+        const dest=await window.showSaveFilePicker({suggestedName:name});
+        if((await dest.getFile()).size)throw Error('EXISTS');
+        await file.stream().pipeTo(await dest.createWritable());
+        await MTBackupBlocks.read(await dest.getFile(),password,validLarge);
+        statusLarge('Файл записано й перевірено.');
+      });
+      statusLarge('Копію підготовлено. Збережіть файл і перевірте його через «Перевірити файл».');
+    });
+    for(const [id,restore] of [['largeVerify',false],['largeRestore',true]]){
+      document.getElementById(id).onclick=()=>{
+        open.value='';
+        open.onchange=()=>largeTask(async()=>{
+          const file=open.files[0];if(!file)return;
+          const unlocked=await unlockLarge(file);if(!unlocked)return statusLarge('Скасовано.');
+          const {password,data}=unlocked;
+          const summary=data.exportedAt.slice(0,10)+' · заявок '+data.tickets.length+', фото '+MTBackupBlocks.refs(data).length+', змін '+data.shifts.length+', точок '+data.networkPoints.length;
+          if(!restore)return statusLarge('Перевірено: '+summary);
+          if(!await openConfirmModal({title:'Замінити локальні дані?',message:summary+'. Новіші зміни, кошик, наряди й чернетки буде замінено. Збережіть поточну копію перед відновленням.',confirmLabel:'Продовжити',danger:true}))return statusLarge('Скасовано.');
+          await space(Math.ceil(file.size*1.4));
+          const ok=await mtBackupRestore(safeLarge(data),{file,password});
+          statusLarge(ok?'Відновлено. Черга на паузі. Відкрийте застосунок знову.':'Скасовано.');
+        });
+        open.click();
+      };
+    }
+  }
+  if(typeof document!=='undefined'&&document.getElementById)bindLarge();
   globalThis.mtStartMonthlyDriveBackup=ready=>{
     const stateKey='__monthlyPrivateDriveBackupV1';
     globalThis.MTMonthlyDriveBackup?.start({
@@ -439,10 +699,14 @@ if(typeof window!=='undefined'){
         }catch(_e){return false;}
       },
       remove:()=>backupDbDelete(stateKey),
+      binary:true,
+      resume:async()=>{
+        try{return await (await (await largeDir()).getFileHandle('drive.mtbackup')).getFile();}
+        catch(e){if(e.name==='NotFoundError')return null;throw e;}
+      },
       archive:async()=>{
         const password=await mtBackupVaultRead();if(!password)throw new Error('PASSWORD_REQUIRED');
-        const {envelope}=await mtBuildFullRecoveryArchive(password,true);
-        return new Blob([JSON.stringify(envelope)],{type:'application/json'});
+        return spool('drive.mtbackup',password);
       }
     });
   };

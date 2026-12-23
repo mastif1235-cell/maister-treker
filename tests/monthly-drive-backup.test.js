@@ -31,11 +31,15 @@ async function harness(){
       return new Response(null,{headers:{location:'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=test_session_987'}});
     }
     if(u.pathname=== '/upload/drive/v3/files' && opts.method==='PUT'){
+      if(opts.headers['Content-Range'].startsWith('bytes */')){
+        const done=pending.pieces.reduce((a,b)=>a+b.length,0);
+        return new Response(null,{status:308,headers:done?{range:'bytes=0-'+(done-1)}:{}});
+      }
       chunkCalls++;pending.pieces.push(Buffer.from(opts.body));
       const [,end,total]=/-(\d+)\/(\d+)/.exec(opts.headers['Content-Range']);
       if(+end+1<+total)return new Response(null,{status:308,headers:{range:'bytes=0-'+end}});
       data=Buffer.concat(pending.pieces);
-      files.set(pending.metadata.id,{...pending.metadata,createdTime:now.toISOString(),size:String(data.length),trashed:false,shared:false,ownedByMe:true});
+      files.set(pending.metadata.id,{...pending.metadata,sha256Checksum:require("node:crypto").createHash("sha256").update(data).digest("hex"),createdTime:now.toISOString(),size:String(data.length),trashed:false,shared:false,ownedByMe:true});
       assert.equal(+total,data.length);
       return j({id:pending.metadata.id});
     }
@@ -56,7 +60,7 @@ async function harness(){
     if(path==='/chunk'&&lost){lost=false;throw Error('network lost after write');}
     return json;
   };
-  const make=(archive)=>create({read:async()=>state,write:async s=>{if(writeOK)state=structuredClone(s);return writeOK;},
+  const make=(archive,options={})=>create({...options,read:async()=>state,write:async s=>{if(writeOK)state=structuredClone(s);return writeOK;},
     ready:()=>ready,online:()=>online,clock:()=>now,request,archive});
   return{make,request,handle,files,privateFolder,change(opts){({online=online,ready=ready,writeOK=writeOK,lost=lost,now=now,state=state}=opts);},
     get state(){return state;},get data(){return data;},get allocated(){return allocated;},get chunks(){return chunkCalls;}};
@@ -159,4 +163,33 @@ test('120 MiB UTF-8 boundary preserves the last confirmed copy without allocatin
   assert.equal(h.allocated,0);
   assert.equal(h.chunks,0);
   assert.equal(h.files.size,0);
+});
+
+test('MTB2 restart after lost chunk response resumes identical ciphertext, checks hash, same id',async()=>{
+  const B=require('../js/backup-blocks');
+  const out=[],h=await harness();
+  const info={tickets:[{id:'T',photos:['idb:a']}]};
+  const img='data:image/jpeg;base64,'+Buffer.alloc(B.BLOCK+200,7).toString('base64');
+  await B.pack(B.encode(info,()=>img),'fake test only',part=>out.push(part));
+  const file=new Blob(out);
+  let made=0;
+  const make=()=>h.make(async()=>{made++;return file;},{binary:true,resume:async()=>file});
+  h.change({lost:true});await make().run();
+  assert.equal(h.chunks,1);assert(h.state.pending.upload);assert(!h.state.last);
+  await make().run();assert.equal(h.chunks,2);assert.equal(h.allocated,1);
+  assert.equal(made,1);assert.equal(h.files.size,1);assert(h.state.last);
+  assert.deepEqual(h.data,Buffer.from(await file.arrayBuffer()));
+  await make().run();assert.equal(h.chunks,2);
+  const f=h.files.get(h.state.last.id);
+  f.sha256Checksum='0'.repeat(64);
+  await assert.rejects(h.request('/check',{id:f.id,month:h.state.last.month},key,'POST',{'X-Drive-Grant':h.state.grant}),/UNCONFIRMED/);
+});
+test('MTB2 worker accepts 10-digit ranges and rejects sizes over the bounded envelope',async()=>{
+  const h=await harness(),meta={id:'test_big_file_id',month:'2026-12',format:'MTB2',size:1024**3,digest:'a'.repeat(64)};
+  const grant={'X-Drive-Grant':h.state.grant};
+  const {upload}=await h.request('/begin',meta,key,'POST',grant);
+  const result=await h.request('/chunk',new Uint8Array(4194304),undefined,'PUT',{
+    ...grant,'X-Upload-Id':upload,'X-Upload-Range':'bytes 1002438656-1006632959/1073741824'});
+  assert.equal(result.next,1006632960);
+  await assert.rejects(h.request('/begin',{...meta,size:1024**3+65537},key,'POST',grant),/REQUEST/);
 });
