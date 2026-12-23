@@ -5,6 +5,8 @@
   const TOKEN=/^[A-Za-z0-9_-]{43}$/;
   const FILE=/^[A-Za-z0-9_-]{10,150}$/;
   const SESSION=/^[A-Za-z0-9_.-]{10,3600}$/;
+  const DIGEST=/^[a-f0-9]{64}$/;
+  const MONTH=/^20[0-9]{2}-(0[1-9]|1[0-2])$/;
   const monthKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
   const fault=code=>Object.assign(new Error(code),{code});
   async function fileHash(file){
@@ -24,11 +26,42 @@
         let state=await read();
         if(!state?.key||!state?.grant)return;
         const month=monthKey(clock());
-        if(!manual&&state.last?.month===month&&!state.pending)return;
+
         const call=(path,body,method='POST',headers={})=>{
           if(!ready()||!online())throw fault('WAIT');
           return request(path,body,state.key,method,{...headers,...(state.grant?{'X-Drive-Grant':state.grant}:{})});
         };
+        // Cleanup is independent from the already confirmed backup. A failure here
+        // never demotes or re-uploads the confirmed copy, nor blocks a future month.
+        async function cleanup(){
+          const a=state.retentionPending;
+          if(!a||a.month!==month)return;
+          try{
+            if(!FILE.test(a.id||'')||!MONTH.test(a.month||'')||!DIGEST.test(a.digest||'')||
+                !Number.isSafeInteger(a.size)||a.size<1||a.size>1024**3+65536)throw fault('LOCAL_STATE');
+            const r=await call('/retention',a);
+            if(typeof r.complete!=='boolean'||![0,1].includes(r.trashed))throw fault('UNCONFIRMED');
+            if(!r.complete){notice='Копію підтверджено. Решту старих автоматичних копій перевірю пізніше.';nextAttempt=clock().getTime()+10*60*1000;return;}
+            if(!await write({...state,retentionPending:null}))throw fault('LOCAL_STATE');
+            state={...state,retentionPending:null};notice='';
+          }catch{
+            notice='Копію підтверджено. Очищення старих копій не завершено; повторю пізніше.';
+            nextAttempt=clock().getTime()+10*60*1000;
+          }
+        }
+        async function confirm(last,proof,mode){
+          const retentionPending=mode==='auto'&&proof.automatic===true&&DIGEST.test(proof.digest||'')&&Number.isSafeInteger(proof.size)
+            ?{id:last.id,month:last.month,digest:proof.digest,size:proof.size}:state.retentionPending;
+          state={...state,pending:null,last,...(retentionPending?{retentionPending}:{})};
+          if(!await write(state))throw fault('LOCAL_STATE');
+          notice='';
+          if(retentionPending?.month===month&&mode==='auto')await cleanup();
+          return last;
+        }
+        if(!manual&&state.last?.month===month&&!state.pending){
+          if(state.retentionPending?.month===month)await cleanup();
+          return;
+        }
         notice='Створюю та зберігаю зашифровану копію…';options.render?.();
         let p=state.pending;
         if(p){
@@ -36,10 +69,9 @@
           const previous=await call('/check',{id:p.id,month:p.month});
           if(previous.saved){
             if(previous.id!==p.id||previous.size!==p.size||(p.digest&&previous.digest!==p.digest))throw fault('UNCONFIRMED');
-            state={...state,pending:null,last:{month:p.month,when:clock().toISOString(),id:p.id}};
-            if(!await write(state))throw fault('LOCAL_STATE');
+            await confirm({month:p.month,when:clock().toISOString(),id:p.id},previous,p.mode);
             p=null;
-            if(state.last.month===month){notice='';return state.last;}
+            if(state.last.month===month)return state.last;
           } else if(p.month!==month){
             // Nothing was committed for the old month. Do not overwrite or delete any remote file.
             p=null;
@@ -50,8 +82,7 @@
           if(remote.saved===true){
             if(!FILE.test(remote.id)||!Number.isFinite(Date.parse(remote.when)))throw fault('UNCONFIRMED');
             const last={month,id:remote.id,when:remote.when};
-            if(!await write({...state,pending:null,last}))throw fault('LOCAL_STATE');
-            notice='';return last;
+            return await confirm(last,remote,remote.automatic===true?'auto':undefined);
           }
           if(remote.saved!==false)throw fault('UNCONFIRMED');
         }
@@ -69,7 +100,8 @@
             const digest=await fileHash(file);
             const id=p?.id||(await call('/allocate',{})).id;
             if(!FILE.test(id))throw fault('UNCONFIRMED');
-            p={id,month,size:file.size,digest,format:'MTB2'};
+            const mode=p?p.mode:(manual?'manual':'auto');
+            p={id,month,size:file.size,digest,format:'MTB2',...(mode?{mode}:{})};
             if(!await write({...state,pending:p}))throw fault('LOCAL_STATE');
           }
           if(p.upload){
@@ -81,8 +113,8 @@
             }
           }
           if(!upload){
-            const {id,size,digest,format}=p;
-            upload=(await call('/begin',{id,size,digest,format,month})).upload;
+            const {id,size,digest,format,mode}=p;
+            upload=(await call('/begin',{id,size,digest,format,month,...(mode?{mode}:{})})).upload;
             if(!SESSION.test(upload))throw fault('UNCONFIRMED');
             if(!await write({...state,pending:{...p,upload}}))throw fault('LOCAL_STATE');
           }
@@ -97,8 +129,7 @@
           const result=await call('/check',{id:p.id,month});
           if(!result.saved||result.id!==p.id||result.size!==file.size||result.digest!==p.digest)throw fault('UNCONFIRMED');
           const last={month,id:p.id,when:clock().toISOString()};
-          if(!await write({...state,pending:null,last}))throw fault('LOCAL_STATE');
-          notice='';return last;
+          return await confirm(last,result,p.mode);
         }
         const file=await archive();
         if(!(file instanceof Blob)||!file.size||file.size>220*1024*1024)throw fault('ARCHIVE_INVALID');

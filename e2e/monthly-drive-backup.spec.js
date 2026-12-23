@@ -5,7 +5,7 @@ const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABA
 const driveHost='https://maister-tracker-backup.mastif1235.workers.dev';
 const id='saved_test_file_1';let key;
 test('mobile settings save and confirm the real full archive against a synthetic Drive receiver',async({page,context,appEnv})=>{
-  let sent,month,allocations=0;
+  let sent,month,mode,allocations=0,retentionCalls=0;const modes=[];
   const grant='test_only_grant.123456789';
   const nonce='N'.repeat(43);
   const drain=/^https?:\/\/(?!127\.0\.0\.1|localhost)/;
@@ -23,9 +23,10 @@ test('mobile settings save and confirm the real full archive against a synthetic
       case '/month':json={saved:false};break;
       case '/verify':json={ready:true};break;
       case '/allocate':allocations++;json={id};break;
-      case '/begin':month=req.postDataJSON().month;json={upload:'test_upload_session'};break;
+      case '/begin':({month,mode}=req.postDataJSON());modes.push(mode);json={upload:'test_upload_session'};break;
       case '/chunk':sent=req.postDataBuffer();json={id};break;
-      case '/check':json={saved:!!sent,id,size:sent?.byteLength,digest:sent&&require('node:crypto').createHash('sha256').update(sent).digest('hex')};break;
+      case '/check':json={saved:!!sent,id,size:sent?.byteLength,digest:sent&&require('node:crypto').createHash('sha256').update(sent).digest('hex'),automatic:mode==='auto'};break;
+      case '/retention':expect(req.postDataJSON()).toEqual({id,month,size:sent.byteLength,digest:require('node:crypto').createHash('sha256').update(sent).digest('hex')});retentionCalls++;json={complete:true,trashed:0};break;
       default:throw Error('unexpected mock route');
     }
     return route.fulfill({json,headers:cors});
@@ -71,6 +72,8 @@ test('mobile settings save and confirm the real full archive against a synthetic
   await page.evaluate(()=>document.body.classList.remove('mt-session-locked'));
   await expect.poll(()=>allocations).toBe(1);
   await expect(page.locator('#monthlyDriveBackupStatus')).toHaveText(/підтверджена копія: \d/);
+  await expect.poll(()=>retentionCalls).toBe(1);
+  expect(modes).toEqual(['auto']);
   expect(new URL(page.url()).hash).toBe('');
   expect(sent.toString()).not.toContain('Synthetic Name');
   expect(sent.toString()).not.toContain(key);
@@ -90,4 +93,7 @@ test('mobile settings save and confirm the real full archive against a synthetic
   expect(allocations).toBe(1);
   await page.locator('#monthlyDriveBackupNow').click();
   await expect.poll(()=>allocations).toBe(2);
+  await expect.poll(()=>modes).toEqual(['auto','manual']);
+  await expect(page.locator('#monthlyDriveBackupNow')).toBeEnabled();
+  expect(retentionCalls).toBe(1);
 });

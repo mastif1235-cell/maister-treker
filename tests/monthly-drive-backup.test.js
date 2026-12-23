@@ -11,7 +11,8 @@ const j=(x,status=200)=>Response.json(x,{status});
 async function harness(){
   const {createHandler}=await import('../drive-backup-worker/index.mjs');
   const files=new Map();let pending;let seq=0,allocated=0,chunkCalls=0,lost=false,online=true,ready=true,writeOK=true;
-  let now=new Date(2026,11,19,12),state={key},data;
+  let now=new Date(2026,11,19,12),state={key},data,listBehavior=null,beforeGet=null,trashError=false;
+  const writes=[],remoteActions=[];
   const privateFolder={id:folder,mimeType:'application/vnd.google-apps.folder',shared:false,ownedByMe:true,trashed:false,capabilities:{canAddChildren:true},appProperties:{purpose:'mt-private-backups-v1'}};
   const remote=async(url,opts)=>{
     assert.equal(opts.redirect,'manual');
@@ -21,7 +22,14 @@ async function harness(){
     if(u.pathname==='/drive/v3/files'){
       const q=u.searchParams.get('q');
       if(q.includes('purpose'))return j({files:[privateFolder]});
-      return j({files:[...files.values()].filter(f=>q.includes(f.appProperties.month)).slice(-1)});
+      if(q.includes("key='verified'")){
+        remoteActions.push({type:'retention-list',query:q});
+        assert(q.includes("'"+folder+"' in parents")&&q.includes("value='automatic-monthly-v1'"));
+        const records=[...files.values()].filter(f=>f.trashed===false&&f.parents?.includes(folder)&&f.appProperties?.kind===kind&&
+          f.appProperties?.backupMode==='automatic-monthly-v1'&&f.appProperties?.verified==='sha256-v1');
+        return j(listBehavior?listBehavior(records,u):{files:records,incompleteSearch:false});
+      }
+      return j({files:[...files.values()].filter(f=>!f.trashed&&q.includes(f.appProperties?.month)&&f.parents?.includes(folder)).slice(-1)});
     }
     if(u.pathname.endsWith('/generateIds')){allocated++;return j({ids:['backup_id_'+ ++seq]});}
     if(u.pathname=== '/upload/drive/v3/files' && opts.method==='POST'){
@@ -39,11 +47,28 @@ async function harness(){
       const [,end,total]=/-(\d+)\/(\d+)/.exec(opts.headers['Content-Range']);
       if(+end+1<+total)return new Response(null,{status:308,headers:{range:'bytes=0-'+end}});
       data=Buffer.concat(pending.pieces);
-      files.set(pending.metadata.id,{...pending.metadata,sha256Checksum:require("node:crypto").createHash("sha256").update(data).digest("hex"),createdTime:now.toISOString(),size:String(data.length),trashed:false,shared:false,ownedByMe:true});
+      files.set(pending.metadata.id,{...pending.metadata,sha256Checksum:require("node:crypto").createHash("sha256").update(data).digest("hex"),createdTime:now.toISOString(),size:String(data.length),mimeType:pending.metadata.appProperties.format==='MTB2'?'application/octet-stream':'application/json',version:'1',capabilities:{canTrash:true},trashed:false,shared:false,ownedByMe:true});
       assert.equal(+total,data.length);
       return j({id:pending.metadata.id});
     }
-    const f=files.get(u.pathname.split('/').at(-1));return f?j(f):j({},404);
+    const id=u.pathname.split('/').at(-1),f=files.get(id);
+    if(!f)return j({},404);
+    if(opts.method==='PATCH'){
+      const body=JSON.parse(opts.body);
+      remoteActions.push({type:body.trashed?'trash':'mark',id,body});
+      assert.equal(writes.at(-1)?.pending,null,'local confirmation before any retention PATCH');
+      if(body.trashed){
+        assert.deepEqual(body,{trashed:true});if(trashError)return j({},403);
+        f.trashed=true;
+      }else{
+        assert.deepEqual(body,{appProperties:{verified:'sha256-v1'}});
+        f.appProperties={...f.appProperties,...body.appProperties};
+      }
+      f.version=String(Number(f.version)+1);
+      return j(f);
+    }
+    if(u.searchParams.get('fields')?.includes('version')){remoteActions.push({type:'get',id});beforeGet?.(f,remoteActions);}
+    return j(f);
   };
   const handle=createHandler(remote);
   const authHeaders={origin,authorization:'Bearer '+key};
@@ -60,9 +85,9 @@ async function harness(){
     if(path==='/chunk'&&lost){lost=false;throw Error('network lost after write');}
     return json;
   };
-  const make=(archive,options={})=>create({...options,read:async()=>state,write:async s=>{if(writeOK)state=structuredClone(s);return writeOK;},
+  const make=(archive,options={})=>create({...options,read:async()=>state,write:async s=>{if(writeOK){state=structuredClone(s);writes.push(structuredClone(s));}return writeOK;},
     ready:()=>ready,online:()=>online,clock:()=>now,request,archive});
-  return{make,request,handle,files,privateFolder,change(opts){({online=online,ready=ready,writeOK=writeOK,lost=lost,now=now,state=state}=opts);},
+  return{make,request,handle,files,privateFolder,change(opts){({online=online,ready=ready,writeOK=writeOK,lost=lost,now=now,state=state,listBehavior=listBehavior,beforeGet=beforeGet,trashError=trashError}=opts);},writes,remoteActions,
     get state(){return state;},get data(){return data;},get allocated(){return allocated;},get chunks(){return chunkCalls;}};
 }
 test('full encrypted archive reaches private Drive and decrypts, but only once in a month',async()=>{
@@ -192,4 +217,100 @@ test('MTB2 worker accepts 10-digit ranges and rejects sizes over the bounded env
     ...grant,'X-Upload-Id':upload,'X-Upload-Range':'bytes 1002438656-1006632959/1073741824'});
   assert.equal(result.next,1006632960);
   await assert.rejects(h.request('/begin',{...meta,size:1024**3+65537},key,'POST',grant),/REQUEST/);
+});
+
+const binaryFile=new Blob(['synthetic ciphertext only']);
+const binary=h=>h.make(async()=>binaryFile,{binary:true,resume:async()=>binaryFile});
+const monthDate=n=>new Date(2027,n-1,10,12);
+const boundId=id=>require('node:crypto').createHash('sha256').update(id).digest('hex');
+const trashActions=h=>h.remoteActions.filter(a=>a.type==='trash');
+async function monthCopy(h,n,manual=false){h.change({now:monthDate(n)});return binary(h).run({manual});}
+async function initialThree(h){for(const n of [1,2,3])await monthCopy(h,n);}
+
+test('retention keeps three confirmed calendar months and leaves manual, legacy, unconfirmed and unrelated files',async()=>{
+  const h=await harness();
+  const jan=await monthCopy(h,1),manual=await monthCopy(h,1,true);
+  const first=h.files.get(jan.id);
+  for(const [id,changes] of [
+    ['legacy_file_001',{appProperties:{kind,month:'2026-10'}}],
+    ['unknown_file_01',{appProperties:{kind,month:'2026-09',format:'MTB2',digest:first.sha256Checksum}}],
+    ['unconfirmed_01',{appProperties:{...first.appProperties,month:'2026-08',verified:undefined}}],
+    ['unrelated_file_1',{parents:['unrelated_folder'],appProperties:{...first.appProperties,month:'2026-07'}}],
+    ['test_backup_001',{appProperties:{kind:'synthetic-test',month:'2026-06'}}]
+  ])h.files.set(id,{...first,id,...changes});
+  const feb=await monthCopy(h,2),mar=await monthCopy(h,3);
+  assert.equal(trashActions(h).length,0);
+  const apr=await monthCopy(h,4);
+  assert.deepEqual(trashActions(h).map(a=>a.id),[jan.id]);
+  for(const id of [manual.id,feb.id,mar.id,apr.id,'legacy_file_001','unknown_file_01','unconfirmed_01','unrelated_file_1','test_backup_001'])assert.equal(h.files.get(id).trashed,false,id);
+  assert.equal(h.files.get(jan.id).trashed,true);
+  assert.equal(h.state.last.id,apr.id);assert.equal(h.state.retentionPending,null);
+  assert.equal(h.files.get(manual.id).appProperties.backupMode,'manual-v1');
+  assert.equal(h.files.get(apr.id).appProperties.verified,'sha256-v1');
+});
+test('manual save never marks or trashes any file, including in a new month',async()=>{
+  const h=await harness();await initialThree(h);const initial=h.remoteActions.length;
+  const manual=await monthCopy(h,4,true);
+  assert.equal(h.files.get(manual.id).appProperties.backupMode,'manual-v1');
+  assert.equal(h.remoteActions.length,initial);assert(!h.files.get(manual.id).appProperties.verified);
+  await binary(h).run();assert.equal(h.allocated,4); // existing semantics: manual suppresses auto for the month
+});
+test('complete pagination includes empty intermediate pages; skips duplicate protected month and moves one oldest per attempt',async()=>{
+  const h=await harness();await initialThree(h);
+  const first=h.files.get('backup_id_1'),dup={...first,id:'backup_duplicate_1',name:first.name,version:'1',appProperties:{...first.appProperties,boundId:boundId('backup_duplicate_1')}};
+  h.files.set(dup.id,dup);
+  const other=h.files.get('backup_id_3');h.files.set('backup_duplicate_3',{...other,id:'backup_duplicate_3',appProperties:{...other.appProperties,boundId:boundId('backup_duplicate_3')}});
+  h.change({listBehavior:(records,u)=>!u.searchParams.has('pageToken')?{files:records.slice(0,1),nextPageToken:'one',incompleteSearch:false}:
+    u.searchParams.get('pageToken')==='one'?{files:[],nextPageToken:'two',incompleteSearch:false}:{files:records.slice(1),incompleteSearch:false}});
+  await monthCopy(h,4);assert.equal(trashActions(h).length,1);assert(h.state.retentionPending);
+  await binary(h).run();assert.equal(trashActions(h).length,2);
+  assert.equal(h.files.get(dup.id).trashed,true);assert.equal(h.files.get('backup_duplicate_3').trashed,false);
+  assert.equal(h.state.retentionPending,null);assert.equal(h.allocated,4);
+});
+for(const [label,listBehavior] of [
+  ['incomplete search',records=>({files:records,incompleteSearch:true})],
+  ['repeated page token',records=>({files:[],nextPageToken:'repeat',incompleteSearch:false})],
+  ['duplicate listed id',records=>({files:[...records,records[0]],incompleteSearch:false})],
+  ['malformed candidate',records=>({files:records.map((f,i)=>i===0?{...f,ownedByMe:false}:f),incompleteSearch:false})],
+  ['copied or forged ID',records=>({files:records.map((f,i)=>i===0?{...f,id:'different_file_id'}:f),incompleteSearch:false})],
+  ['unverified hash',records=>({files:records.map((f,i)=>i===0?{...f,sha256Checksum:'0'.repeat(64)}:f),incompleteSearch:false})],
+  ['missing anchor',records=>({files:records.slice(0,-1),incompleteSearch:false})]
+])test('retention fails closed: '+label,async()=>{
+  const h=await harness();await initialThree(h);
+  h.change({listBehavior});const last=await monthCopy(h,4);
+  assert(last);assert.equal(h.state.last.id,last.id);assert(h.state.retentionPending);assert.equal(trashActions(h).length,0);
+  h.change({listBehavior:null});await binary(h).run();assert.equal(trashActions(h).length,1);assert.equal(h.state.retentionPending,null);assert.equal(h.allocated,4);
+});
+test('retention rechecks keepers and candidate before trash; a changed version or revoked permission stops action',async()=>{
+  for(const mutate of [f=>{f.version='99';},f=>{f.capabilities={canTrash:false};},f=>{f.shared=true;},f=>{f.parents=['elsewhere_folder'];}]){
+    const h=await harness();await initialThree(h);
+    h.change({beforeGet:f=>{if(f.id==='backup_id_1')mutate(f);}});
+    const last=await monthCopy(h,4);assert(last);assert.equal(trashActions(h).length,0);assert(h.state.retentionPending);
+  }
+});
+test('trash API refusal does not demote saved backup and cleanup is independently retried',async()=>{
+  const h=await harness();await initialThree(h);
+  h.change({trashError:true});const last=await monthCopy(h,4);
+  assert.equal(h.state.last.id,last.id);assert(h.state.retentionPending);assert.equal(h.files.get('backup_id_1').trashed,false);
+  h.change({trashError:false});await binary(h).run();
+  assert.equal(h.files.get('backup_id_1').trashed,true);assert.equal(h.allocated,4);assert.equal(h.state.retentionPending,null);
+});
+test('lost upload acknowledgement still never prunes until re-confirmed and local confirmation persisted',async()=>{
+  const h=await harness();await initialThree(h);
+  h.change({now:monthDate(4),lost:true});assert.equal(await binary(h).run(),undefined);assert.equal(trashActions(h).length,0);
+  assert.equal(h.files.get('backup_id_4').appProperties.verified,undefined);
+  h.change({writeOK:false});assert.equal(await binary(h).run(),undefined);assert.equal(trashActions(h).length,0);
+  assert.equal(h.files.get('backup_id_4').appProperties.verified,undefined);
+  h.change({writeOK:true});assert.equal((await binary(h).run()).id,'backup_id_4');assert.equal(trashActions(h).length,1);
+  assert.equal(h.allocated,4);
+});
+test('retention refuses manual/legacy anchors and wrong size or digest',async()=>{
+  const h=await harness();const manual=await monthCopy(h,1,true);
+  const f=h.files.get(manual.id),grant={'X-Drive-Grant':h.state.grant};
+  const request=(v)=>h.request('/retention',v,key,'POST',grant);
+  await assert.rejects(request({id:f.id,month:'2027-01',size:Number(f.size),digest:f.sha256Checksum}),/RETENTION/);
+  await monthCopy(h,2);const auto=h.files.get('backup_id_2');
+  await assert.rejects(request({id:auto.id,month:'2027-02',size:Number(auto.size)+1,digest:auto.sha256Checksum}),/RETENTION/);
+  await assert.rejects(request({id:auto.id,month:'2027-02',size:Number(auto.size),digest:'0'.repeat(64)}),/RETENTION/);
+  assert.equal(trashActions(h).length,0);
 });

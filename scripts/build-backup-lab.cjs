@@ -35,11 +35,11 @@ const panel=`<section class="card">
 </section>`;
 const html=read('index.html').replace(/(http-equiv="Content-Security-Policy" content=")[^"]+/, '$1'+csp)
  .replace('</head>','<script src="lab.js" integrity="sha256-'+hash(lab)+'"></script></head>')
- .replace('<body>','<body><div style="position:fixed;top:0;right:0;z-index:999999;background:#ffe361;color:#111;padding:3px;pointer-events:none;font-size:11px">ТЕСТ 92.45 · OFFLINE</div>')
- .replace('<title>','<title>ТЕСТ 92.45 · ').replace('<button type="button" class="btn btn-block" id="largeSave"',panel+'<button type="button" class="btn btn-block" id="largeSave"')
+ .replace('<body>','<body><div style="position:fixed;top:0;right:0;z-index:999999;background:#ffe361;color:#111;padding:3px;pointer-events:none;font-size:11px">ТЕСТ 92.46 · OFFLINE</div>')
+ .replace('<title>','<title>ТЕСТ 92.46 · ').replace('<button type="button" class="btn btn-block" id="largeSave"',panel+'<button type="button" class="btn btn-block" id="largeSave"')
  .replace('<details id="monthlyDriveBackupSettings">','<details id="monthlyDriveBackupSettings" hidden inert>');
 put('index.html',html);
-const manifest=JSON.stringify({...JSON.parse(read('manifest.json')),name:'Майстер-Трекер · ТЕСТ 92.45',short_name:'ТЕСТ 92.45'});
+const manifest=JSON.stringify({...JSON.parse(read('manifest.json')),name:'Майстер-Трекер · ТЕСТ 92.46',short_name:'ТЕСТ 92.46'});
 put('manifest.json',manifest);
 const proof=JSON.parse(read('runtime-proof.json'));proof.assets['./index.html']=hash(html,'hex');
 put('runtime-proof.json',JSON.stringify(proof,null,2));
