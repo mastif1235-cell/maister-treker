@@ -388,3 +388,22 @@ test('voice text fills a standalone phone in the offline draft without saving',a
   await expect(page.locator('#f_apartment')).toHaveValue('17');
   expect(await page.evaluate(()=>tickets.length)).toBe(0);
 });
+
+test('voice 9247: offline draft corrects a unique street typo, spoken numbers and unlabelled short name',async({page,appEnv})=>{
+  await useDirectory(page);
+  const errors=await gotoApp(page,appEnv.url);
+  const baseline=await page.evaluate(()=>({size:tickets.length,book:JSON.stringify(settings.addressBook)}));
+  await voice(page);
+  await page.context().setOffline(true);
+  await page.locator('#ticketVoiceText').fill('ремонт, місто Дніпро, вулиця Тистова, будинок сто сорок три дріб два, квартира сім, Іван Петров, телефон нуль дев’яносто сім сто двадцять три сорок п’ять шістдесят сім');
+  await page.locator('#ticketVoiceApply').click();
+  await expect(page.locator('#f_city')).toHaveValue('Дніпро');
+  await expect(page.locator('#f_street')).toHaveValue('Вул. Тестова');
+  await expect(page.locator('#f_house')).toHaveValue('143/2');
+  await expect(page.locator('#f_apartment')).toHaveValue('7');
+  await expect(page.locator('#f_client')).toHaveValue('Іван Петров');
+  await expect(page.locator('#f_phone')).toHaveValue('(097)123-45-67');
+  await expect(page.locator('#voiceDraftReview')).toContainText('звірте');
+  expect(await page.evaluate(()=>({size:tickets.length,book:JSON.stringify(settings.addressBook)}))).toEqual(baseline);
+  expect(errors).toEqual([]);
+});

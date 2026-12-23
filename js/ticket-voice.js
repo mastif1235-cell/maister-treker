@@ -10,7 +10,7 @@
     type:['тип роботи','тип заявки','тип'],city:['населений пункт','місто','город','селище','посёлок'],
     street:['вулиця','улица','провулок','переулок','проспект'],house:['номер будинку','номер дома','будинок','дом','буд\\.'],
     apartment:['номер квартири','номер квартиры','квартира','квартиры','кв\\.'],clientName:['прізвище клієнта','фамилия клиента','це абонент','это клиент','ім[’\x27]я клієнта','ім[’\x27]я','имя','клієнт','клиент','абонент','прізвище ім[’\x27]я по батькові','фамилия имя отчество','піб','п\\.і\\.б\\.','фио'],
-    phone:['номер телефону','номер телефона','телефон','тел\\.'],date:['дата'],time:['час','время'],
+    phone:['номер телефону','номер телефона','мобільний телефон','мобильный телефон','телефон','тел\\.'],date:['дата'],time:['час','время'],
     signal:['рівень сигналу','уровень сигнала','сигнал'],macAddress:['мак ону','mac onu','мак адреса','мак адрес','mac адреса','mac адрес','мак','mac'],
     contractNumber:['номер договору','номер договора','договір','договор'],payment:['спосіб оплати','оплата'],
     callFee:['вартість виїзду','стоимость вызова','виїзд','выезд','виклик','вызов'],tariff:['тариф'],
@@ -29,9 +29,16 @@
   function valueFor(k,v){
     if(k==='type')return typeOf(v);
     if(k==='phone'){
-      const tokens=v.toLowerCase().replace(/[()+‐‑–—-]/g,' ').split(/\s+/).filter(Boolean);
-      if(tokens.some(part=>!/^\d+$/.test(part)&&!Object.hasOwn(digits,part)))return null;
-      const n=tokens.map(part=>digits[part]??part).join('');
+      const tokens=dirKey(v).replace(/[()+‐‑–—-]/g,' ').split(/\s+/).filter(Boolean);
+      if(tokens[0]==='плюс')tokens.shift();
+      const groups=[];
+      for(let i=0;i<tokens.length;){
+        if(/^\d+$/.test(tokens[i])){groups.push(tokens[i++]);continue;}
+        const group=readSpokenCardinal(tokens,i);
+        if(!group)return null;
+        groups.push(String(group.value));i+=group.used;
+      }
+      const n=groups.join('');
       const local=/^(?:38)?(0\d{9})$/.exec(n)?.[1];
       return local?'('+local.slice(0,3)+')'+local.slice(3,6)+'-'+local.slice(6,8)+'-'+local.slice(8):null;
     }
@@ -144,25 +151,50 @@
     "дев'ятнадцять":19,девятнадцать:19,двадцять:20,двадцать:20,
     тридцять:30,тридцать:30,сорок:40,"п'ятдесят":50,пятьдесят:50,
     шістдесят:60,шестьдесят:60,сімдесят:70,семьдесят:70,
-    вісімдесят:80,восемьдесят:80,"дев'яносто":90,девяносто:90
+    вісімдесят:80,восемьдесят:80,"дев'яносто":90,девяносто:90,
+    сто:100,двісті:200,двести:200,триста:300,чотириста:400,четыреста:400,
+    "п'ятсот":500,пятьсот:500,шістсот:600,шестьсот:600,сімсот:700,семьсот:700,
+    вісімсот:800,восемьсот:800,"дев'ятсот":900,девятьсот:900
   });
+  // A spoken cardinal is one strict hundreds/tens/units group. In a phone,
+  // another group follows rather than being added ("ноль девяносто семь сто
+  // двадцать три" -> 097123). Reject unknown words instead of guessing digits.
+  function readSpokenCardinal(words,start=0){
+    const get=i=>{const w=words[i];return w===undefined?undefined:Object.hasOwn(digits,w)?Number(digits[w]):spokenAddressNumbers[w];};
+    const a=get(start);if(!Number.isInteger(a))return null;
+    let value=a,used=1,last=a;
+    if(a>=100){const b=get(start+used);if(Number.isInteger(b)&&b>0&&b<100){value+=b;last=b;used++;}}
+    if(last>=20&&last<100){const b=get(start+used);if(Number.isInteger(b)&&b>0&&b<10){value+=b;used++;}}
+    return {value,used};
+  }
   const addressNumberWord=Object.keys({...digits,...spokenAddressNumbers})
     .map(w=>w.replace(/[’']/gu,"[’'ʼ]")).sort((a,b)=>b.length-a.length).join('|');
-  const addressNumberPattern=new RegExp(String.raw`(?:\d{1,6}(?:[\p{L}]|[/–-]\d{1,5}[\p{L}]?)?|(?:${addressNumberWord})(?:\s+(?:${addressNumberWord}))?)(?![\p{L}\p{N}/–-])`,'iyu');
+  const addressNumberPattern=new RegExp(String.raw`(?:\d{1,6}(?:[\p{L}]|[/–-]\d{1,5}[\p{L}]?)?|(?:${addressNumberWord})(?:\s+(?:${addressNumberWord})){0,2})(?![\p{L}\p{N}/–-])`,'iyu');
   function addressNumberAt(text,offset){
     addressNumberPattern.lastIndex=offset;
     const m=addressNumberPattern.exec(text);
     if(!m)return null;
     const raw=m[0];
-    const pieces=dirKey(raw).split(' ');
-    const first=digits[pieces[0]]??spokenAddressNumbers[pieces[0]];
-    const second=pieces[1]&&digits[pieces[1]];
-    if(pieces.length>1&&!(Number(first)>=20&&second&&Number(second)>0))return null;
-    const value=first===undefined?raw.replace('–','-'):String(Number(first)+(Number(second)||0));
-    return valueFor('house',value)?{value,end:addressNumberPattern.lastIndex}:null;
+    const pieces=dirKey(raw).split(' '),spoken=readSpokenCardinal(pieces);
+    if(spoken&&spoken.used!==pieces.length)return null;
+    let value=spoken?String(spoken.value):raw.replace('–','-'),end=addressNumberPattern.lastIndex;
+    // Accept a clearly spoken division: "сто сорок три дробь два".
+    const slash=/^\s+(?:дробь|дріб)\s+/iu.exec(text.slice(end));
+    if(slash&&/^\d+$/.test(value)){
+      addressNumberPattern.lastIndex=end+slash[0].length;
+      const second=addressNumberPattern.exec(text);
+      if(!second)return null;
+      const p=dirKey(second[0]).split(' '),n=readSpokenCardinal(p);
+      if(n&&n.used!==p.length)return null;
+      const v=n?String(n.value):second[0];
+      if(!/^\d{1,5}[\p{L}]?$/u.test(v))return null;
+      value+='/'+v;end=addressNumberPattern.lastIndex;
+    }
+    if(spoken&&new RegExp(String.raw`^\s+(?:${addressNumberWord}|тисяч\p{L}*|тысяч\p{L}*)(?![\p{L}\p{N}])`,'iu').test(text.slice(end)))return null;
+    return valueFor('house',value)?{value,end}:null;
   }
-  const addressCue=/(^|[^\p{L}\p{N}])(?:(?:номер\s+)?(будин(?:ок|ку|ка)|дом(?:а)?|буд\.?|квартир[ауыи]|кв\.?))(?=$|[^\p{L}\p{N}])/giu;
-  const toolMention=String.raw`(?:ону(?:шк[ауие]|шку)?|onu|[ао]н+ушк[ауие]|янушк[ауие]|оптич(?:ний\s+термінал|еский\s+терминал))`;
+  const addressCue=/(^|[^\p{L}\p{N}])(?:(?:номер\s+)?(будин(?:ок|ку|ка)|дом(?:а)?|дім|буд\.?|квартир[ауыи]|кв\.?))(?=$|[^\p{L}\p{N}])/giu;
+  const toolMention=String.raw`(?:ону(?:шк[ауие]|шку)?|onu|[аоэе]н+ушк[ауие]|янушк[ауие]|о\s+(?:н|эн|ен)\s+у|оптич(?:ний\s+термінал|еский\s+терминал))`;
   const equipmentVerb=String.raw`(?:поставил(?:а|и)?|поставив|поставили|установил(?:а|и)?|встановив|встановили|заменил(?:а|и)?|замінив|поменял(?:а|и)?|поміняв|взял(?:а|и)?|взяв|добавил(?:а|и)?|додав|добавляю|додаю|продал(?:а|и)?|продав|продаю|продаж(?:а|у)?|заміна|замена)`;
   const quotedPrice=String.raw`(\d{1,3}(?:[ \u00a0]\d{3})+|\d{1,7})([.,]\d{1,2})?(?:\s*(?:грн|гривень|гривен|гривні|гривны|₴))?`;
   function draftFromText(text,book,catalog=[],equipment=[]){
@@ -458,6 +490,24 @@
   const filler=boundary('ну|короче|коротше|значит|в общем|загалом|получается|виходить|типу|типа|як його|как его|дивись|смотри|смотреть|скажем так|так вот');
   const nameWord=String.raw`[\p{L}][\p{L}'-]{1,31}`;
   const patronymic=/(?:ович|евич|євич|ійович|йович|овна|евна|івна|ївна|ична|ічна)$/iu;
+  // A two-word contact without a label requires a recognisable given name and
+  // an independently plausible surname. Unknown/ambiguous pairs remain reviewable.
+  const givenNames=new Set(('іван иван іванна иванна петро петр пётр павло павел юрій юрий артем артём артемій андрій андрей '+
+    'олександр александр олексій алексей сергій сергей микола николай михайло михаил віктор виктор вікторія виктория '+
+    'володимир владимир віталій виталий владислав дмитро дмитрий костянтин константин максим роман олег ігор игорь '+
+    'борис богдан данило даниил денис євген евгений євгенія евгения василь василий григорій григорий '+
+    'марко марк антон анатолій анатолий валентин валентина станіслав станислав ярослав ярослава '+
+    'марія мария анна ганна олена елена ольга наталія наталья наташа оксана ірина ирина світлана светлана '+
+    'катерина екатерина тетяна татьяна людмила люба любов любовь лариса юлія юлия аліна алина '+
+    'настя анастасія анастасия софія софия дарина дарья надія надежда інна инна віра вера галина').split(/\s+/u));
+  const shortSurnames=new Set('коваль бондар мельник швець ткач гончар кузьма мороз білик белик білоус белоус шевчук лис лисенко'.split(' '));
+  const surnameShape=w=>shortSurnames.has(dirKey(w))||/(?:енко|єнко|ов[а]?|ев[а]?|єв[а]?|ин[а]?|ін[а]?|ын[а]?|ськ(?:ий|а)|ск(?:ий|ая)|чук|щук|юк|ук|як|ич|ко|ський|ская|ова|єва|ева|ова|ченко)$/iu.test(w);
+  function looksLikeShortName(raw){
+    const words=trim(raw).split(/\s+/u);
+    if(words.length!==2||!looksLikeName(raw))return false;
+    const known=words.map(w=>givenNames.has(dirKey(w)));
+    return known[0]!==known[1]&&surnameShape(words[known[0]?1:0]);
+  }
   const notName=boundary('ремонт|адрес|адреса|місто|город|улица|вулиця|будинок|дом|квартира|підключення|подключение|кабель|оптика|пайка|роутер|ону|onu|наличка|готівка|безнал|напарник|мастер|майстер|сусід|сосед|телефон|сигнал|вместо|замість|це|это|клієнт|клиент|абонент|піб|фио|не|ні|или|або|чи|возможно|может');
   function looksLikeName(raw){
     const words=trim(raw).split(/\s+/u);
@@ -467,7 +517,7 @@
   function formatName(raw){
     return trim(raw).split(/\s+/u).map(word=>word[0].toLocaleUpperCase('uk')+word.slice(1)).join(' ');
   }
-  function draftFromLocalText(text,book,catalog=[],equipment=[],cableCatalog=[]){
+  function draftFromLocalText(text,book,catalog=[],equipment=[],cableCatalog=[],options={}){
     const input=String(text??'').slice(0,2500).normalize('NFC').replace(/[’ʼ`]/g,"'").trim();
     const fields={}, addressQueries={}, addressSelection={}, warnings=new Set(), occupied=[], conflict=new Set(), work=[], items=[], cables=[];
     const empty=()=>({fields,unresolved:[],hints:[...warnings],addressQueries,addressSelection,workIds:work.map(x=>x.id),work,items,cables,privateBlocked:false});
@@ -541,7 +591,7 @@
       h.start===0||gap(0,h.start)||/^\s*[,;:.]?\s*$/u.test(s.slice(0,h.start).replace(boundary(typeWords),'').trim())||
       /[,;:.]\s*$/u.test(s.slice(0,h.start))||
       explicitStreet.some(m=>gap(h.end,m.index))||addressCues.some(m=>gap(m.index+m[0].length,h.start))||nearStreet(h)));
-    const city=unique(plausibleCities.flatMap(h=>h.rows.map(x=>({value:x.id}))));
+    let city=unique(plausibleCities.flatMap(h=>h.rows.map(x=>({value:x.id}))));
     const cityAllLabelsKnown=explicitCity.every(m=>labelledCity.some(h=>gap(m.index+m[0].length,h.start)));
     const knownCitySpans=plausibleCities.map(h=>[h.start,h.end]);
     const candidateEnds=[
@@ -557,7 +607,30 @@
       const start=Math.max(0,...knownCitySpans.filter(h=>h[1]<=m.index).map(h=>h[1]),...candidateEnds.filter(n=>n<m.index));
       return trim(s.slice(start,m.index).split(/[,;.!?\n]|\d+\s+/u).at(-1)).slice(0,110);
     }
-    if(city&&cityAllLabelsKnown&&plausibleCities.every(h=>!looksUnsafe(h.start,h.end))){
+    let cityCorrected=false;
+    // Opt-in for the actual voice draft: a single explicit misspelled label
+    // may be corrected only by one unique active local directory entry.
+    // Never change the city because a street happens to belong to it.
+    function correctedLabel(m,entries,key,query){
+      const q=query||queryAfter(m);if(!q||q.length<5)return null;
+      const start=s.indexOf(q,m.index+m[0].length),end=start+q.length;
+      if(start<0||!gap(m.index+m[0].length,start)||looksUnsafe(start,end))return null;
+      const r=locate(entries,q,key,null,true);
+      return r.corrected&&r.item?{item:r.item,start,end}:null;
+    }
+    if(options.safeCorrections&&!city&&!cityHits.length&&(explicitCity.length===1||!explicitCity.length&&addressCues.length===1)){
+      const cue=explicitCity[0]||addressCues[0];
+      const streetStart=streetContexts.filter(st=>st.start>=cue.index+cue[0].length).map(st=>st.start).sort((a,b)=>a-b)[0];
+      const q=!explicitCity.length&&!explicitStreet.length&&streetStart!==undefined?trim(s.slice(cue.index+cue[0].length,streetStart)):undefined;
+      const c=correctedLabel(cue,cityRows,cityKey,q);
+      if(c){
+        city=c.item.id;cityCorrected=true;
+        plausibleCities.push({start:c.start,end:c.end,rows:[c.item]});
+        knownCitySpans.push([c.start,c.end]);candidateEnds.push(c.start);
+        warnings.add('місто знайдено за схожим написанням — звірте');
+      }
+    }
+    if(city&&(cityAllLabelsKnown||cityCorrected)&&plausibleCities.every(h=>!looksUnsafe(h.start,h.end))){
       fields.city=cityRows.find(x=>x.id===city).name;addressSelection.city=city;
       for(const h of plausibleCities)mark(h.start,h.end);
       for(const m of explicitCity)mark(m.index,m.index+m[0].length);
@@ -571,8 +644,19 @@
       explicitStreet.length?explicitStreet.some(m=>adjacent(h,m)):
       plausibleCities.some(c=>gap(c.end,h.start)||gap(h.end,c.start))||
       /^(?:\s+)(?:\d|будинок|дом|квартира|кв\.)/iu.test(s.slice(h.end)));
-    const street=unique(streetHits.flatMap(h=>h.rows.map(x=>({value:x.id}))));
-    const streetAllLabelsKnown=explicitStreet.every(m=>streetHits.some(h=>adjacent(h,m)));
+    let street=unique(streetHits.flatMap(h=>h.rows.map(x=>({value:x.id}))));
+    let streetAllLabelsKnown=explicitStreet.every(m=>streetHits.some(h=>adjacent(h,m)));
+    if(options.safeCorrections&&fields.city&&!cityCorrected&&!street&&explicitStreet.length===1&&!streetHits.length){
+      const q=queryAfter(explicitStreet[0]);
+      const knownElsewhere=streetRows.some(x=>x.cityId!==city&&names(x).some(n=>streetKey(n)===streetKey(q)));
+      const c=knownElsewhere?null:correctedLabel(explicitStreet[0],streetRows.filter(x=>x.cityId===city),streetKey);
+      if(c&&!taken(c.start,c.end)){
+        // Exactly one correction per address. A second typo remains a choice.
+        street=c.item.id;streetAllLabelsKnown=true;
+        streetHits.push({start:c.start,end:c.end,rows:[c.item]});
+        warnings.add('вулицю знайдено за схожим написанням — звірте');
+      }
+    }
     if(street&&streetAllLabelsKnown&&streetHits.every(h=>!looksUnsafe(h.start,h.end))){
       fields.street=streetRows.find(x=>x.id===street).name;addressSelection.street=street;
       for(const h of streetHits){
@@ -601,6 +685,16 @@
         if(/(?:^|\s)(?:роутер|кабель|пайка|ремонт|оптика|оплата|цена|ціна|дом|будинок|ану)(?:$|\s)/iu.test(m[1]))continue;
         addressQueries.street=trim(m[1]);
         warnings.add(labels.street);
+        if(options.safeCorrections&&!cityCorrected){
+          const query=addressQueries.street;
+          const knownElsewhere=streetRows.some(x=>x.cityId!==city&&names(x).some(n=>streetKey(n)===streetKey(query)));
+          const r=knownElsewhere?null:locate(streetRows.filter(x=>x.cityId===city),query,streetKey,null,true);
+          if(r?.corrected&&r.item){
+            fields.street=r.item.name;addressSelection.street=r.item.id;
+            delete addressQueries.street;warnings.delete(labels.street);
+            warnings.add('вулицю знайдено за схожим написанням — звірте');
+          }
+        }
         put('house',m[2]);
         mark(h.end,h.end+m[0].length);
       }
@@ -772,16 +866,25 @@
       const k=kindFor(m[2]);
       if(!['clientName','phone','signal','macAddress','contractNumber','date','time','callFee','tariff'].includes(k))continue;
       const start=m.index+m[0].length;
-      const end=Math.min(valueCues[i+1]?.index??s.length,...occupied.map(x=>x[0]).filter(a=>a>=start));
+      let end=Math.min(valueCues[i+1]?.index??s.length,...occupied.map(x=>x[0]).filter(a=>a>=start));
       let raw=trim(s.slice(start,end));
-      if(k==='phone')raw=trim(raw.split(/\n/u,1)[0]);
+      if(k==='phone'){
+        const line=s.slice(start,end).split(/\n/u,1)[0];end=start+line.length;raw=trim(line);
+        // A phone followed by a clearly bounded contact name is still a phone.
+        // Never drop an alternative number or arbitrary unknown words.
+        const separated=/^([^,;]+)[,;]\s*(.+)$/u.exec(line);
+        if(separated&&valueFor('phone',trim(separated[1]))&&
+            (looksLikeShortName(separated[2])||looksLikeName(separated[2])&&trim(separated[2]).split(/\s+/u).some(w=>patronymic.test(w)))){
+          raw=trim(separated[1]);end=start+separated[1].length;
+        }
+      }
       if(k==='clientName'){
         raw=trim(raw.split(/[,;.!?\n]/u,1)[0]);
         raw=trim(raw.split(boundary(String.raw`адреса|адрес|за адресою|по адресу|${equipmentVerb}|буде|будет`),1)[0]);
       }
       const val=k==='clientName'?(looksLikeName(raw)?formatName(raw):null):valueFor(k,raw);
       if(raw)put(k,val);
-      if(val!=null&&k==='clientName')mark(start,end);
+      if(val!=null)mark(m.index+m[1].length,end);
       if(val!=null&&k==='macAddress')warnings.add('звірте MAC ONU');
       if(val!=null&&k==='phone')warnings.add('звірте телефон');
     }
@@ -796,8 +899,8 @@
       if(phone!=null){put('phone',phone);warnings.add('звірте телефон');}
     }
     // A label is optional when a three-word name includes a patronymic and
-    // sits between recognised fields or sentence boundaries. Never use a
-    // two-word unlabelled guess, or speech explicitly about someone else.
+    // sits between recognised fields or sentence boundaries. A two-word name
+    // needs independent evidence (one given name and a plausible surname).
     if(!fields.clientName&&!conflict.has('clientName')){
       const tokens=[...s.matchAll(new RegExp(nameWord,'giu'))];
       const candidates=[];
@@ -817,6 +920,20 @@
       const settled=[...new Set(candidates)];
       if(settled.length===1)fields.clientName=settled[0];
       if(settled.length>1)warnings.add(labels.clientName);
+      if(!settled.length&&options.safeCorrections&&(fields.city||fields.house||fields.phone)){
+        const pairs=[];
+        for(let i=0;i+1<tokens.length;i++){
+          const start=tokens[i].index,end=tokens[i+1].index+tokens[i+1][0].length;
+          if(taken(start,end)||looksUnsafe(start,end))continue;
+          const raw=s.slice(start,end),left=s.slice(0,start),right=s.slice(end);
+          const before=occupied.some(([,b])=>b<=start&&/^[\s,;:.]+$/u.test(s.slice(b,start)))||/(?:^|[,;:.\n])\s*$/u.test(left);
+          const after=occupied.some(([a])=>a>=end&&/^[\s,;:.]+$/u.test(s.slice(end,a)))||/^\s*(?:[,;:.\n]|$)/u.test(right);
+          if(before&&after&&!/(?:напарник|майстер|мастер|сусід|сосед|замість|вместо|не)\s*$/iu.test(left)&&looksLikeShortName(raw))pairs.push(formatName(raw));
+        }
+        const uniquePairs=[...new Set(pairs)];
+        if(uniquePairs.length===1){fields.clientName=uniquePairs[0];warnings.add('звірте ПІБ без по батькові');}
+        if(uniquePairs.length>1)warnings.add(labels.clientName);
+      }
     }
     if(fields.contractNumber&&fields.type!=='Ремонт'){delete fields.contractNumber;warnings.add(labels.contractNumber);}
     if(!fields.city&&(fields.house||fields.apartment||explicitStreet.length))warnings.add(labels.city);
@@ -926,7 +1043,7 @@
         const languageOptions=lang=>({langs:[lang],processLocally:true,quality:'dictation'});
         function preview(){
           const book=readBook(),catalog=getWorkTypesConfig();
-          last=draftFromLocalText(input.value,book,catalog,getEquipmentConfig(),getCableTypesConfig());
+          last=draftFromLocalText(input.value,book,catalog,getEquipmentConfig(),getCableTypesConfig(),{safeCorrections:true});
           const fields={...last.fields},list=el('Preview');
           const warnings=[...last.unresolved,...last.hints];
           list.replaceChildren();

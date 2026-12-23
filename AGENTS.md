@@ -5,7 +5,7 @@
 ## Карта коду
 - `README.md` — запуск і загальні правила; `docs/ARCHITECTURE.md` — архітектура і межі; `docs/STORAGE.md` — власники сховищ і формати даних. Для деталей звертайся до цих документів, не перечитуй увесь репозиторій.
 - `index.html`, `styles.css` — інтерфейс; `app.js` — основний стан, навігація й оркестрація; `js/` — модулі функцій. Порядок classic scripts є частиною контракту.
-- Заявки: `js/ticket-editor-domain.js` (чернетки, автозбереження при згортанні), `js/tickets-bindings.js`; диктування: `js/ticket-voice.js`; адресний довідник: `docs/STAGE2_ADDRESSBOOK.md`.
+- Заявки: `js/ticket-editor-domain.js` (чернетки, автозбереження при згортанні), `js/tickets-bindings.js`; диктування: `js/ticket-voice.js` (локальні правила й безпечне уточнення — `docs/VOICE-DICTATION.md`); адресний довідник: `docs/STAGE2_ADDRESSBOOK.md`.
 - Зміни, наряди й локальне збереження: `js/storage-orchestration.js`, `js/ticket-state-storage.js` (аварійна копія і звірка при запуску); синхронізація: `js/sync-transport.js`, `js/sync-journal-storage.js`, `js/sync-full-push.js`.
 - Великі файли MTB2 — `js/backup-blocks.js`, `js/backup-writer.js`, `js/backup-system.js`, `js/monthly-drive-backup.js`, `drive-backup-worker/`. Автоочищення підтверджених щомісячних копій — /retention у Worker, правила безпеки й формат, перевірки та локальний пакет для телефона — `docs/LARGE-BACKUP.md`.
 - Бекапи: `js/backup-storage.js`, реєстр у `docs/STORAGE.md`; секрети: `js/settings-secrets-vault.js`.
