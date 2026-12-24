@@ -109,11 +109,29 @@
               <option value="Підключення">Підключення</option>
               <option value="Ремонт">Ремонт</option>
               <option value="Інше">Інше</option>
+              <option value="Масова аварія" hidden disabled>🚨 Масова аварія</option>
             </select>
           </div>
           <div class="field hidden" id="otherNoteWrap">
             <label for="f_otherNote">Текст нотатки</label>
             <textarea id="f_otherNote" placeholder="Введіть текст нотатки" style="min-height:90px;"></textarea>
+          </div>
+          <div class="field hidden" id="incidentWrap">
+            <label for="incidentCity">Населений пункт</label>
+            <input id="incidentCity" type="text" maxlength="100" placeholder="Місто / селище" autocomplete="off">
+            <div class="row between" style="margin:12px 0 6px;"><strong>Адреси</strong><span id="incidentProgress" role="status"></span></div>
+            <div id="incidentRows"></div>
+            <button type="button" class="btn btn-accent btn-block" id="incidentShowAdd" style="margin:8px 0;">＋ Додати адресу</button>
+            <div id="incidentAdd" class="hidden" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin:8px 0;">
+              <label for="incidentStreet">Вулиця</label><input id="incidentStreet" maxlength="100" type="text" placeholder="Вулиця" autocomplete="off">
+              <div class="row" style="gap:8px;margin:8px 0;"><div class="field" style="flex:1"><label for="incidentHouse">Будинок</label><input id="incidentHouse" maxlength="25" type="text" placeholder="12А" autocomplete="off"></div><div class="field" style="flex:1"><label for="incidentFlat">Квартира</label><input id="incidentFlat" maxlength="25" type="text" placeholder="Необов’язково" autocomplete="off"></div></div>
+              <button type="button" class="btn btn-block" id="incidentAddManual">Додати</button>
+              <button type="button" class="btn btn-block" id="incidentCancelAdd" style="margin-top:6px;">Скасувати</button>
+            </div>
+            <details style="margin:8px 0;"><summary>Прив’язати наявну заявку</summary><label for="incidentLinkSearch">Пошук адреси</label><input type="search" id="incidentLinkSearch" placeholder="Вулиця або будинок" autocomplete="off"><div id="incidentChoices"></div></details>
+            <label for="incidentCause">Загальна причина</label><input id="incidentCause" type="text" maxlength="250" placeholder="Наприклад, обрив магістралі">
+            <label for="incidentWork" style="margin-top:8px;">Виконані роботи</label><textarea id="incidentWork" maxlength="1200" style="min-height:88px" placeholder="Один опис для всіх адрес"></textarea>
+            <div class="ticket-voice-hint">Одна заявка про аварію. Кожну адресу можна знайти через загальний пошук. Фото додаються нижче.</div>
           </div>
           <div class="field hidden" id="connectMasterWrap">
             <label id="connectMasterWrapLabel">Хто підключав <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(для номера договору)</span></label>
@@ -890,22 +908,22 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-j0XNmLgIn4g5cJV+duvgHq38wj9cuL6NfhtTNfF8LQQ="></script>
-<script src="js/boot-3129d808eb4724fa.js" integrity="sha256-MSnYCOtHJPqhJjwHZSUXLwN+L7OsX3HQlhBkSlFwJ5U="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-A0Xh7ySrRH1FBls+sQRvRBwhYpcNBmX3u28A4/lwD+s="></script>
+<script src="js/boot-fa05683cba013ef1.js" integrity="sha256-+gVoPLoBPvEght1t1kDylmMHpC3Sdz2c7tLcnxOTfCQ="></script>
 <script src="js/boot-5061255bf69d44a0.js" integrity="sha256-UGElW/adRKBtym23fLbGnUXn7C5nYA3HtiNkGDxOzyw="></script>
-<script src="js/tickets-render.js" integrity="sha256-ZRsG+tpn4d3swUzQZtSAzTvRsyDWAo/8Zfxd1q6CnUQ="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-SddfZGJjKkxDCTH3jKNVGKwIUz6/w5Dta85BdxKkBOo="></script>
-<script src="js/boot-4818b9b567209b25.js" integrity="sha256-SBi5tWcgmyVQ8twXR20PlJIvMGPF7uLImrvpvlCO3FE="></script>
+<script src="js/tickets-render.js" integrity="sha256-n9K1OttyDD3EvAun3NZ54UmAQ/F6+b8LfXWrQoWbhcE="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-TiZBuypYq1sJkBfrF9AEnwr/2+vBKXEW4eMv7F5eotQ="></script>
+<script src="js/boot-6ac48b1fda78ee83.js" integrity="sha256-asSLH9p47oNCtcUejCgfjjpTkcxRYnf3Mn+wV0cBaWw="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-jIOZHQLtpyhecTKPqiiMbztVjICnUQY0izKllVJlseg="></script>
-<script src="js/runtime-guard.js" integrity="sha256-h/V2K4h7PULeJ3zg3ebDTnSB7WZMuti6fqq8hBiRUYo="></script>
+<script src="app.js" integrity="sha256-pHpYRbI7jjXIDIQwJZdOvmNO1l8hHcI0CIeMxAClmK0="></script>
+<script src="js/runtime-guard.js" integrity="sha256-QYBGrpRIO8Lq8msnWZzlGDDuyTCvzQq2qMRaL6XTesg="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
 <script src="js/boot-fd453147ffac51fc.js" integrity="sha256-/UUxR/+sUfzsA1CQXNRWp8muqNTA+V6/cDFna8qoPbU="></script>
 <script src="js/share-domain.js" integrity="sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4="></script>
-<script src="js/boot-5755169162611a77.js" integrity="sha256-V1UWkWJhGnf7h3NwuRsKhXNI2yBa/Z4eQknnjbbxRXo="></script>
-<script src="js/ticket-address-domain.js" integrity="sha256-4XnWPqBI+tpE21H9WryyXQRobpgRWK+K96fuWTWekv8="></script>
+<script src="js/boot-cea46d9e6c49f009.js" integrity="sha256-zqRtnmxJ8AnwTdZwdr5surRX/wxbpLByWIlz8PZ9Cq0="></script>
+<script src="js/ticket-address-domain.js" integrity="sha256-q6NxH1OMsqXGcNuBC7h8kFRu1Ommh4CTTPSR2FQ34/k="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q="></script>
 <script src="js/boot-8bc1c663cf4b6a63.js" integrity="sha256-i8HGY89LamPZy0YW82HO1QJJ9ZZ1T4y/WMXqkhYi7LE="></script>
 <script src="js/security-hardening.js" integrity="sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI="></script>

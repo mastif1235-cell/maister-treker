@@ -1,7 +1,7 @@
 /* Canonical ticket calculator/editor workflows. */
 
 function ticketUsesRawEditor(ticket){
-  return !!ticket.cloudImported || ticket.type === 'Імпорт';
+  return !globalThis.MTTicketIncident?.is(ticket) && (!!ticket.cloudImported || ticket.type === 'Імпорт');
 }
 
 function readRawTicketText(){
@@ -363,8 +363,12 @@ function fillFormFromState(){
   const typeField = document.getElementById('f_type');
   const imported = calcState.type === 'Імпорт';
   typeField.querySelector('[value="Імпорт"]').hidden = !imported;
-  typeField.disabled = imported;
-  typeField.value = calcState._voiceDirectoryOnly ? (calcState.type||'') : (calcState.type||'Підключення');
+  const incident=globalThis.MTTicketIncident?.is(calcState);
+  const incidentOption=typeField.querySelector('[value="Масова аварія"]');
+  if(incidentOption){incidentOption.hidden=!incident;incidentOption.disabled=!incident;}
+  typeField.disabled = imported||incident;
+  typeField.value = incident?'Масова аварія':calcState._voiceDirectoryOnly ? (calcState.type||'') : (calcState.type||'Підключення');
+  if(incident) mtFillIncidentEditor();
   const voiceText=document.getElementById('voiceDraftTranscript');
   if(voiceText){voiceText.classList.add('hidden');voiceText.open=false;voiceText.querySelector('textarea').value='';}
   document.getElementById('f_otherNote').value = calcState.otherNote || '';
@@ -530,17 +534,20 @@ function getCurrentTicketText(){
 }
 
 function getEffectiveType(){
-  return document.getElementById('f_type').value;
+  const value=document.getElementById('f_type').value;
+  return value==='Масова аварія'?'Інше':value;
 }
 function isOtherType(){
-  return document.getElementById('f_type').value === 'Інше';
+  return getEffectiveType() === 'Інше';
 }
 function toggleTypeOtherField(){
   const other = isOtherType();
   const isConnect = getEffectiveType() === 'Підключення';
   const isRepair = getEffectiveType() === 'Ремонт';
   const raw = ticketUsesRawEditor(calcState); // NEW: заявка відновлена з хмари — свій режим редагування
-  document.getElementById('otherNoteWrap').classList.toggle('hidden', !other);
+  const incident=globalThis.MTTicketIncident?.is(calcState);
+  document.getElementById('otherNoteWrap').classList.toggle('hidden', !other||incident);
+  document.getElementById('incidentWrap')?.classList.toggle('hidden', !incident);
   // NEW: вибір напарників тепер показуємо і для "Ремонт", не лише для
   // "Підключення" — але номер договору формується, як і раніше, лише для
   // підключень (див. assignContractNumberIfNeeded).
@@ -740,6 +747,7 @@ function syncFormToState(){
     calcState.content = readRawTicketText();
     calcState.sum=safeNonNegativeNumber(document.getElementById('f_rawSum').value);
   }
+  if(globalThis.MTTicketIncident?.is(calcState)) mtSyncIncidentEditor();
   // geoLink вже синхронізується через setGeoLink
 }
 
@@ -970,6 +978,13 @@ async function saveTicketFromForm(e){
   try{
   syncFormToState();
   if(!mtEditingTargetPresent())return;
+  if(globalThis.MTTicketIncident?.is(calcState)){
+    const a=calcState.massIncident;
+    if(Object.values(calcState._incidentPending||{}).some(Boolean)){showToast('Додайте або скасуйте незавершену адресу.');return;}
+    if(!a.city||!a.rows.length){showToast('Вкажіть населений пункт і додайте хоча б одну адресу.');return;}
+    if(calcState.otherNote.length>MTTicketIncident.MAX_NOTE){showToast('Опис завеликий для звіту. Скоротіть текст.');return;}
+    delete calcState._incidentPending;
+  }
   const originalGeo=mtHasEditingId()?tickets.find(t=>String(t.id)===String(editingTicketId)):null;
   if(originalGeo&&['city','street','house','apartment'].some(k=>String(originalGeo[k]||'')!==String(calcState[k]||''))&&
      (calcState.geoLink||calcState.geoLat!=null)&&['geoLink','geoLat','geoLng'].every(k=>originalGeo[k]===calcState[k])){
@@ -991,9 +1006,9 @@ async function saveTicketFromForm(e){
   // NEW: автопрописка міста та вулиці — якщо введеного немає в довідниках,
   // додаємо автоматично (без походу в Налаштування), за зразком автопрописки
   // імен напарників у теги вище (calcMasterChips click-хендлер)
-  if(!calcState._voiceDirectoryOnly && calcState.city&&typeof MTAddressBook!=='undefined'){
+  if(!calcState._voiceDirectoryOnly && !globalThis.MTTicketIncident?.is(calcState) && calcState.city&&typeof MTAddressBook!=='undefined'){
     mtAddressBookRemember(calcState.city,calcState.street);renderCityDatalist();
-  }else if(!calcState._voiceDirectoryOnly && calcState.city){
+  }else if(!calcState._voiceDirectoryOnly && !globalThis.MTTicketIncident?.is(calcState) && calcState.city){
     if(!settings.cities) settings.cities = [];
     if(!settings.cities.includes(calcState.city)){
       settings.cities.push(calcState.city);
@@ -1207,4 +1222,66 @@ async function saveTicketFromForm(e){
     saveBtn.disabled = false;
     saveBtn.textContent = saveBtnOriginalText;
   }
+}
+
+/* UI for the opt-in incident editor. Existing tickets are read-only links. */
+function mtSyncIncidentEditor(){
+  const a=MTTicketIncident.normalize(calcState.massIncident);
+  const v=id=>document.getElementById(id)?.value||'';
+  a.city=v('incidentCity');a.cause=v('incidentCause');a.work=v('incidentWork');
+  calcState.massIncident=MTTicketIncident.normalize(a);
+  calcState._incidentPending={street:v('incidentStreet').trim(),house:v('incidentHouse').trim(),apartment:v('incidentFlat').trim()};
+  calcState.otherNote=MTTicketIncident.note(calcState.massIncident);
+  // No primary subscriber address: avoid populating an unrelated abonent profile.
+  calcState.city='';calcState.address='';calcState.street='';calcState.house='';calcState.apartment='';
+  delete calcState.cityId;delete calcState.streetId;
+}
+function mtRenderIncidentRows(){
+  const a=calcState.massIncident,root=document.getElementById('incidentRows');
+  if(!root)return;
+  root.replaceChildren();
+  const {total,done}=MTTicketIncident.counts(a);
+  document.getElementById('incidentProgress').textContent=done+' / '+total+' відновлено';
+  a.rows.forEach((row,index)=>{
+    const line=document.createElement('div');line.className='row';line.style.cssText='gap:6px;padding:8px 0;border-bottom:1px solid var(--border);align-items:center;';
+    const text=document.createElement('div');text.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';
+    text.textContent=MTTicketIncident.label(row);
+    if(row.ticketIds.length){const meta=document.createElement('small');meta.style.cssText='display:block;color:var(--text-dim)';meta.textContent='Прив’язано заявок: '+row.ticketIds.length;text.append(meta);}
+    const status=document.createElement('button');status.type='button';status.className='btn btn-sm '+(row.done?'':'btn-ghost');status.style.cssText='min-height:44px;flex-shrink:0';
+    status.textContent=row.done?'✅ Відновлено':'⏳ Очікує';status.setAttribute('aria-label',MTTicketIncident.label(row)+': '+status.textContent);
+    status.onclick=()=>{mtSyncIncidentEditor();calcState.massIncident.rows[index].done=!calcState.massIncident.rows[index].done;formTouchedByUser=true;mtRenderIncidentRows();};
+    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm';remove.style.minHeight='44px';remove.textContent='×';remove.setAttribute('aria-label','Від’єднати '+MTTicketIncident.label(row));
+    remove.onclick=async()=>{if(!await openConfirmModal({title:'Прибрати адресу?',message:'Адреса зникне тільки з цієї аварії. Пов’язані заявки не видаляються.',confirmLabel:'Прибрати'}))return;mtSyncIncidentEditor();calcState.massIncident.rows.splice(index,1);formTouchedByUser=true;mtRenderIncidentRows();mtRenderIncidentChoices();saveDraftToLocalStorage();};
+    line.append(text,status,remove);root.append(line);
+  });
+  if(!total){const hint=document.createElement('div');hint.className='ticket-voice-hint';hint.textContent='Адрес поки немає.';root.append(hint);}
+}
+function mtIncidentAdd(raw,id){
+  mtSyncIncidentEditor();const res=MTTicketIncident.add(calcState.massIncident,raw,id);
+  if(!res.ok){showToast(({address:'Введіть вулицю й будинок.',duplicate:'Ця адреса вже є.',linked:'Заявку вже прив’язано.',limit:'До 40 адрес в одній аварії.'})[res.reason]);return false;}
+  calcState.massIncident=res.value;formTouchedByUser=true;mtRenderIncidentRows();mtRenderIncidentChoices();return true;
+}
+function mtRenderIncidentChoices(){
+  const root=document.getElementById('incidentChoices');if(!root)return;
+  root.replaceChildren();
+  const city=document.getElementById('incidentCity').value.trim().toLocaleLowerCase('uk');
+  const q=document.getElementById('incidentLinkSearch').value.trim().toLocaleLowerCase('uk');
+  if(!city||!q){root.textContent='Вкажіть населений пункт і частину адреси.';return;}
+  const linked=new Set(calcState.massIncident.rows.flatMap(r=>r.ticketIds));
+  const matches=tickets.filter(t=>t.type!=='Інше'&&String(t.city||'').trim().toLocaleLowerCase('uk')===city&&t.street&&t.house&&!linked.has(String(t.id))&&[t.street,t.house,t.apartment,t.address].join(' ').toLocaleLowerCase('uk').includes(q)).slice(-30).reverse();
+  for(const t of matches){const b=document.createElement('button');b.type='button';b.className='btn btn-block';b.style.marginTop='5px';b.textContent=[MTTicketIncident.label(t),t.date,t.time].filter(Boolean).join(' · ');b.onclick=()=>mtIncidentAdd(t,t.id);root.append(b);}
+  if(!matches.length)root.textContent='Немає відповідних неприв’язаних заявок.';
+}
+function mtFillIncidentEditor(){
+  const a=calcState.massIncident=MTTicketIncident.normalize(calcState.massIncident),pending=calcState._incidentPending||{};
+  const $=id=>document.getElementById(id);
+  $('incidentCity').value=a.city;$('incidentCause').value=a.cause;$('incidentWork').value=a.work;
+  $('incidentStreet').value=pending.street||'';$('incidentHouse').value=pending.house||'';$('incidentFlat').value=pending.apartment||'';
+  $('incidentAdd').classList.toggle('hidden',!Object.values(pending).some(Boolean));
+  $('incidentLinkSearch').value='';
+  $('incidentShowAdd').onclick=()=>{$('incidentAdd').classList.remove('hidden');$('incidentStreet').focus();};
+  $('incidentCancelAdd').onclick=()=>{for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;};
+  $('incidentAddManual').onclick=()=>{if(mtIncidentAdd({street:$('incidentStreet').value,house:$('incidentHouse').value,apartment:$('incidentFlat').value})){for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');}};
+  $('incidentCity').oninput=mtRenderIncidentChoices;$('incidentLinkSearch').oninput=mtRenderIncidentChoices;
+  mtRenderIncidentRows();mtRenderIncidentChoices();
 }

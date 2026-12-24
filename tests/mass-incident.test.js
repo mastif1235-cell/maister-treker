@@ -1,0 +1,36 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const m=require('../js/ticket-form-domain.js'),core=require('../js/dispatcher-report-core.js');
+test('manual address later linked to existing ticket without duplicate or status loss',()=>{
+  let a=m.empty();a.city='Тестове селище';a.cause='Обрив';
+  a=m.add(a,{street:'Центральна',house:'83'}).value;a.rows[0].done=true;
+  a=m.add(a,{street:'Центральна',house:'83'},'t1').value;
+  assert.equal(a.rows.length,1);assert.equal(a.rows[0].done,true);assert.deepEqual(a.rows[0].ticketIds,['t1']);
+  assert.equal(m.add(a,{street:'Центральна',house:'83'},'t1').reason,'linked');
+  a=m.add(a,{street:'Центральна',house:'83',apartment:'7'},'t2').value;
+  assert.deepEqual(m.counts(a),{total:2,done:1,left:1});
+  assert.equal(m.add(a,{street:' центральна ',house:'83'}).reason,'duplicate');
+  const t={type:'Інше',massIncident:a};
+  assert.equal(m.search(t,'тестове селище центральна 83 кв. 7'),true);
+  assert.equal(m.search(t,'центральна, 83'),true);assert.equal(m.search(t,'центральна 144'),false);
+  assert.equal(m.search({type:'Інше',otherNote:'Масова аварія'},'центральна'),false);
+  assert.match(m.note(a),/1\/2 відновлено/);
+  assert.deepEqual(m.normalize(JSON.parse(JSON.stringify(a))),a);
+});
+test('one report row, individual ordinary ticket unchanged; structured Sheet payload retains incident',async()=>{
+  const {projectTicket}=await import('../js/dispatcher-report-projection.mjs');
+  const simple={id:'unique-normal-01',type:'Ремонт',date:'24.12.2026',time:'12:00',city:'Тестове селище',street:'Центральна',house:'83',address:'Центральна 83',content:'Ремонт',sum:0,payment:'Безкоштовно',equipment:[],cables:[],presetWorks:[],additionalWork:[]};
+  const before=projectTicket(simple,core,10);
+  const incident=m.add({...m.empty(),city:'Тестове селище',cause:'Обрив',work:'Переключили волокно'},{street:'Центральна',house:'83'},simple.id).value;
+  incident.rows[0].done=true;
+  const added=m.add(incident,{street:'Садова',house:'12А'}).value;
+  const t={id:'unique-mass-test-01',type:'Інше',date:'24.12.2026',time:'12:01',massIncident:added,otherNote:m.note(added),content:m.note(added),sum:0,equipment:[],cables:[],presetWorks:[],additionalWork:[],payment:''};
+  const dto=projectTicket(t,core,10);assert.equal(dto.work_type,'Інше');assert.equal(dto.work_category,'other');assert.equal(dto.total,0);assert.match(dto.dispatcher_comment,/Масова аварія/);assert.match(dto.dispatcher_comment,/Центральна 83/);assert.match(dto.dispatcher_comment,/Садова 12А/);assert.equal(dto.onu_used,0);
+  assert.equal(core.render([before,dto]).blocks.filter(b=>b.kind==='ticket').length,2);
+  assert.deepEqual(projectTicket(simple,core,10),before);
+  const src=fs.readFileSync('app.js','utf8'),part=src.slice(src.indexOf('function ticketToSyncPayload('),src.indexOf('function shiftToSyncPayload('));
+  const ctx={MTTicketIncident:m};ctx.globalThis=ctx;vm.runInNewContext(part,ctx);
+  const payload=ctx.ticketToSyncPayload(t);
+  assert.deepEqual(JSON.parse(payload.fullDataJson).massIncident,added);
+  assert.equal(JSON.parse(ctx.ticketToSyncPayload(simple).fullDataJson).massIncident,undefined);
+});

@@ -92,3 +92,50 @@ function mergePresetWorksWithCatalog(saved, catalog){
     qty:safeWorkQuantity(old?.qty??1),checked:!!old && old.checked!==false
   }));
 }
+
+/* Mass incident: one ordinary compatibility record, no changes to other tickets. */
+(function(root){
+  const MAX_ROWS=40, MAX_NOTE=3500;
+  const clean=(v,max)=>String(v??'').replace(/[\r\n\u0000-\u001f]/g,' ').trim().replace(/\s+/g,' ').slice(0,max);
+  const norm=v=>String(v??'').toLocaleLowerCase('uk').replace(/[’‘ʼ]/g,"'").replace(/[\s,]+/g,' ').trim();
+  const label=r=>[r.street,r.house,r.apartment?'кв. '+r.apartment:''].filter(Boolean).join(' ');
+  const key=r=>[r.street,r.house,r.apartment].map(norm).join('|');
+  const is=t=>t?.type==='Інше'&&t.massIncident?.version===1&&Array.isArray(t.massIncident.rows);
+  const empty=()=>({version:1,city:'',cause:'',work:'',rows:[]});
+  function normalize(v){
+    const src=v?.version===1?v:empty(),rows=[];
+    for(const raw of Array.isArray(src.rows)?src.rows:[]){
+      if(!raw||typeof raw!=='object')continue;
+      const row={street:clean(raw.street,100),house:clean(raw.house,25),apartment:clean(raw.apartment,25),done:raw.done===true,ticketIds:[...new Set((Array.isArray(raw.ticketIds)?raw.ticketIds:[]).filter(x=>typeof x==='string'||typeof x==='number').map(String).filter(x=>x.length>0&&x.length<=128))]};
+      if(!row.street||!row.house)continue;
+      const existing=rows.find(r=>key(r)===key(row));
+      if(existing){existing.ticketIds=[...new Set(existing.ticketIds.concat(row.ticketIds))];existing.done=existing.done&&row.done;}
+      else rows.push(row);
+    }
+    return {version:1,city:clean(src.city,100),cause:clean(src.cause,250),work:String(src.work??'').trim().slice(0,1200),rows};
+  }
+  function add(v,raw,ticketId){
+    const next=normalize(v),row={street:clean(raw.street,100),house:clean(raw.house,25),apartment:clean(raw.apartment,25),done:false,ticketIds:[]};
+    if(!row.street||!row.house)return {ok:false,reason:'address',value:next};
+    const id=ticketId==null?'':String(ticketId);
+    if(id&&next.rows.some(r=>r.ticketIds.includes(id)))return{ok:false,reason:'linked',value:next};
+    const match=next.rows.find(r=>key(r)===key(row));
+    if(match){if(!id)return {ok:false,reason:'duplicate',value:next};match.ticketIds.push(id);return {ok:true,value:next};}
+    if(next.rows.length>=MAX_ROWS)return {ok:false,reason:'limit',value:next};
+    if(id)row.ticketIds.push(id);
+    next.rows.push(row);return {ok:true,value:next};
+  }
+  function counts(v){const rows=normalize(v).rows,done=rows.filter(r=>r.done).length;return {total:rows.length,done,left:rows.length-done};}
+  function note(v){
+    const a=normalize(v),c=counts(a);
+    return ['🚨 Масова аварія — '+(c.total>0&&!c.left?'відновлено':'у роботі'),a.city?'Населений пункт: '+a.city:'','Адреси ('+c.done+'/'+c.total+' відновлено):',...a.rows.map(r=>(r.done?'✅ ':'⏳ ')+label(r)),a.cause?'Причина: '+a.cause:'',a.work?'Виконані роботи: '+a.work:''].filter(Boolean).join('\n');
+  }
+  function search(t,q){
+    if(!is(t))return false;
+    const a=normalize(t.massIncident),terms=norm(q).split(' ').filter(Boolean);
+    return terms.length>0&&a.rows.some(r=>{const hay=norm(a.city+' '+label(r));return terms.every(term=>hay.includes(term));});
+  }
+  const api={is,empty,normalize,add,counts,note,search,key,label,MAX_ROWS,MAX_NOTE};
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  root.MTTicketIncident=Object.freeze(api);
+})(typeof window!=='undefined'?window:globalThis);

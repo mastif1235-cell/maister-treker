@@ -102,7 +102,7 @@ function buildWorkSummaryLines(t){
 function buildTicketContent(s, total){
   const geoUrl=typeof MTToolsCore!=='undefined' ? MTToolsCore.googleMapsUrl(s) : (/^https:\/\//i.test(String(s.geoLink||''))?String(s.geoLink):'');
   if(s.type === 'Інше'){
-    const lines = [`📋 НОТАТКА`];
+    const lines = [globalThis.MTTicketIncident?.is(s)?`📋 ЗАЯВКА: МАСОВА АВАРІЯ`:`📋 НОТАТКА`];
     if(s.date) lines.push(`📅 ${s.date}${s.time ? ' '+s.time : ''}`);
     if(s.otherNote) lines.push(s.otherNote);
     if(geoUrl) lines.push(`🗺️ Геолокація: ${geoUrl}`);

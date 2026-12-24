@@ -495,6 +495,7 @@ function showTicketTypePicker(onPick, onCancel, {voice=false}={}){
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Підключення">🔌 Підключення</button>
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Ремонт">🛠️ Ремонт</button>
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Інше">📋 Інше</button>
+      ${voice ? '<button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Масова аварія">🚨 Масова аварія</button>' : ''}
       ${voice ? '<button type="button" class="btn btn-block ticket-voice-launch" id="voiceTicketFab">🎙 Надиктувати заявку</button>' : ''}
     </div>`, {onClose: onCancel || closeModal, onOpen: (rootEl)=>{
     const voiceButton=rootEl.querySelector('#voiceTicketFab');
@@ -520,7 +521,7 @@ function showTicketTypePicker(onPick, onCancel, {voice=false}={}){
 // заявка, а не редагування наявної.
 function startNewTicketFlow(type, prefill, returnState, naryadIdToComplete){
   closeModal(); // на випадок, якщо запуск стався з модалки пошуку/профілю
-  resetCalcForm(formatDate(new Date()), Object.assign({type}, prefill||{}));
+  resetCalcForm(formatDate(new Date()), type==='Масова аварія'?{type:'Інше',massIncident:MTTicketIncident.empty()}:Object.assign({type}, prefill||{}));
   naryadPendingCompletionId = naryadIdToComplete || null;
   if(returnState){
     editReturnAddrState = {...returnState};

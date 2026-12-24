@@ -226,7 +226,7 @@ function renderMainTicketList(){
     const macQuery=mtFullMac(q);
     const qDigits=/^[+()\d\s-]+$/.test(q)?q.replace(/\D/g,''):''; // NEW: пошук за цифрами телефону — окремо від тексту нижче
     list = newestFirst(tickets.filter(t =>
-      (macQuery&&mtMacMatches(t,macQuery)) || normalizeQuery(t.content).includes(q) ||
+      (macQuery&&mtMacMatches(t,macQuery)) || globalThis.MTTicketIncident?.search(t,q) || normalizeQuery(t.content).includes(q) ||
       (t.date||'').includes(q) ||
       (t.tags||[]).some(tag=>tag.toLowerCase().includes(q)) ||
       normalizeQuery(t.city).includes(q) ||
