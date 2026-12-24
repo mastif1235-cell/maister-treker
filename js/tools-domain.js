@@ -401,9 +401,18 @@ function bindToolsScreen(){
 /* Offline cable mark calculator. The persisted record belongs to one ticket. */
 function mtRenderCableMeasurements(){
   const root=document.getElementById('ticketCableMeasurements');if(!root||!globalThis.MTCableMeter)return;
-  root.replaceChildren();const rows=MTCableMeter.records(calcState);
-  if(!rows.length)return;
+  root.replaceChildren();const rows=MTCableMeter.records(calcState),pending=MTCableMeter.pendingRecords(calcState);
+  if(!rows.length&&!pending.length)return;
   const heading=document.createElement('strong');heading.textContent='📏 Збережені мітки';root.append(heading);
+  for(const row of pending){
+    const card=document.createElement('div');card.className='cable-meter-pending';card.dataset.pendingCableId=row.id;
+    const text=document.createElement('div');text.textContent=[row.kind,Number.isInteger(row.fiberCount)?row.fiberCount+(row.fiberCount===1?' волокно':[2,3,4].includes(row.fiberCount)?' волокна':' волокон'):'',MTCableMeter.format(row.start)+' м · Очікує кінцеву мітку'].filter(Boolean).join(' · ');
+    const actions=document.createElement('div');actions.className='cable-meter-pending-actions';
+    const resume=document.createElement('button');resume.type='button';resume.className='btn btn-accent';resume.textContent='Додати кінцеву мітку';resume.onclick=()=>mtOpenCableMeter(true,row.id);
+    const remove=document.createElement('button');remove.type='button';remove.className='btn';remove.textContent='×';remove.setAttribute('aria-label','Видалити незавершений замір');
+    remove.onclick=async()=>{if(!await openConfirmModal({title:'Видалити початкову мітку?',message:'Незавершений замір буде видалено. Оплата не зміниться.',confirmLabel:'Видалити'}))return;calcState.cablePendingMeasurements=MTCableMeter.pendingRecords(calcState).filter(r=>r.id!==row.id);formTouchedByUser=true;mtRenderCableMeasurements();saveDraftToLocalStorage();};
+    actions.append(resume,remove);card.append(text,actions);root.append(card);
+  }
   for(const row of rows){
     const line=document.createElement('div');line.className='row between';line.style.cssText='margin-top:6px;gap:8px;align-items:center';
     const text=document.createElement('span');text.textContent=MTCableMeter.description(row);text.style.cssText='flex:1;overflow-wrap:anywhere';
@@ -424,10 +433,11 @@ function mtRenderCableMeasurements(){
   }
 }
 function mtCableEditorEligible(state){return state?.type==='Підключення'||state?.type==='Ремонт';}
-function mtCableAddToEditor(result,kind,paid=0,measurementId=null,recordedAt=null,fibers=null,strategy=paid>0?'measured':'record'){
+function mtCableAddToEditor(result,kind,paid=0,measurementId=null,recordedAt=null,fibers=null,strategy=paid>0?'measured':'record',pendingId=null){
   if(!mtCableEditorEligible(calcState)){showToast('Оберіть заявку «Підключення» або «Ремонт».');return false;}
   if(strategy!=='record'&&ticketUsesRawEditor(calcState)){showToast('У відновленій сирій заявці можна зберегти мітки без зміни суми.');return false;}
-  const added=MTCableMeter.addWithBilling(calcState,{id:measurementId||MTSyncEngineRuntime.uuid(),start:result.start,end:result.end,direction:result.direction,kind,fiberCount:fibers,billableMeters:paid,recordedAt:recordedAt||new Date().toISOString()},strategy);
+  const row={id:pendingId||measurementId||MTSyncEngineRuntime.uuid(),start:result.start,end:result.end,direction:result.direction,kind,fiberCount:fibers,billableMeters:paid,recordedAt:recordedAt||new Date().toISOString()};
+  const added=pendingId?MTCableMeter.completePending(calcState,row,strategy):MTCableMeter.addWithBilling(calcState,row,strategy);
   if(!added.ok){showToast(added.reason==='kind'?'Оберіть наявний тип кабелю для платних метрів.':'Не вдалося додати замір. Перевірте метри, максимум 50 замірів.');return false;}
   formTouchedByUser=true;mtRenderCableMeasurements();
   if(added.changed){renderCablesList();computeTotal();}
@@ -437,23 +447,24 @@ function mtCableAddToEditor(result,kind,paid=0,measurementId=null,recordedAt=nul
 }
 /* Voice mode is opt-in, local-only, and only lives inside this open dialog. */
 function mtCableMeterVoice(body,callbacks){
-  const el=id=>body.querySelector('#'+id),panel=el('cableMeterVoice'),button=el('cableMeterVoiceStart'),install=el('cableMeterVoiceInstall'),language=el('cableMeterVoiceLanguage'),status=el('cableMeterVoiceStatus');
+  const el=id=>body.querySelector('#'+id),button=el('cableMeterVoiceStart'),status=el('cableMeterVoiceStatus');
+  const language=settings.cableMeterVoiceLanguage==='uk-UA'?'uk-UA':'ru-RU';
   const fields=Array.from(body.querySelectorAll('[data-cable-voice-field]'));
   const NativeRec=[globalThis.SpeechRecognition,globalThis.webkitSpeechRecognition].find(C=>typeof C?.available==='function');let Rec=NativeRec;
   const synth=globalThis.speechSynthesis,Utterance=globalThis.SpeechSynthesisUtterance;
-  let session=0,running=false,rec=null,utterance=null,restart=null,timeout=null,expiry=null,disposed=false,target=null,installing=false;
+  let session=0,running=false,rec=null,utterance=null,restart=null,timeout=null,expiry=null,disposed=false,target=null;
   const say=text=>{status.textContent=text;};
-  const options=()=>({langs:[language.value],processLocally:true,quality:'command'});
+  const options=()=>({langs:[language],processLocally:true,quality:'command'});
   const alive=id=>running&&session===id&&!disposed&&body.isConnected&&!document.hidden;
-  const localVoice=()=>synth?.getVoices?.().find(v=>v.localService===true&&v.lang.toLowerCase().startsWith(language.value.slice(0,2).toLowerCase()));
+  const localVoice=()=>synth?.getVoices?.().find(v=>v.localService===true&&v.lang.toLowerCase().startsWith(language.slice(0,2).toLowerCase()));
   const nativeSupport=()=>{try{return !!Rec&&'processLocally' in new Rec();}catch{return false;}};
   const clear=()=>{clearTimeout(restart);clearTimeout(timeout);clearTimeout(expiry);restart=timeout=expiry=null;};
   function controls(){
-    for(const b of fields){const active=running&&target===b.dataset.cableVoiceField;b.textContent=active?'■':'🎙';b.setAttribute('aria-pressed',String(active));b.disabled=installing;}
-    button.textContent=running&&!target?'■ Зупинити':'🎙 Стежити за залишком';button.disabled=installing;language.disabled=running||installing;install.disabled=running||installing;
+    for(const b of fields){const active=running&&target===b.dataset.cableVoiceField;b.textContent=active?'■':'🎙';b.setAttribute('aria-pressed',String(active));b.disabled=false;}
+    button.textContent=running&&!target?'■ Зупинити':'🎙 Стежити за залишком';button.disabled=false;
   }
   function stop(reason='Голосовий режим вимкнено.'){
-    ++session;running=false;target=null;installing=false;clear();const current=rec;rec=null;
+    ++session;running=false;target=null;clear();const current=rec;rec=null;
     if(current){current.onresult=current.onend=current.onerror=current.onaudiostart=null;try{current.abort();}catch{}}
     if(utterance){utterance.onend=utterance.onerror=null;utterance=null;try{synth.cancel();}catch{}}
     controls();if(reason)say(reason);
@@ -464,7 +475,7 @@ function mtCableMeterVoice(body,callbacks){
     const voice=localVoice();if(!voice||!Utterance||typeof synth?.speak!=='function'){
       say(text+' · Озвучення недоступне, результат на екрані.');restart=setTimeout(()=>listen(id),1200);return;
     }
-    let u;try{u=new Utterance(text);u.lang=language.value;u.voice=voice;utterance=u;}catch{stop('Не вдалося підготувати локальний голос.');return;}
+    let u;try{u=new Utterance(text);u.lang=language;u.voice=voice;utterance=u;}catch{stop('Не вдалося підготувати локальний голос.');return;}
     const done=()=>{if(!alive(id)||utterance!==u)return;clearTimeout(timeout);utterance=null;beforeRestart(id);};
     u.onend=done;u.onerror=()=>{if(alive(id)&&utterance===u){utterance=null;clearTimeout(timeout);say(text+' · Озвучення недоступне.');restart=setTimeout(()=>listen(id),1200);}};
     say(text);timeout=setTimeout(()=>{if(alive(id)&&utterance===u)stop('Озвучення не відповідає.');},12000);
@@ -473,7 +484,7 @@ function mtCableMeterVoice(body,callbacks){
   function listen(id){
     if(!alive(id))return;
     if(!target&&!callbacks.planValid()){stop('Введіть початкову мітку та довжину. Для них є окремі 🎙.');return;}
-    let r,transcript=null,ending=false;try{r=new Rec();r.processLocally=true;r.lang=language.value;r.continuous=false;r.interimResults=false;r.maxAlternatives=1;}catch{stop('Локальний мікрофон недоступний.');return;}
+    let r,transcript=null,ending=false;try{r=new Rec();r.processLocally=true;r.lang=language;r.continuous=false;r.interimResults=false;r.maxAlternatives=1;}catch{stop('Локальний мікрофон недоступний.');return;}
     rec=r;say(target?'Запускаємо мікрофон: '+callbacks.fieldLabel(target)+'…':'Запускаємо мікрофон…');
     timeout=setTimeout(()=>{if(alive(id)&&rec===r)stop('Мікрофон не відповідає. Перевірте доступ.');},Rec===globalThis.MTLocalSpeech?.Recognition?45000:10000);
     r.onaudiostart=()=>{if(!alive(id)||rec!==r||ending)return;clearTimeout(timeout);say(target?'Слухаю: '+callbacks.fieldLabel(target)+'. Назвіть лише число.':'Слухаю. Назвіть поточну мітку або запитайте про залишок.');timeout=setTimeout(()=>{if(alive(id)&&rec===r)stop(target?'Не почув число. Натисніть 🎙 та повторіть.':'Пауза прослуховування. Натисніть «Стежити за залишком».');},target?20000:180000);};
@@ -496,65 +507,56 @@ function mtCableMeterVoice(body,callbacks){
       const command=MTCableMeter.voiceCommand(transcript);
       if(target){const field=target;const label=callbacks.fieldLabel(field);const ok=command?.type==='mark'&&callbacks.setField(field,command.mark);stop(ok?label+': '+MTCableMeter.format(command.mark)+' м · перевірте число.':'Почув: «'+transcript.slice(0,120)+'». Не вдалося визначити одне число. Повторіть.');return;}
       if(command?.type==='stop'){stop();return;}
-      const ru=language.value==='ru-RU';
-      const reply=command?callbacks.command(command,language.value):null;
+      const ru=language==='ru-RU';
+      const reply=command?callbacks.command(command,language):null;
       speak(id,reply||(ru?'Не распознал одну метку. Повтори число.':'Не розпізнав одну мітку. Повтори число.'));
     };
     try{r.start();}catch{stop('Локальний запис не запустився.');}
   }
   async function start(field=null){
-    if(installing)return;
     if(running){const same=target===field;stop();if(same)return;}
     if(field&&!callbacks.fieldLabel(field))return;
     if(!field&&!callbacks.planValid()){say('Спочатку введіть початкову мітку та потрібну довжину. Натисніть 🎙 біля поля.');return;}
     // A field microphone is independent of Android's numeric keyboard and TTS.
     if(document.activeElement?.tagName==='INPUT')document.activeElement.blur();
-    target=field;running=true;const id=++session;controls();install.classList.add('hidden');say('Перевіряємо локальний пакет…');
+    target=field;running=true;const id=++session;controls();say('Перевіряємо локальний пакет…');
     timeout=setTimeout(()=>{if(alive(id))stop('Не вдалося підтвердити локальний пакет.');},12000);
-    let available;try{Rec=globalThis.MTLocalSpeech?await MTLocalSpeech.pickRecognition(language.value,NativeRec,'command'):NativeRec;if(!alive(id))return;if(!nativeSupport()){stop('Локальне розпізнавання недоступне.');return;}available=await Rec.available(options());}catch{if(alive(id))stop('Перевірка локального пакета недоступна.');return;}
+    let available;try{Rec=globalThis.MTLocalSpeech?await MTLocalSpeech.pickRecognition(language,NativeRec,'command'):NativeRec;if(!alive(id))return;if(!nativeSupport()){stop('Локальне розпізнавання недоступне.');return;}available=await Rec.available(options());}catch{if(alive(id))stop('Перевірка локального пакета недоступна.');return;}
     if(!alive(id))return;clearTimeout(timeout);
-    if(available!=='available'){stop(available==='downloadable'?'Мовний пакет ще не встановлено. Завантажте його в Налаштування → Голос офлайн.':available==='downloading'?'Мовний пакет завантажується.':'Локального пакета для цієї мови немає.');install.classList.toggle('hidden',available!=='downloadable'||typeof Rec.install!=='function'||Rec===globalThis.MTLocalSpeech?.Recognition);return;}
+    if(available!=='available'){stop(available==='downloadable'?'Мовний пакет ще не встановлено. Завантажте його в Налаштування → Голос офлайн.':available==='downloading'?'Мовний пакет завантажується.':'Локального пакета для цієї мови немає.');return;}
     expiry=setTimeout(()=>{if(alive(id))stop('Голосовий режим завершено через 15 хвилин.');},900000);listen(id);
   }
   button.onclick=()=>start();
   for(const b of fields)b.onclick=()=>start(b.dataset.cableVoiceField);
-  language.onchange=()=>{stop('Натисніть 🎙 біля поля.');install.classList.add('hidden');};
-  install.onclick=async()=>{
-    if(running||installing||!nativeSupport()||typeof Rec.install!=='function')return;
-    if(navigator.onLine===false){say('Для завантаження пакета потрібен інтернет.');return;}
-    const id=++session,opts=options();installing=true;controls();say('Завантажуємо мовний пакет браузера…');
-    let ok=false;try{ok=await Rec.install(opts);}catch{}
-    if(disposed||!body.isConnected||session!==id)return;
-    installing=false;controls();install.classList.toggle('hidden',ok);
-    say(ok?'Пакет встановлено. Натисніть 🎙.':'Пакет не завантажено. Спробуйте пізніше.');
-  };
   const hidden=()=>{if(document.hidden)stop('Голосовий режим зупинено: екран неактивний.');};
   const pageEnd=()=>stop();
   function dispose(){if(disposed)return;disposed=true;stop('');observer.disconnect();document.removeEventListener('visibilitychange',hidden);globalThis.removeEventListener('pagehide',pageEnd);}
   const observer=new MutationObserver(()=>{if(!body.isConnected)dispose();});
   observer.observe(document.getElementById('modalRoot'),{childList:true,subtree:true});
   document.addEventListener('visibilitychange',hidden);globalThis.addEventListener('pagehide',pageEnd);
-  panel.addEventListener('toggle',()=>{if(!panel.open&&running&&!target)stop();});
   controls();return {stop,stopIfRunning:()=>{if(running)stop();},dispose};
 }
-function mtOpenCableMeter(fromEditor=false){
+function mtOpenCableMeter(fromEditor=false,pendingId=null){
   if(fromEditor){syncFormToState();if(!mtCableEditorEligible(calcState)){showToast('Цей замір можна додати до підключення або ремонту.');return;}}
+  const pending=pendingId?MTCableMeter.pendingRecords(calcState).find(row=>row.id===pendingId):null;
+  if(pendingId&&!pending){showToast('Початкову мітку вже завершено або видалено.');return;}
   const kinds=[...new Set((typeof getCableTypesConfig==='function'?getCableTypesConfig():[]).map(v=>String(v.label||'').trim()).filter(Boolean))];
+  if(pending?.kind&&!kinds.includes(pending.kind))kinds.push(pending.kind);
   openModal('📏 Лічильник кабелю',`
     ${!fromEditor?'<nav class="cable-meter-tabs" aria-label="Розділи лічильника"><button class="btn btn-accent" type="button" id="cableMeterTabCalc" aria-pressed="true">Розрахунок</button><button class="btn" type="button" id="cableMeterTabHistory" aria-pressed="false">Історія</button></nav>':''}
     <section id="cableMeterCalcScreen">
     <section class="cable-meter-block"><h4>Розрахунок</h4>
     <div class="cable-meter-mode-buttons" role="group" aria-label="Режим розрахунку"><button type="button" class="btn btn-accent" id="cableMeterModeActual" aria-pressed="true"><strong>Дві мітки</strong><span>Фактичні метри</span></button><button type="button" class="btn" id="cableMeterModePlan" aria-pressed="false"><strong>План</strong><span>Скільки залишилось</span></button></div>
-    <div id="cableMeterMarks" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+    <div id="cableMeterMarks">
       <div class="field" id="cableMeterStartWrap" style="min-width:0"><label for="cableMeterStart">Початкова, м</label><div class="cable-meter-voice-input"><input id="cableMeterStart" type="text" inputmode="decimal" autocomplete="off" placeholder="1412"><button type="button" class="btn cable-meter-field-mic" data-cable-voice-field="cableMeterStart" aria-label="Диктувати: Початкова мітка" title="Диктувати: Початкова мітка" aria-pressed="false">🎙</button></div></div>
-      <div class="field" id="cableMeterEndWrap" style="min-width:0"><label id="cableMeterEndLabel" for="cableMeterEnd">Кінцева мітка, м</label><div class="cable-meter-voice-input"><input id="cableMeterEnd" type="text" inputmode="decimal" autocomplete="off" placeholder="1468"><button type="button" class="btn cable-meter-field-mic" data-cable-voice-field="cableMeterEnd" aria-label="Диктувати: Кінцева або поточна мітка" title="Диктувати: Кінцева або поточна мітка" aria-pressed="false">🎙</button></div></div>
+      <div class="field" id="cableMeterEndWrap" style="min-width:0"><label id="cableMeterEndLabel" for="cableMeterEnd">Кінцева мітка, м</label><div class="cable-meter-voice-input"><input id="cableMeterEnd" type="text" inputmode="decimal" autocomplete="off" placeholder="—"><button type="button" class="btn cable-meter-field-mic" data-cable-voice-field="cableMeterEnd" aria-label="Диктувати: Кінцева або поточна мітка" title="Диктувати: Кінцева або поточна мітка" aria-pressed="false">🎙</button></div></div>
     </div>
     <div id="cableMeterPlanFields" class="hidden"><div class="field" id="cableMeterDirectionWrap" style="min-width:0;align-items:center"><span id="cableMeterDirectionLabel" class="cable-meter-direction-label">Напрям</span><input type="hidden" id="cableMeterDirection" value="up"><div class="cable-meter-direction" role="group" aria-labelledby="cableMeterDirectionLabel"><button type="button" class="btn btn-accent" id="cableMeterDirectionUp" data-direction="up" aria-label="На збільшення" aria-pressed="true">↑</button><button type="button" class="btn" id="cableMeterDirectionDown" data-direction="down" aria-label="На зменшення" aria-pressed="false">↓</button></div></div>
     <div class="field" id="cableMeterPlanWrap" style="min-width:0"><label for="cableMeterPlan">Довжина, м</label><div class="cable-meter-voice-input"><input id="cableMeterPlan" type="text" inputmode="decimal" autocomplete="off" placeholder="400"><button type="button" class="btn cable-meter-field-mic" data-cable-voice-field="cableMeterPlan" aria-label="Диктувати: Потрібна довжина" title="Диктувати: Потрібна довжина" aria-pressed="false">🎙</button></div></div></div>
     <div id="cableMeterVoiceStatus" class="ticket-voice-hint cable-meter-voice-status" role="status" aria-live="polite">Натисніть 🎙 біля поля та назвіть число.</div>
     <div id="cableMeterResult" class="card" role="status" style="margin:4px 0 10px;text-align:center;line-height:1.45"></div>
-    <div id="cableMeterProgress" class="hidden" style="margin-bottom:10px"><button class="btn btn-block" type="button" id="cableMeterProgressToggle" aria-expanded="false" aria-controls="cableMeterProgressFields">Скільки залишилось?</button><div id="cableMeterProgressFields" class="hidden" style="margin-top:8px"></div></div>
-    <details id="cableMeterVoice" style="margin-bottom:10px"><summary style="font-weight:600;padding:10px 0">🎙 Мова та голосові підказки</summary><div class="field"><label for="cableMeterVoiceLanguage">Мова голосу</label><select id="cableMeterVoiceLanguage"><option value="ru-RU">Російська</option><option value="uk-UA">Українська</option></select></div><button type="button" class="btn btn-block" id="cableMeterVoiceStart">🎙 Стежити за залишком</button><button type="button" class="btn btn-block hidden" id="cableMeterVoiceInstall">Завантажити мовний пакет</button><p class="ticket-voice-hint">Голосові підказки у режимі «План». Мікрофони біля чисел працюють в обох режимах. Збереження тільки вручну.</p></details>
+    <div id="cableMeterProgress" class="hidden"><button class="btn btn-block" type="button" id="cableMeterProgressToggle" aria-expanded="false" aria-controls="cableMeterProgressFields">Скільки залишилось?</button><div id="cableMeterProgressFields" class="hidden" style="margin-top:8px"></div><button type="button" class="btn btn-block" id="cableMeterVoiceStart" style="margin-top:8px">🎙 Стежити за залишком</button></div>
+
     </section>
     <section class="cable-meter-block"><h4>Дані кабелю</h4>
     <div class="cable-meter-data-grid">
@@ -581,8 +583,8 @@ function mtOpenCableMeter(fromEditor=false){
       <section id="cableMeterPick" class="cable-meter-block hidden"><h4>Прив’язка до заявки</h4><button type="button" id="cableMeterPickBack" class="btn btn-block">Повернутися до розрахунку</button><label for="cableMeterTicketQuery">Пошук заявки за адресою</label><input id="cableMeterTicketQuery" type="search" autocomplete="off"><div id="cableMeterTicketChoices"></div></section>
       <section id="cableMeterHistoryScreen" class="hidden">
       <section class="cable-meter-block"><h4>Історія замірів</h4>
-        <label for="cableMeterHistoryQuery">Пошук адреси, дати, мітки або кабелю</label><input id="cableMeterHistoryQuery" type="search" autocomplete="off" placeholder="Наприклад, Центральна 83">
-        <div class="cable-meter-data-grid"><div class="field"><label for="cableMeterHistorySort">Сортування</label><select id="cableMeterHistorySort"><option value="newest">Найновіші</option><option value="oldest">Найстаріші</option><option value="address">За адресою</option><option value="fibers">За волокнами</option><option value="meters">За метражем</option></select></div><div class="field"><label for="cableMeterHistoryFiberFilter">Волокон</label><select id="cableMeterHistoryFiberFilter"><option value="">Усі</option><option value="unknown">Не вказано</option></select></div></div>
+        <div class="field cable-history-search"><label for="cableMeterHistoryQuery">Пошук адреси, дати, мітки або кабелю</label><input id="cableMeterHistoryQuery" type="search" autocomplete="off" placeholder="Наприклад, Центральна 83"></div>
+        <div class="cable-meter-data-grid cable-history-filters"><div class="field"><label for="cableMeterHistorySort">Сортування</label><select id="cableMeterHistorySort"><option value="newest">Найновіші</option><option value="oldest">Найстаріші</option><option value="address">За адресою</option><option value="fibers">За волокнами</option><option value="meters">За метражем</option></select></div><div class="field"><label for="cableMeterHistoryFiberFilter">Волокон</label><select id="cableMeterHistoryFiberFilter"><option value="">Усі</option><option value="unknown">Не вказано</option></select></div></div>
         <div id="cableMeterHistoryCount" role="status"></div>
         <div class="cable-history-actions"><button type="button" class="btn btn-sm" id="cableMeterHistoryAll">Вибрати всі знайдені</button><button type="button" class="btn btn-sm" id="cableMeterHistoryNone">Скинути</button></div>
         <div class="cable-history-actions"><button type="button" class="btn btn-accent" id="cableMeterHistoryShare" disabled>Поділитися</button><button type="button" class="btn" id="cableMeterHistoryCopy" disabled>Копіювати</button></div>
@@ -594,6 +596,14 @@ function mtOpenCableMeter(fromEditor=false){
   `,{onOpen:body=>{
     const $=id=>body.querySelector('#'+id);
     let result=null,billing=null,progressOpen=false,voice=null,measurement=null,meterMode='actual';
+    if(pending){
+      $('cableMeterStart').value=String(pending.start);$('cableMeterKind').value=pending.kind;
+      const savedFibers=String(pending.fiberCount??'');
+      if(['','1','2','4','8','12'].includes(savedFibers))$('cableMeterFibers').value=savedFibers;
+      else {$('cableMeterFibers').value='other';$('cableMeterFiberOther').value=savedFibers;}
+    }
+    const canSavePending=()=>fromEditor&&meterMode==='actual'&&result.ok&&result.end===null&&!Number.isNaN(fibers());
+
     const fibers=()=>{const value=$('cableMeterFibers').value;return value==='other'?(MTCableMeter.fiberCount($('cableMeterFiberOther').value)??NaN):MTCableMeter.fiberCount(value);};
     const signature=()=>JSON.stringify([result.start,result.end,result.direction,$('cableMeterKind').value,fibers()]);
     const currentMeasurement=()=>{const sig=signature();if(measurement?.sig!==sig)measurement={sig,id:MTSyncEngineRuntime.uuid(),recordedAt:new Date().toISOString()};return measurement;};
@@ -604,7 +614,6 @@ function mtOpenCableMeter(fromEditor=false){
       $('cableMeterPlanFields').classList.toggle('hidden',!planning);
       $('cableMeterVoiceStart').classList.toggle('hidden',!planning);
       $('cableMeterMarks').classList.toggle('cable-meter-plan-layout',planning);
-      $('cableMeterMarks').style.gridTemplateColumns=planning?'minmax(0,1fr) 52px minmax(0,1fr)':'repeat(2,minmax(0,1fr))';
       const endParent=planning?$('cableMeterProgressFields'):$('cableMeterMarks');
       const planParent=planning?$('cableMeterMarks'):$('cableMeterPlanFields');
       if($('cableMeterEndWrap').parentElement!==endParent)endParent.append($('cableMeterEndWrap'));
@@ -625,9 +634,9 @@ function mtOpenCableMeter(fromEditor=false){
       else{
         if(result.target!==null)line('Потрібна кінцева мітка: ',MTCableMeter.format(result.target),true);
         if(result.plan!==null&&result.target===null)line('','Оберіть ↑ або ↓ для планування.');
-        if(result.actual!==null){line('Розмотано: ',MTCableMeter.format(result.actual)+' м',!planning);line('Напрямок: ',result.direction==='up'?'↑ Збільшення':result.direction==='down'?'↓ Зменшення':'—');}
+        if(result.actual!==null){line('Розмотано: ',MTCableMeter.format(result.actual)+' м',!planning);line('Напрямок: ',result.direction==='up'?'Збільшення':result.direction==='down'?'Зменшення':'—');}
         if(result.remaining!==null)line(result.over>0?'Перевищено: ':'Залишилось: ',MTCableMeter.format(result.over||result.remaining)+' м');
-        if(result.plan===null&&result.actual===null)line('','Введіть потрібну довжину або кінцеву мітку.');
+        if(result.plan===null&&result.actual===null)line('',!planning&&fromEditor?'Збережіть початкову мітку, кінцеву додайте після прокладання.':'Введіть потрібну довжину або кінцеву мітку.');
       }
       const actualValid=result.ok&&result.actual>0,mode=$('cableMeterBilling').value,kind=$('cableMeterKind').value;
       $('cableMeterBillingWrap').classList.toggle('hidden',!actualValid);
@@ -639,9 +648,10 @@ function mtOpenCableMeter(fromEditor=false){
       $('cableMeterBillingStrategyWrap').classList.toggle('hidden',mode==='none');
       const valid=fiberValid&&!!billing?.ok&&(strategy==='record'||!!kind);
       const btn=$('cableMeterAttach');
-      btn.disabled=!valid;
+      const partial=canSavePending();
+      btn.disabled=!valid&&!partial;
       if(!fromEditor){const save=$('cableMeterSaveHistory');const saved=actualValid&&measurement?.sig===signature()&&MTCableMeter.records({cableMeasurements:settings.cableMeterHistory}).some(r=>r.id===measurement.id);save.disabled=!actualValid||!fiberValid||saved;save.textContent=saved?'✓ Збережено в історії':'Зберегти в історію без заявки';}
-      btn.textContent=(fromEditor?'Додати до заявки':'Обрати заявку')+(valid&&billing.paid>0?' · '+(strategy==='append'?'+':'')+MTCableMeter.format(billing.paid)+' платних м':'');
+      btn.textContent=partial?(pending?'Оновити початкову мітку':'Зберегти початкову мітку'):(fromEditor?(pending?'Завершити замір':'Додати до заявки'):'Обрати заявку')+(valid&&billing.paid>0?' · '+(strategy==='append'?'+':'')+MTCableMeter.format(billing.paid)+' платних м':'');
       let info=billing?.ok?'Фактично '+MTCableMeter.format(result.actual)+' м · до оплати '+MTCableMeter.format(billing.paid)+' м · без оплати '+MTCableMeter.format(billing.free)+' м':actualValid?'Вкажіть коректну кількість метрів.':'';
       if(billing?.ok&&strategy!=='record'&&!kind)info+=' · Оберіть тип кабелю.';
       if(fromEditor&&billing?.ok&&strategy!=='record'&&kind){
@@ -676,13 +686,21 @@ function mtOpenCableMeter(fromEditor=false){
       $(id).addEventListener('input',update);$(id).addEventListener('change',update);
     }
     function attach(target){
-      update();if(!result.ok||!(result.actual>0)||!billing?.ok||$('cableMeterAttach').disabled)return;const measured={...result},kind=$('cableMeterKind').value,paid=billing.paid,strategy=$('cableMeterBilling').value==='none'?'record':$('cableMeterBillingStrategy').value;
+      update();if($('cableMeterAttach').disabled)return;
+      if(canSavePending()){
+        const id=pending?.id||MTSyncEngineRuntime.uuid();
+        if(!MTCableMeter.savePending(calcState,{id,start:result.start,kind:$('cableMeterKind').value,fiberCount:fibers(),recordedAt:pending?.recordedAt||new Date().toISOString()})){showToast('Не вдалося зберегти мітку. Максимум 50 замірів.');return;}
+        formTouchedByUser=true;mtRenderCableMeasurements();saveDraftToLocalStorage();
+        closeModal();switchTab('calculator');document.getElementById('ticketCableMeterBtn')?.closest('details')?.setAttribute('open','');requestAnimationFrame(()=>document.getElementById('ticketCableMeterBtn')?.scrollIntoView({block:'center'}));
+        showToast('Початкову мітку додано. Збережіть заявку й поверніться після прокладання.');return;
+      }
+      if(!result.ok||!(result.actual>0)||!billing?.ok)return;const measured={...result},kind=$('cableMeterKind').value,paid=billing.paid,strategy=$('cableMeterBilling').value==='none'?'record':$('cableMeterBillingStrategy').value;
       if(target){
         if(formTouchedByUser){syncFormToState();if(hasUnsavedChanges()&&String(editingTicketId)!==String(target.id)){showToast('Спочатку збережіть поточну чернетку або додайте замір до неї.');return;}}
         if(String(editingTicketId)!==String(target.id))loadTicketIntoForm(target);
       }else if(!fromEditor)syncFormToState();
       const m=currentMeasurement();
-      if(mtCableAddToEditor(measured,kind,paid,m.id,m.recordedAt,fibers(),strategy)){closeModal();switchTab('calculator');requestAnimationFrame(()=>document.getElementById('ticketCableMeterBtn')?.scrollIntoView({block:'center'}));}
+      if(mtCableAddToEditor(measured,kind,paid,pending?.id||m.id,pending?.recordedAt||m.recordedAt,fibers(),strategy,pending?.id||null)){closeModal();switchTab('calculator');requestAnimationFrame(()=>document.getElementById('ticketCableMeterBtn')?.scrollIntoView({block:'center'}));}
     }
     $('cableMeterAttach').onclick=()=>{voice.stopIfRunning();if(fromEditor){attach(null);return;}showCableScreen('pick');renderChoices();$('cableMeterTicketQuery').focus();};
     const address=t=>[t.city,t.address||[t.street,t.house,t.apartment?'кв. '+t.apartment:''].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -721,10 +739,12 @@ function mtOpenCableMeter(fromEditor=false){
       const q=$('cableMeterHistoryQuery').value.trim().toLocaleLowerCase('uk');
       const all=MTCableMeter.historyRows(settings.cableMeterHistory,tickets,address);
       const filter=$('cableMeterHistoryFiberFilter'),previous=filter.value;
-      filter.replaceChildren(new Option('Усі',''),new Option('Не вказано','unknown'));
-      for(const n of [...new Set(all.map(r=>r.fiberCount).filter(Number.isInteger))].sort((a,b)=>a-b))filter.append(new Option(String(n),String(n)));
+      const presets=[1,2,4,8,12],counts=[...new Set([...presets,...all.map(r=>r.fiberCount).filter(Number.isInteger)])].sort((a,b)=>a-b);
+      filter.replaceChildren(new Option('Усі',''));
+      for(const n of counts)filter.append(new Option(String(n),String(n)));
+      filter.append(new Option('Інше','other'),new Option('Не вказано','unknown'));
       if(Array.from(filter.options).some(o=>o.value===previous))filter.value=previous;
-      visibleRows=all.filter(row=>(!q||[row.address,MTCableMeter.historyDate(row),MTCableMeter.description(row)].join(' ').toLocaleLowerCase('uk').includes(q))&&(!filter.value||(filter.value==='unknown'?!Number.isInteger(row.fiberCount):String(row.fiberCount)===filter.value)));
+      visibleRows=all.filter(row=>(!q||[row.address,MTCableMeter.historyDate(row),MTCableMeter.description(row)].join(' ').toLocaleLowerCase('uk').includes(q))&&(!filter.value||(filter.value==='unknown'?!Number.isInteger(row.fiberCount):filter.value==='other'?Number.isInteger(row.fiberCount)&&!presets.includes(row.fiberCount):String(row.fiberCount)===filter.value)));
       const sort=$('cableMeterHistorySort').value;
       if(sort==='oldest')visibleRows.reverse();
       else if(sort==='address')visibleRows.sort((a,b)=>a.address.localeCompare(b.address,'uk'));
@@ -738,7 +758,7 @@ function mtOpenCableMeter(fromEditor=false){
         title.textContent=row.address+' · '+MTCableMeter.historyDate(row);desc.textContent=MTCableMeter.description(row);info.append(title,desc);card.append(checkbox,info);root.append(card);
         checkbox.onchange=()=>{checkbox.checked?selected.add(row.key):selected.delete(row.key);refreshHistorySelection();};
       }
-      if(!visibleRows.length)root.textContent='Збережених замірів поки немає.';
+      if(!visibleRows.length)root.textContent=all.length?'За вибраними фільтрами замірів немає.':'Збережених замірів поки немає.';
       $('cableMeterHistoryPrev').disabled=historyPage===0;$('cableMeterHistoryMore').disabled=historyPage+1>=pages;$('cableMeterHistoryPage').textContent=(historyPage+1)+' / '+pages;
       refreshHistorySelection();
     }

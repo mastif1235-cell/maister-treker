@@ -41,6 +41,10 @@ function showAppsScriptModal(){
 
 function bindSettingsScreen(){
   bindSettingsLocalListsControls();
+  document.getElementById('mtCableVoiceLanguageSetting')?.addEventListener('change',e=>{
+    const prior=settings.cableMeterVoiceLanguage;settings.cableMeterVoiceLanguage=e.target.value==='uk-UA'?'uk-UA':'ru-RU';
+    try{if(saveSettings()===false)throw Error('storage');}catch{settings.cableMeterVoiceLanguage=prior;e.target.value=prior==='uk-UA'?'uk-UA':'ru-RU';showToast('Не вдалося зберегти мову лічильника.');}
+  });
   document.getElementById('backfillAddrBtn').addEventListener('click', backfillAddressDictionariesFromTickets);
   bindSettingsCoworkerControls();
 

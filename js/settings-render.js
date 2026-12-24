@@ -27,6 +27,7 @@ function renderSettingsScreen(){
   if(typeof MTPricingUI !== 'undefined' && MTPricingUI){ MTPricingUI.build(); MTPricingUI.render(); }
   ensureSettingsHub();
   globalThis.MTLocalSpeech?.renderSettings();
+  const cableLanguage=document.getElementById('mtCableVoiceLanguageSetting');if(cableLanguage)cableLanguage.value=settings.cableMeterVoiceLanguage==='uk-UA'?'uk-UA':'ru-RU';
   document.getElementById('appVersionLabel').textContent = `Версія застосунку: ${APP_VERSION}`;
   document.getElementById('hourlyRateInput').value = settings.hourlyRate;
   renderDeletedTicketsList();

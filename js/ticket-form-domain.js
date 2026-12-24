@@ -210,9 +210,37 @@ function mergePresetWorksWithCatalog(saved, catalog){
       return [{id:row.id,start:r.start,end:r.end,direction:r.direction,meters:r.actual,billableMeters:b.ok?b.paid:0,kind:String(row.kind??'').trim().slice(0,100),...(Number.isInteger(fibers)?{fiberCount:fibers}:{}),recordedAt:typeof row.recordedAt==='string'?row.recordedAt.slice(0,40):''}];
     });
   }
+  // Incomplete measurements are separate: no metres, billing or history until completed.
+  function pendingRecords(ticket){
+    if(!Array.isArray(ticket?.cablePendingMeasurements))return [];
+    const seen=new Set(records(ticket).map(row=>row.id)),rows=[];
+    for(const row of ticket.cablePendingMeasurements){
+      if(!row||typeof row!=='object'||typeof row.id!=='string'||!row.id||row.id.length>128||seen.has(row.id))continue;
+      const r=calculate({start:row.start}),fibers=fiberCount(row.fiberCount);
+      if(!r.ok||Number.isNaN(fibers))continue;
+      seen.add(row.id);rows.push({id:row.id,start:r.start,kind:String(row.kind??'').trim().slice(0,100),...(Number.isInteger(fibers)?{fiberCount:fibers}:{}),recordedAt:typeof row.recordedAt==='string'?row.recordedAt.slice(0,40):''});
+      if(rows.length>=MAX)break;
+    }
+    return rows;
+  }
+  function savePending(ticket,row){
+    if(!row?.id||records(ticket).some(r=>r.id===row.id))return false;
+    const list=pendingRecords(ticket),next=pendingRecords({cablePendingMeasurements:[row]});
+    if(next.length!==1)return false;
+    const previous=list.findIndex(r=>r.id===row.id);
+    if(previous<0&&list.length+records(ticket).length>=MAX)return false;
+    if(previous<0)list.push(next[0]);else list[previous]=next[0];
+    ticket.cablePendingMeasurements=list;return true;
+  }
+  function completePending(ticket,row,strategy){
+    if(!pendingRecords(ticket).some(r=>r.id===row.id))return {ok:false,reason:'missing'};
+    const result=addWithBilling(ticket,row,strategy);
+    if(result.ok)ticket.cablePendingMeasurements=pendingRecords(ticket).filter(r=>r.id!==row.id);
+    return result;
+  }
   function add(ticket,row){
     const list=records(ticket);
-    if(list.length>=MAX||!row?.id||list.some(r=>r.id===row.id))return false;
+    if(!row?.id||list.length+pendingRecords(ticket).filter(r=>r.id!==row.id).length>=MAX||list.some(r=>r.id===row.id))return false;
     const next=records({cableMeasurements:[row]});if(next.length!==1)return false;
     ticket.cableMeasurements=list.concat(next);return true;
   }
@@ -322,5 +350,5 @@ function mergePresetWorksWithCatalog(saved, catalog){
     if(result.remaining===0)return prefix+(ru?'Готово. Нужная длина достигнута.':'Готово. Потрібну довжину досягнуто.');
     return prefix+(ru?'Осталось ':'Залишилось ')+n(result.remaining)+(ru?' метров.':' метрів.');
   }
-  root.MTCableMeter=Object.freeze({calculate,billing,records,add,addWithBilling,paidTotal,billingTarget,format,description,voiceCommand,voiceReply,historyRows,historyDate,historyText,fiberCount,HISTORY_MAX,MAX});
+  root.MTCableMeter=Object.freeze({calculate,billing,records,pendingRecords,savePending,completePending,add,addWithBilling,paidTotal,billingTarget,format,description,voiceCommand,voiceReply,historyRows,historyDate,historyText,fiberCount,HISTORY_MAX,MAX});
 })(typeof window!=='undefined'?window:globalThis);

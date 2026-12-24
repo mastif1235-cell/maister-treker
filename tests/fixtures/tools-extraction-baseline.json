@@ -1,5 +1,5 @@
 {
-  "generatedFor": "v92.50",
+  "generatedFor": "v92.51",
   "note": "Original extraction baseline; v92.50 explicitly adds five cable-meter functions and the two minimal tool entry-point changes. Other function hashes unchanged.",
   "hashes": {
     "toolsLoadOfflineAreas": "47a9ec3a8e92e5db2fdb1ac9fc5cc84eda882fa84abd93ef1ec92547e29c6b7f",
@@ -93,11 +93,11 @@
     "toolsDiagnosticTicketResult": "014bad20b9c7b8edcab41713b824016f4c0b0321a84f70821bb9d4cacbee19ba",
     "toolsSaveCurrentDiagnostic": "d2dacbd0e692521989c5a6de872eb9310cf5ecc4c9cb2ba383b81d33ad26cd2f",
     "toolsCopyDiagnostic": "803ad143a0bcb80a6dc45c658d462d023d830b3bd8f821643ca61b0a95cf770e",
-    "mtRenderCableMeasurements": "f264f426cd7f503063c24112d42112afdfe5d20de076b55fd274668d0a8313f2",
+    "mtRenderCableMeasurements": "150c982761274abc2532a008b65d9abf66823451349b4881e792527d64e1b5ba",
     "mtCableEditorEligible": "547419d00ddc34ff7b32b86364729d438db5fd3a1e11ef45f42a29099790b2c9",
-    "mtCableAddToEditor": "3235d6edbf439bc563df1aa94ed026e6eca295ac6c0e767c7ac68e87673da6ae",
-    "mtCableMeterVoice": "f3b2ef97768f487d4e3d8fa18cd75a9f7e722a9a6f9a99ca6f3226d980981612",
-    "mtOpenCableMeter": "030432a283ab1886a99181452e4802e95f5d7c0c31bb270c0aaa25d48afcc4c4"
+    "mtCableAddToEditor": "cc32417e6425fa4db094485445bcf84ce3cfb0fd810ffc380885dae471e61194",
+    "mtCableMeterVoice": "a8b7fc261092979756ce9d2a72d17d2a8dc44705030d919f8efe08532571a23f",
+    "mtOpenCableMeter": "9d8976a9580ccb5ab437ef085692f9a9cd13dad3510dbf2f9c91d9409a5cf587"
   },
   "state": [
     "const MT_TOOLS_DIAGNOSTICS_KEY='mtSavedDiagnosticsV1';",

@@ -102,3 +102,25 @@ test('115 actual metres, 15 paid replace stale manual 171; accumulate only measu
  assert.equal(m.addWithBilling(t,{...row,id:'z',start:510,end:520,billableMeters:0},'measured').ok,true);assert.equal(t.cables[0].meters,25);
  assert.equal(m.addWithBilling(t,{...row,id:'k',start:520,end:530,billableMeters:0},'record').ok,true);assert.equal(t.cables[0].meters,25);
 });
+
+test('pending first mark survives serialization and completes once without charging until explicit billing',()=>{
+ const t={id:'pending-demo',date:'24.12.2026',time:'12:00',cables:[{label:'Оптика',meters:7,pricePerMeter:10}],sum:70,payment:'Готівка'};
+ const row={id:'pending-1',start:385,kind:'Оптика',fiberCount:4,recordedAt:'2026-12-24T10:00:00Z'};
+ assert.equal(m.savePending(t,row),true);
+ assert.deepEqual(m.pendingRecords(t),[row]);assert.equal(m.records(t).length,0);assert.equal(m.paidTotal(t,'Оптика'),0);
+ assert.equal(m.historyRows([], [t],()=> 'Test').length,0);assert.equal(t.cables[0].meters,7);
+ assert.equal(m.savePending(t,{...row,start:''}),false);
+ assert.equal(m.savePending(t,{...row,start:0}),true);assert.equal(m.pendingRecords(t)[0].start,0);
+ assert.equal(m.savePending(t,row),true);
+ const restored=JSON.parse(JSON.stringify(t));
+ const src=fs.readFileSync('app.js','utf8'),ctx={MTCableMeter:m};ctx.globalThis=ctx;
+ vm.runInNewContext(src.slice(src.indexOf('function ticketToSyncPayload('),src.indexOf('function shiftToSyncPayload(')),ctx);
+ assert.deepEqual(JSON.parse(ctx.ticketToSyncPayload(restored).fullDataJson).cablePendingMeasurements,[row]);
+ const complete={...row,end:500,direction:'up',billableMeters:15};
+ assert.equal(m.completePending(restored,{...complete,end:385},'measured').ok,false);assert.equal(m.pendingRecords(restored).length,1);assert.equal(restored.cables[0].meters,7);
+ assert.equal(m.completePending(restored,complete,'measured').ok,true);
+ assert.equal(m.pendingRecords(restored).length,0);assert.equal(m.records(restored).length,1);assert.equal(m.records(restored)[0].id,row.id);
+ assert.equal(m.records(restored)[0].meters,115);assert.equal(restored.cables[0].meters,15);
+ assert.equal(m.completePending(restored,complete,'append').ok,false);assert.equal(restored.cables[0].meters,15);
+ assert.deepEqual(JSON.parse(ctx.ticketToSyncPayload(restored).fullDataJson).cablePendingMeasurements,[]);
+});
