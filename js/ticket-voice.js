@@ -1038,7 +1038,8 @@
           const saved=JSON.parse(localStorage.getItem(preferenceKey)||'null');
           if(saved)prefs={lang:saved.lang==='ru-RU'?'ru-RU':'uk-UA',mode:saved.mode==='online'?'online':'local'};
         }catch{/* local mode remains default */}
-        const Rec=[root.SpeechRecognition,root.webkitSpeechRecognition].find(x=>typeof x?.available==='function')||root.SpeechRecognition||root.webkitSpeechRecognition;
+        const NativeRec=[root.SpeechRecognition,root.webkitSpeechRecognition].find(x=>typeof x?.available==='function')||root.SpeechRecognition||root.webkitSpeechRecognition;let Rec=NativeRec;
+        const chooseRec=(language,local)=>local&&root.MTLocalSpeech?root.MTLocalSpeech.pickRecognition(language,NativeRec):Promise.resolve(NativeRec);
         let disposed=false,session=null,timer,limit, generation=0, packageBusy=false, last=parse(''), resolved={}, canApply=false;
         const languageOptions=lang=>({langs:[lang],processLocally:true,quality:'dictation'});
         function preview(){
@@ -1101,7 +1102,7 @@
         function processing(number){
           if(!alive(number))return;
           clearTimeout(timer);clearTimeout(limit);showPhase('processing','Запис завершено. Розпізнаю текст…');
-          timer=setTimeout(()=>{if(alive(number))abort('Не вдалося завершити запис. Спробуйте ще раз.',true);},6000);
+          timer=setTimeout(()=>{if(alive(number))abort('Не вдалося завершити запис. Спробуйте ще раз.',true);},12000);
         }
         async function begin(){
           if(disposed||packageBusy||phase==='processing')return;
@@ -1115,8 +1116,9 @@
           if(allowRemote&&navigator.onLine===false){idle('Немає інтернету. Можна вставити текст або скористатися мікрофоном клавіатури, якщо він працює офлайн.',true);return;}
           const number=++generation;session={rec:null,base:input.value.trim(),parts:new Map(),lastApplied:input.value,hasFinal:false};
           showPhase('starting','Зачекайте: мікрофон ще не слухає.');preview();
-          timer=setTimeout(()=>{if(alive(number))abort('Мікрофон не відповів. Перевірте дозволи або введіть текст.',true);},8500);
+          timer=setTimeout(()=>{if(alive(number))abort('Мікрофон не відповів. Перевірте дозволи або введіть текст.',true);},allowRemote?8500:45000);
           try{
+            Rec=await chooseRec(prefs.lang,!allowRemote);if(!alive(number))return;
             if(!Rec){abort('Браузер не має вбудованого диктування.',true);return;}
             const rec=new Rec();
             if(!allowRemote){
@@ -1124,7 +1126,7 @@
               const availability=await Rec.available(languageOptions(prefs.lang));
               if(!alive(number))return;
               if(availability!=='available'){
-                abort(availability==='downloadable'?'Завантажте мовний пакет у ⚙.':availability==='downloading'?'Мовний пакет ще завантажується.':'Локального пакета немає. Введіть або вставте текст — поля заповняться без інтернету.',true);return;
+                abort(availability==='downloadable'?'Завантажте мовний пакет у Налаштування → Голос офлайн.':availability==='downloading'?'Мовний пакет ще завантажується.':'Локального пакета немає. Введіть або вставте текст — поля заповняться без інтернету.',true);return;
               }
               rec.processLocally=true;
             }
@@ -1149,7 +1151,7 @@
               const parts=[...session.parts].sort((a,b)=>a[0]-b[0]).map(pair=>pair[1]);
               const dictated=parts.map(part=>part.text).join(' ');
               session.hasFinal=parts.length>0&&parts.every(part=>part.final);
-              if(dictated&&input.value===session.lastApplied){
+              if(input.value===session.lastApplied){
                 input.value=[session.base,dictated].filter(Boolean).join('\n').slice(0,2500);
                 session.lastApplied=input.value;
               }
@@ -1172,6 +1174,7 @@
           el('ModeHelp').textContent=mode.value==='online'?'Аудіо може передаватися сервісу браузера. Не диктуйте паролі.':'Аудіо обробляється на телефоні за наявності мовного пакета.';
           pack.classList.add('hidden');el('SettingsStatus').textContent='';
           if(mode.value!=='local')return;
+          Rec=await chooseRec(chosen,true);if(disposed||check!==packCheck)return;
           if(typeof Rec?.available!=='function'){
             el('SettingsStatus').textContent='Цей браузер не підтримує локальне диктування. Поле тексту працює без мережі.';
             return;
@@ -1179,10 +1182,10 @@
           try{
             const state=await Rec.available(languageOptions(chosen));
             if(disposed||check!==packCheck)return;
-            if(state==='downloadable'&&typeof Rec.install==='function')pack.classList.remove('hidden');
+            if(state==='downloadable'&&typeof Rec.install==='function'&&Rec!==root.MTLocalSpeech?.Recognition)pack.classList.remove('hidden');
             el('SettingsStatus').textContent=({
               available:'Мовний пакет готовий. Перевірте диктування в режимі польоту.',
-              downloadable:'Для роботи без мережі перевірте або завантажте пакет один раз з інтернетом.',
+              downloadable:'Завантажте пакет один раз з інтернетом: Налаштування → Голос офлайн.',
               downloading:'Мовний пакет завантажується.',
               unavailable:'Для цієї мови браузер не пропонує пакет. Можна ввести або вставити текст.'
             })[state]||'Стан мовного пакета невідомий.';

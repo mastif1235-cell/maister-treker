@@ -1,6 +1,6 @@
 {
-  "generatedFor": "v91.66",
-  "note": "sha256 of each top-level function body per file; regenerate manually after editing tool file bodies (node scripts does not exist - run the snippet from the PR description)",
+  "generatedFor": "v92.50",
+  "note": "Original extraction baseline; v92.50 explicitly adds five cable-meter functions and the two minimal tool entry-point changes. Other function hashes unchanged.",
   "hashes": {
     "toolsLoadOfflineAreas": "47a9ec3a8e92e5db2fdb1ac9fc5cc84eda882fa84abd93ef1ec92547e29c6b7f",
     "toolsSaveOfflineAreas": "8d3f611bf1ccd230e021cf9b35aeec6d308f38a5e016a8751f4a62a864488cb6",
@@ -10,7 +10,7 @@
     "toolsExportData": "c1499d2d4193e6a29a93aa81afcbf776039c79c56a78117e4387ff753283842e",
     "toolsRestoreData": "89c312675fbd6acf046ec1423125a34cbcb9df1021d54a832869562204f42718",
     "toolsPhotoOwnerRecords": "e6260eb30fdd70b7f49203b63a3636bf11b976afbaaa8defe8a22bd23c9756a1",
-    "toolsHomeHtml": "d02b08c1df79dc58fbe58fad49146984887576a5a37e87dccc658ac14a0c0d15",
+    "toolsHomeHtml": "e3abd3554306db66fd707a2d668cdd452727b0d73a90f31c10ea8c1649cc11c0",
     "toolsBackButton": "0354be3bf10dce49c5797e1fe29845ee660442ddf03069692719698ac46b575f",
     "toolsNavigate": "00d03032c3e1d6fc4d20bb3d1da15e0939bdaf0d5f2ca3b4ca7249f9b975c352",
     "toolsOpenRootFromTab": "668ac03d84ed5423bda491d044d1d767f5c6fbc119ec62492711d5129f8074e1",
@@ -60,7 +60,7 @@
     "toolsStartTicketNetworkPointCreation": "c760abe55c67fc23a4a8d80c6c60789aab02856776ec920db14a2d78430cd1b2",
     "toolsReturnToTicketLinking": "66e37adb90458623fdc89839478fa850a02060973c6c26e1880f566686bb3786",
     "renderToolsScreen": "f565f0ea101cca95e2de8942af730be6049a9dfa72976bb60f3debeab5da46c3",
-    "bindToolsScreen": "f7d3f5578bf92c1e1e2eaf1b14e3b36fc93c14504745995886e256db52d0a519",
+    "bindToolsScreen": "53157bfa257d78012f7fd2bbfc0a17e471558b3ee4281379e219fe35a063a3d0",
     "toolsNetworkPointPhotoSignature": "c9a4f5568a18ba2f55e116c2685ff27c0c286ee1c21487e45504052f0d503129",
     "toolsNetworkPointTelegramText": "1c131f9428aea366133108a1e9e5b3b9821600f65691c6110509e7c3cb07f3bd",
     "toolsOpenNetworkPointEditor": "f0a4ba6062de35de2f39031d7e5fb3c71a0058cf318c33b9a33cb7de86c649f3",
@@ -92,7 +92,12 @@
     "toolsAttachDiagnostics": "4469adcf5da66bc8796d8c0c7c931dff3e7b55bc2256951aa8233739f0af3d82",
     "toolsDiagnosticTicketResult": "014bad20b9c7b8edcab41713b824016f4c0b0321a84f70821bb9d4cacbee19ba",
     "toolsSaveCurrentDiagnostic": "d2dacbd0e692521989c5a6de872eb9310cf5ecc4c9cb2ba383b81d33ad26cd2f",
-    "toolsCopyDiagnostic": "803ad143a0bcb80a6dc45c658d462d023d830b3bd8f821643ca61b0a95cf770e"
+    "toolsCopyDiagnostic": "803ad143a0bcb80a6dc45c658d462d023d830b3bd8f821643ca61b0a95cf770e",
+    "mtRenderCableMeasurements": "f264f426cd7f503063c24112d42112afdfe5d20de076b55fd274668d0a8313f2",
+    "mtCableEditorEligible": "547419d00ddc34ff7b32b86364729d438db5fd3a1e11ef45f42a29099790b2c9",
+    "mtCableAddToEditor": "3235d6edbf439bc563df1aa94ed026e6eca295ac6c0e767c7ac68e87673da6ae",
+    "mtCableMeterVoice": "f3b2ef97768f487d4e3d8fa18cd75a9f7e722a9a6f9a99ca6f3226d980981612",
+    "mtOpenCableMeter": "030432a283ab1886a99181452e4802e95f5d7c0c31bb270c0aaa25d48afcc4c4"
   },
   "state": [
     "const MT_TOOLS_DIAGNOSTICS_KEY='mtSavedDiagnosticsV1';",

@@ -17,7 +17,13 @@ const swSource=read('sw.js'),html=read('index.html');
 
 // 1) лише іменований кеш: жодних глобальних пошуків по чужих кешах.
 {
-  const lookups=[...swSource.replace(/^\s*\/\/.*$/gm,'').matchAll(/caches\.match\(([^)]*)\)/g)];
+  // Only the explicitly versioned, hash-verified optional voice engine may use its own cache.
+  // Its path guard is part of this assertion, not a general exemption for unrelated caches.
+  const voiceLookup="caches.match(e.request,{cacheName:'mt-offline-voice-v1'})";
+  assert.equal(swSource.split(voiceLookup).length,2,'exactly one optional engine-cache lookup');
+  assert.ok(swSource.includes("if(url.pathname.startsWith(new URL('voice-engine/v1/',self.location.href).pathname)){\n    e.respondWith((async()=>await "+voiceLookup+"||new Response('Voice engine not installed',{status:503}))());return;"),'only voice-engine/v1 requests can consult the optional cache; no shell fallback');
+  assert.ok(read('js/offline-voice.js').includes("const CACHE='mt-offline-voice-v1'"),'installer and SW agree on versioned cache');
+  const lookups=[...swSource.replace(voiceLookup,'VOICE_ENGINE_MATCH').replace(/^\s*\/\/.*$/gm,'').matchAll(/caches\.match\(([^)]*)\)/g)];
   for(const [,args] of lookups)assert.match(args,/,\s*\{[^}]*\bcacheName\s*:\s*CACHE_NAME\b/,'CacheStorage lookups must target the active release');
   const opens=[...swSource.matchAll(/caches\.open\(([^)]*)\)/g)].map(m=>m[1].trim());
   assert.ok(opens.length>0);

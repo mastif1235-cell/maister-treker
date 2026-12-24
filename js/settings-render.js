@@ -26,6 +26,7 @@ function renderSettingsScreen(){
   // у групу «Калькулятор і ціни», а не в «Інше».
   if(typeof MTPricingUI !== 'undefined' && MTPricingUI){ MTPricingUI.build(); MTPricingUI.render(); }
   ensureSettingsHub();
+  globalThis.MTLocalSpeech?.renderSettings();
   document.getElementById('appVersionLabel').textContent = `Версія застосунку: ${APP_VERSION}`;
   document.getElementById('hourlyRateInput').value = settings.hourlyRate;
   renderDeletedTicketsList();
@@ -231,6 +232,7 @@ const SETTINGS_HUB_SECTIONS = [
   {key:'telegram', icon:'✈️', title:'Telegram', sub:'Диспетчери, архів і звіти', match:['Telegram-бот']},
   {key:'security', icon:'🔐', title:'Безпека', sub:'Пароль та відбиток пальця', match:['Захист входу']},
   {key:'data', icon:'💾', title:'Дані та резервні копії', sub:'Кошик, імпорт, експорт, карти і бекапи', match:['Кошик','Дані','Офлайн-карта','Вигляд міток карти','Супутникова карта','Щоденні бекапи']},
+  {key:'voice', icon:'🎙', title:'Голос офлайн', sub:'Мовні пакети для заявок і лічильника', match:['Голос офлайн']},
   {key:'app', icon:'⚙️', title:'Застосунок', sub:'Ставка, тема та загальні параметри', match:['Параметри']},
   {key:'ai', icon:'🤖', title:'AI-асистент', sub:'Питання по заявках, режим READ-ONLY', match:['AI-асистент']},
 ];

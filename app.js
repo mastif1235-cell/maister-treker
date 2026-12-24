@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.49 · 2026-12-24';
+const APP_VERSION = 'v92.50 · 2026-12-24';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9226';
+globalThis.MTAppRuntimeRevision = 'runtime-9242';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -212,6 +212,7 @@ function ticketToSyncPayload(t){
     connectMasters:t.connectMasters,
     note:t.note, otherNote:t.otherNote, abonentNote:t.abonentNote, extraPhones:t.extraPhones,
     ...(globalThis.MTTicketIncident?.is(t)?{massIncident:MTTicketIncident.normalize(t.massIncident)}:{}),
+    ...(Array.isArray(t.cableMeasurements)&&globalThis.MTCableMeter?{cableMeasurements:MTCableMeter.records(t)}:{}),
     signal:t.signal, geoLat:t.geoLat, geoLng:t.geoLng, geoLink:t.geoLink,
     geoRecordedAt:t.geoRecordedAt, geoSource:t.geoSource, geoAccuracy:t.geoAccuracy,
     networkPointIds:typeof MTToolsCore!=='undefined'?MTToolsCore.networkPointIds(t.networkPointIds):(Array.isArray(t.networkPointIds)?t.networkPointIds:[]),

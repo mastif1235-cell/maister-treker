@@ -1,0 +1,4 @@
+Vosk models: https://alphacephei.com/vosk/models
+Russian vosk-model-small-ru-0.22 (Apache-2.0), Ukrainian vosk-model-small-uk-v3-nano (Apache-2.0).
+Original zip archives repacked as tar.gz and split into sequential parts without modifying the models.
+Vosk browser engine @lichess-org/vosk-browser 0.0.3, Apache-2.0, https://github.com/lichess-org/vosk-browser.

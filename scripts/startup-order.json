@@ -28,6 +28,7 @@
   "js/local-state-storage.js",
   "js/ticket-state-storage.js",
   "js/apps-script-reference.js",
+  "js/offline-voice.js",
   "js/settings-render.js",
   "js/calculator-render.js",
   "js/tickets-render.js",

@@ -61,7 +61,7 @@ test('a one-letter mistake never creates a street: user selects a match in the s
   await gotoApp(page,appEnv.url);await voice(page);
   const before=await page.evaluate(()=>JSON.stringify(settings.addressBook));
   await page.locator('#ticketVoiceRecord').click();
-  await expect(page.locator('#ticketVoiceStatus')).toContainText('Локального пакета немає');
+  await expect(page.locator('#ticketVoiceStatus')).toContainText('Завантажте мовний пакет у Налаштування');
   expect(await page.evaluate(()=>window.voiceStarted)).toBe(0);
   await page.locator('#ticketVoiceText').fill('Ремонт, місто Дніпро, вулиця Тестовя, будинок 12, оплата готівкою');
   await page.context().setOffline(true);

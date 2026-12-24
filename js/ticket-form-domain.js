@@ -161,3 +161,166 @@ function mergePresetWorksWithCatalog(saved, catalog){
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.MTTicketIncident=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
+
+/* Cable sheath marks: exact arithmetic; no automatic billing adjustments. */
+(function(root){
+  const MAX=50;
+  const mark=value=>{
+    const v=String(value??'').trim().replace(',','.');
+    if(v==='')return null;
+    if(!/^\d{1,8}(?:\.\d{1,3})?$/.test(v))return NaN;
+    return Math.round(Number(v)*1000);
+  };
+  function calculate({start,end,direction='auto',plan}={}){
+    const s=mark(start),e=mark(end),p=mark(plan);
+    if([s,e,p].some(Number.isNaN)||!['auto','up','down'].includes(direction)||p===0)return {ok:false,error:'invalid'};
+    if(s===null)return {ok:false,error:'start'};
+    const actual=e===null?null:Math.abs(e-s);
+    const inferred=e===null||e===s?'auto':e>s?'up':'down';
+    if(direction!=='auto'&&inferred!=='auto'&&direction!==inferred)return {ok:false,error:'direction'};
+    const dir=direction==='auto'?inferred:direction;
+    const target=p===null||dir==='auto'?null:dir==='up'?s+p:s-p;
+    if(target!==null&&target<0)return {ok:false,error:'negative'};
+    return {ok:true,start:s/1000,end:e===null?null:e/1000,direction:dir,actual:actual===null?null:actual/1000,plan:p===null?null:p/1000,target:target===null?null:target/1000,
+      remaining:p===null||actual===null?null:Math.max(0,p-actual)/1000,over:p===null||actual===null?null:Math.max(0,actual-p)/1000};
+  }
+  function billing(actual,mode='none',amount=''){
+    const a=mark(actual),v=mark(amount);
+    if(a===null||Number.isNaN(a)||a<=0)return {ok:false};
+    if(mode==='none')return {ok:true,paid:0,free:a/1000};
+    if(mode==='all')return {ok:true,paid:a/1000,free:0};
+    if(v===null||Number.isNaN(v))return {ok:false};
+    if(mode==='freeLimit'){const paid=Math.max(0,a-v);return {ok:true,paid:paid/1000,free:(a-paid)/1000};}
+    if(mode==='manual'&&v<=a)return {ok:true,paid:v/1000,free:(a-v)/1000};
+    return {ok:false};
+  }
+  function fiberCount(value){
+    const text=String(value??'').trim();
+    if(!text)return null;
+    return /^\d{1,4}$/.test(text)&&Number(text)>0?Number(text):NaN;
+  }
+  function records(ticket){
+    if(!Array.isArray(ticket?.cableMeasurements))return [];
+    return ticket.cableMeasurements.flatMap(row=>{
+      if(!row||typeof row!=='object'||typeof row.id!=='string'||!row.id||row.id.length>128||!['up','down'].includes(row.direction))return [];
+      const r=calculate({start:row.start,end:row.end,direction:row.direction});
+      if(!r.ok||!(r.actual>0))return [];
+      const b=billing(r.actual,'manual',row.billableMeters??0);
+      const fibers=fiberCount(row.fiberCount);
+      return [{id:row.id,start:r.start,end:r.end,direction:r.direction,meters:r.actual,billableMeters:b.ok?b.paid:0,kind:String(row.kind??'').trim().slice(0,100),...(Number.isInteger(fibers)?{fiberCount:fibers}:{}),recordedAt:typeof row.recordedAt==='string'?row.recordedAt.slice(0,40):''}];
+    });
+  }
+  function add(ticket,row){
+    const list=records(ticket);
+    if(list.length>=MAX||!row?.id||list.some(r=>r.id===row.id))return false;
+    const next=records({cableMeasurements:[row]});if(next.length!==1)return false;
+    ticket.cableMeasurements=list.concat(next);return true;
+  }
+  function paidTotal(ticket,kind){return Math.round(records(ticket).filter(r=>r.kind===kind).reduce((n,r)=>n+r.billableMeters,0)*1000)/1000;}
+  function billingTarget(ticket,kind,paid,strategy='measured'){
+    const matches=(Array.isArray(ticket.cables)?ticket.cables:[]).filter(c=>c.label===kind);
+    if(matches.length!==1)return {ok:false,reason:'kind'};
+    const before=Number(matches[0].meters||0);
+    const after=Math.round(((strategy==='append'?before:paidTotal(ticket,kind))+paid)*1000)/1000;
+    if(!Number.isFinite(before)||before<0||!Number.isFinite(after)||after<0||after>1e8)return {ok:false,reason:'invalid'};
+    return {ok:true,before,after,cable:matches[0]};
+  }
+  function addWithBilling(ticket,row,strategy=row.billableMeters>0?'measured':'record'){
+    const r=calculate({start:row.start,end:row.end,direction:row.direction}),b=r.ok?billing(r.actual,'manual',row.billableMeters??0):{ok:false};
+    if(!b.ok||!['measured','append','record'].includes(strategy)||strategy==='record'&&b.paid>0)return {ok:false,reason:'invalid'};
+    const target=strategy==='record'?null:billingTarget(ticket,row.kind,b.paid,strategy);
+    if(target&&!target.ok)return target;
+    if(!add(ticket,{...row,billableMeters:b.paid}))return {ok:false,reason:'limit'};
+    if(target)target.cable.meters=target.after;
+    return {ok:true,paid:b.paid,changed:!!target};
+  }
+  const format=v=>String(v).replace('.',',');
+  const description=r=>[r.kind,Number.isInteger(r.fiberCount)?r.fiberCount+' волокон':'',format(r.start)+' → '+format(r.end)+' ('+(r.direction==='up'?'↑':'↓')+')',format(r.meters)+' м фактично','до оплати '+format(r.billableMeters??0)+' м'].filter(Boolean).join(' · ');
+  // Standalone measurements stay separate from tickets and billing.
+  const HISTORY_MAX=5000;
+  function historyRows(standalone,tickets,addressOf){
+    const rows=[],linkedIds=new Set();
+    for(const ticket of tickets||[]){
+      for(const record of records(ticket)){
+        linkedIds.add(record.id);
+        rows.push({...record,key:JSON.stringify(['ticket',String(ticket.id),record.id]),address:addressOf(ticket)||'Адреса не вказана',date:ticket.date||'',linked:true});
+      }
+    }
+    const seen=new Set();
+    for(const record of records({cableMeasurements:standalone})){
+      if(linkedIds.has(record.id)||seen.has(record.id))continue;
+      seen.add(record.id);
+      rows.push({...record,key:JSON.stringify(['standalone',record.id]),address:'Без прив’язки до заявки',date:'',linked:false});
+    }
+    return rows.sort((a,b)=>(Date.parse(b.recordedAt)||0)-(Date.parse(a.recordedAt)||0));
+  }
+  const historyDate=row=>{
+    const date=new Date(row.recordedAt);
+    return row.recordedAt&&Number.isFinite(date.getTime())?date.toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'}):row.date||'Без дати';
+  };
+  function historyText(rows){
+    const total=rows.reduce((sum,row)=>sum+Math.round(row.meters*1000),0)/1000;
+    return ['📏 Заміри кабелю ('+rows.length+')',...rows.map(row=>historyDate(row)+' · '+row.address+'\n'+description(row)),'Разом фактично: '+format(total)+' м'].join('\n\n');
+  }
+  // Strict, single-command grammar. Never interpret a conversation as a mark.
+  const voiceWords=Object.create(null);
+  for(const [n,words] of [
+    [0,'ноль нуль'],[1,'один одна одне одно'],[2,'два две дві'],[3,'три'],[4,'чотири четыре'],[5,"п'ять пять"],[6,'шість шесть'],[7,'сім семь'],[8,'вісім восемь'],[9,"дев'ять девять"],
+    [10,'десять'],[11,'одинадцять одиннадцать'],[12,'дванадцять двенадцать'],[13,'тринадцять тринадцать'],[14,'чотирнадцять четырнадцать'],[15,"п'ятнадцять пятнадцать"],[16,'шістнадцять шестнадцать'],[17,'сімнадцять семнадцать'],[18,'вісімнадцять восемнадцать'],[19,"дев'ятнадцять девятнадцать"],
+    [20,'двадцять двадцать'],[30,'тридцять тридцать'],[40,'сорок'],[50,"п'ятдесят пятьдесят"],[60,'шістдесят шестьдесят'],[70,'сімдесят семьдесят'],[80,'вісімдесят восемьдесят'],[90,"дев'яносто девяносто"],
+    [100,'сто'],[200,'двісті двести'],[300,'триста'],[400,'чотириста четыреста'],[500,"п'ятсот пятьсот"],[600,'шістсот шестьсот'],[700,'сімсот семьсот'],[800,'вісімсот восемьсот'],[900,"дев'ятсот девятьсот"],[1000,'тисяча тисячі тисяч тысяча тысячи тысяч']
+  ])for(const word of words.split(' '))voiceWords[word]=n;
+  function voiceCommand(raw){
+    let s=String(raw??'').normalize('NFC').toLowerCase().replace(/[’ʼ`]/g,"'").replace(/\s+/g,' ').trim().replace(/[.!?]+$/,'').trim();
+    if(/^(?:(?:яка|какая|скажи|назви|назови)\s+)?(?:кінцева мітка|последняя метка|конечная метка|до якої мітки|до какой метки)$/.test(s))return {type:'target'};
+    if(/^(?:скільки залишилось|скільки залишилося|сколько осталось|залишок|остаток)$/.test(s))return {type:'remaining'};
+    if(/^(?:стоп|зупинись|остановись)$/.test(s))return {type:'stop'};
+    s=s.replace(/^(?:(?:поточна|кінцева|текущая|последняя)\s+)?(?:мітка|метка)\s*[:=]?\s*/,'').replace(/^(?:зараз|сейчас)\s+/,'').replace(/\s+(?:м|метр|метра|метров|метри|метрів)$/,'');
+    if(/^\d{1,8}(?:[.,]\d{1,3})?$/.test(s))return {type:'mark',mark:Number(s.replace(',','.'))};
+    const words=s.split(' ');if(!s||words.length>8)return null;
+    // Keep ordinary number words authoritative; only then try shorthand groups.
+    const nums=words.map(w=>voiceWords[w]);
+    const cardinal=arr=>{if(!arr.length)return 0;if(arr.includes(0))return arr.length===1?0:null;let total=0,last=Infinity;for(const n of arr){if(!Number.isInteger(n)||n>=1000||n>=last||last!==Infinity&&n>=100||last<20||last<100&&n>=10)return null;total+=n;last=n;}return total;};
+    const i=nums.indexOf(1000);let value=null;
+    if(i>=0){
+      if(nums.some(n=>!Number.isInteger(n))||nums.lastIndexOf(1000)!==i)return null;
+      const lead=i===0?1:cardinal(nums.slice(0,i)),tail=cardinal(nums.slice(i+1));if(lead===null||lead===0||tail===null)return null;
+      return {type:'mark',mark:lead*1000+tail};
+    }
+    if(nums.every(Number.isInteger)){value=cardinal(nums);if(value!==null)return {type:'mark',mark:value};}
+    const digit=w=>/^\d$/.test(w)?w:Number.isInteger(voiceWords[w])&&voiceWords[w]<10?String(voiceWords[w]):null;
+    const digits=words.map(digit);
+    if(digits.every(x=>x!==null))return {type:'mark',mark:Number(digits.join(''))};
+    // A chunk can be a printed number, a normal cardinal, or explicitly spoken digits.
+    const group=part=>{
+      if(!part.length)return null;
+      if(part.length===1&&/^\d{1,3}$/.test(part[0]))return part[0];
+      const d=part.map(digit);if(d.every(x=>x!==null)&&d.length<=3)return d.join('');
+      const n=cardinal(part.map(w=>voiceWords[w]));return n===null?null:String(n);
+    };
+    const candidates=new Set();
+    for(let split=1;split<words.length;split++){
+      const head=group(words.slice(0,split)),tail=group(words.slice(split));
+      if(head&&tail&&/^[1-9]\d{0,2}$/.test(head)&&/^\d{2,3}$/.test(tail)&&head.length+tail.length>=3&&head.length+tail.length<=5)candidates.add(head+tail);
+    }
+    // "тринадцать пять пятнадцать": a middle single digit between two pairs.
+    // Only use this pattern if a two-group reading was not possible.
+    if(!candidates.size)for(let a=1;a<words.length-1;a++)for(let b=a+1;b<words.length;b++){
+      const first=group(words.slice(0,a)),middle=group(words.slice(a,b)),last=group(words.slice(b));
+      if(first&&/^[1-9]\d$/.test(first)&&middle&&/^\d$/.test(middle)&&last&&/^\d{2}$/.test(last))candidates.add(first+middle+last);
+    }
+    if(candidates.size!==1)return null;
+    return {type:'mark',mark:Number([...candidates][0])};
+  }
+  function voiceReply(result,lang,type='mark'){
+    const ru=lang==='ru-RU',n=v=>String(v).replace('.',',');
+    if(!result?.ok||result.target===null)return ru?'Проверь начальную метку, длину и направление.':'Перевір початкову мітку, довжину та напрямок.';
+    if(type==='target')return (ru?'Конечная метка: ':'Кінцева мітка: ')+n(result.target)+'.';
+    if(result.actual===null)return ru?'Назови текущую метку.':'Назви поточну мітку.';
+    const prefix=(ru?'Метка ':'Мітка ')+n(result.end)+'. ';
+    if(result.over>0)return prefix+(ru?'Превышение: ':'Перевищення: ')+n(result.over)+(ru?' метров.':' метрів.');
+    if(result.remaining===0)return prefix+(ru?'Готово. Нужная длина достигнута.':'Готово. Потрібну довжину досягнуто.');
+    return prefix+(ru?'Осталось ':'Залишилось ')+n(result.remaining)+(ru?' метров.':' метрів.');
+  }
+  root.MTCableMeter=Object.freeze({calculate,billing,records,add,addWithBilling,paidTotal,billingTarget,format,description,voiceCommand,voiceReply,historyRows,historyDate,historyText,fiberCount,HISTORY_MAX,MAX});
+})(typeof window!=='undefined'?window:globalThis);

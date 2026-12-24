@@ -640,3 +640,50 @@ details.instructions pre{white-space:pre-wrap; font-size:12px; background:var(--
 body.mt-session-locked > :not(#lockScreen), body.mt-background > :not(#lockScreen){visibility:hidden!important;pointer-events:none!important}
 body.mt-background{background:var(--bg)}
 #f_credRaw:not(.mt-show-credentials){-webkit-text-security:disc}
+
+/* Cable meter: field-specific offline microphones, separate from numeric keyboard. */
+.cable-meter-voice-input{display:flex;align-items:stretch;gap:3px;min-width:0;width:100%}
+.cable-meter-voice-input input{flex:1;min-width:0;width:0;padding-inline:8px}
+.cable-meter-voice-input .cable-meter-field-mic{flex:0 0 44px;width:44px;min-height:44px;padding:0;font-size:18px;line-height:1}
+.cable-meter-field-mic[aria-pressed="true"]{background:#ff903f;color:#15191f;border-color:#ff903f}
+.cable-meter-voice-status{min-height:1.35em;margin:0 0 8px;overflow-wrap:anywhere}
+@media(max-width:360px){.cable-meter-voice-input{flex-wrap:wrap}.cable-meter-voice-input input{flex:1 0 100%;width:100%}.cable-meter-voice-input .cable-meter-field-mic{flex:1 0 100%;width:100%}}
+
+.cable-history-row{display:flex;gap:10px;align-items:center;margin-top:8px;cursor:pointer;text-align:left}
+.cable-history-row input[type=checkbox]{flex:0 0 23px;width:23px;height:23px;min-height:0;margin:0;accent-color:#ff903f}
+.cable-history-row>span{min-width:0;flex:1;overflow-wrap:anywhere}
+.cable-history-row strong,.cable-history-row>span>span{display:block}
+#cableMeterHistoryPreview{width:100%;margin-top:8px;white-space:pre-wrap}
+
+.cable-meter-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;position:sticky;top:0;z-index:2;background:var(--surface,#1c2026);padding:3px 0}
+.cable-meter-tabs .btn{min-height:44px}
+.cable-meter-block{border:1px solid var(--border,#41454d);border-radius:12px;padding:10px;margin:0 0 10px;min-width:0}
+.cable-meter-block h4{font-size:15px;margin:0 0 8px}
+.cable-meter-data-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px;min-width:0}
+.cable-meter-data-grid .field{min-width:0}.cable-meter-data-grid input,.cable-meter-data-grid select{width:100%;min-width:0}
+.cable-history-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:7px 0}
+.cable-history-actions .btn{min-height:42px;white-space:normal}
+.cable-history-pages{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin-top:10px;text-align:center}
+.cable-history-row{margin-top:6px;padding:8px;font-size:14px}
+.cable-history-row strong{font-size:14px;margin-bottom:3px}
+#cableMeterHistoryPreviewWrap summary{padding:6px 0}
+
+.cable-meter-mode-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.cable-meter-mode-buttons .btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:64px;padding:8px 4px;text-align:center;white-space:normal;line-height:1.2}
+.cable-meter-mode-buttons strong{font-size:17px}.cable-meter-mode-buttons span{font-size:12px}
+
+.cable-meter-direction-label{font-size:13px;color:var(--text-dim);font-weight:600}
+.cable-meter-direction{display:grid;grid-template-rows:44px 44px;gap:4px;width:100%}
+.cable-meter-direction .btn{min-height:44px;width:100%;padding:0;font-size:25px;line-height:1;font-weight:800}
+
+/* Keep the two arrow buttons aligned with the two rows of fields even on narrow phones. */
+#cableMeterMarks>.field{min-width:0}
+#cableMeterMarks>.field>label,.cable-meter-direction-label{font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+#cableMeterMarks.cable-meter-plan-layout .cable-meter-voice-input{display:grid;grid-template-rows:44px 44px;gap:4px}
+#cableMeterMarks.cable-meter-plan-layout .cable-meter-voice-input input,
+#cableMeterMarks.cable-meter-plan-layout .cable-meter-voice-input .cable-meter-field-mic{width:100%;height:44px;min-height:44px;padding-block:0;min-width:0}
+#cableMeterMarks.cable-meter-plan-layout .cable-meter-direction .btn{height:44px}
+.cable-meter-tabs,.cable-meter-mode-buttons,.cable-history-actions,.cable-history-pages{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cable-history-pages{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.cable-meter-block .btn,.cable-meter-tabs .btn{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.cable-meter-block select,.cable-meter-block input:not([type="checkbox"]):not([type="hidden"]){min-width:0;max-width:100%}

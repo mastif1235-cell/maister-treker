@@ -179,6 +179,7 @@ function bindTicketsScreen(){
 }
 
 function bindCalculatorScreen(){
+  document.getElementById('ticketCableMeterBtn')?.addEventListener('click',()=>mtOpenCableMeter(true));
   // <details> у деяких мобільних браузерах може змінювати scrollTop
   // прокручуваного контейнера після розкриття великого блоку. Нативний
   // toggle не потребує перерендеру, тому зберігаємо позицію до його дії та

@@ -72,6 +72,7 @@ function hasUnsavedChanges(){
   const s = calcState;
   if(s.signal) return true;
   if(s.otherNote) return true;
+  if(globalThis.MTCableMeter?.records(s).length)return true;
   if(s.city || s.address || s.street || s.house || s.clientName || s.phone) return true;
   if(s.note || s.masterNote) return true;
   if(s.photo) return true;
@@ -419,6 +420,7 @@ function fillFormFromState(){
   updateCallFeeLabel();
   renderEquipmentList();
   renderCablesList(); // NEW: динамічний список кабелів замість фіксованих UTP/Оптика
+  if(typeof mtRenderCableMeasurements==='function')mtRenderCableMeasurements();
   renderPresetWorksList();
   renderAdditionalWorkList();
   renderCalcTagChips();

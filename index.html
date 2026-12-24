@@ -300,6 +300,8 @@
         <details class="card acc-card">
           <summary>🔌 Кабелі <span id="cablesSummary" class="acc-summary"></span><span class="acc-chevron">▾</span></summary>
           <div id="cablesList" style="margin-top:10px;"></div>
+          <button type="button" class="btn btn-block" id="ticketCableMeterBtn" style="margin-top:10px;">📏 Мітки кабелю</button>
+          <div id="ticketCableMeasurements" style="margin-top:8px;"></div>
         </details>
 
         <details class="card acc-card">
@@ -542,6 +544,16 @@
         </div>
       </details>
 
+      <details class="card acc-card" id="mtVoicePackages">
+        <summary>Голос офлайн <span class="acc-chevron">▾</span></summary>
+        <div id="mtVoicePackagesBody" style="margin-top:10px">
+          <p class="ticket-voice-hint">Завантажте потрібну мову один раз, бажано через Wi-Fi. Пакети використовуються для голосового введення заявок і лічильника кабелю, без відправлення звуку в мережу. Не входять до резервних копій.</p>
+          <div class="card"><strong>Російська · ≈ 46 МБ</strong><div class="ticket-voice-hint" data-voice-status="ru-RU">Перевіряємо…</div><button type="button" class="btn btn-accent btn-block" data-voice-download="ru-RU" disabled>Завантажити</button><button type="button" class="btn btn-block" data-voice-remove="ru-RU" disabled>Видалити пакет</button></div>
+          <div class="card"><strong>Українська · ≈ 78 МБ</strong><div class="ticket-voice-hint" data-voice-status="uk-UA">Перевіряємо…</div><button type="button" class="btn btn-accent btn-block" data-voice-download="uk-UA" disabled>Завантажити</button><button type="button" class="btn btn-block" data-voice-remove="uk-UA" disabled>Видалити пакет</button></div>
+          <div id="mtVoicePackageStatus" role="status" class="ticket-voice-hint"></div>
+          <p class="ticket-voice-hint">Для голосової відповіді лічильника потрібен також встановлений локальний голос Android.</p>
+        </div>
+      </details>
       <details class="card acc-card">
         <summary>Параметри <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
@@ -915,24 +927,24 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-snnR5gObQv+3bf3UDRcfWAVhIWuhtoS/NONwtKwCR30="></script>
-<script src="js/boot-fa05683cba013ef1.js" integrity="sha256-+gVoPLoBPvEght1t1kDylmMHpC3Sdz2c7tLcnxOTfCQ="></script>
-<script src="js/boot-5061255bf69d44a0.js" integrity="sha256-UGElW/adRKBtym23fLbGnUXn7C5nYA3HtiNkGDxOzyw="></script>
-<script src="js/tickets-render.js" integrity="sha256-hLHltWU65EZ5PwCPSybq5IQCRyu6SZPmZhWo0ENtK7g="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-X7iQw7E7oqBC14oxHGnHZoce9FEdCAuwYzTTu1szLxU="></script>
-<script src="js/boot-fc9cd9bd2d17bdb8.js" integrity="sha256-/JzZvS0Xvbgyv8kqgcmoeD/i7WiTpF1naoOCutnAxGs="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-Bl8sxQ2Y0WdPzUokg0ps9wuniwOkigpSC4iy9TPf7vI="></script>
+<script src="js/boot-43cac2cd05a29314.js" integrity="sha256-Q8rCzQWikxQ9xJ7wgsmj6eb6iVr6yilruP1pCMoPcCo="></script>
+<script src="js/boot-014685b74dfd2255.js" integrity="sha256-AUaFt039IlVcW+40kZ39CtM76JHaxo3WxH5TFIivluU="></script>
+<script src="js/tickets-render.js" integrity="sha256-nuogJQwcQvn3Qm1uc8A54tMvm4FQTEtqW4kMUQ78Y1Q="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-3B7gIQxlMpt65MBgNd2GmTiLVRYFtSwLXiVvC4o7mWY="></script>
+<script src="js/boot-e57084e48a9054b4.js" integrity="sha256-5XCE5IqQVLSsSXvSDc5YNB5uZFvLhbH7IsVwrZ6ZpqU="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-2G7TAg7TdgtJ7mOQzPzHY0zsWHPgbpSVMWjPhDiBOwY="></script>
-<script src="js/runtime-guard.js" integrity="sha256-E4FfVZSS7gfo8s76nFvHBzJj8cT16CQQh9pBe4x/f6o="></script>
+<script src="app.js" integrity="sha256-W9mzsj99WYn3gY72W6jOmSVBOtjXAjXHzc4WAShX2OA="></script>
+<script src="js/runtime-guard.js" integrity="sha256-yVwSqeYwFSvcJ7jcrVIo4wuRjvs2e2esDwFSP5upGHU="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
 <script src="js/boot-fd453147ffac51fc.js" integrity="sha256-/UUxR/+sUfzsA1CQXNRWp8muqNTA+V6/cDFna8qoPbU="></script>
 <script src="js/share-domain.js" integrity="sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4="></script>
-<script src="js/boot-fbd7e14d285047a7.js" integrity="sha256-+9fhTShQR6eko9jyXefGRt4AO4yILgmNOsKIZ/H93WA="></script>
+<script src="js/boot-0fe513ac3019f8f6.js" integrity="sha256-D+UTrDAZ+PaC99dXkp8Lus8sAcb3DIdYDL+2ovW92x8="></script>
 <script src="js/ticket-address-domain.js" integrity="sha256-q6NxH1OMsqXGcNuBC7h8kFRu1Ommh4CTTPSR2FQ34/k="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q="></script>
-<script src="js/boot-8bc1c663cf4b6a63.js" integrity="sha256-i8HGY89LamPZy0YW82HO1QJJ9ZZ1T4y/WMXqkhYi7LE="></script>
+<script src="js/boot-d2a13c14cc98029e.js" integrity="sha256-0qE8FMyYAp76zf+QjMkU5jwBg9SFZivfyE07fpxQ4jY="></script>
 <script src="js/security-hardening.js" integrity="sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI="></script>
 <script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
 <script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>

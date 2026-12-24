@@ -169,7 +169,7 @@ function loadSettings(){
     // NEW: захист входу — пароль зберігається як SHA-256 хеш (не відкритим
     // текстом), відбиток пальця — через WebAuthn (credential id, сам ключ
     // керується браузером/ОС, у нас лежить лише посилання на нього)
-    appLockEnabled:false, appLockPasswordHash:'', appLockBiometricEnabled:false, appLockCredentialId:'', mapMarkerPreset:'classic',mapMarkerPreferences:null};
+    appLockEnabled:false, appLockPasswordHash:'', appLockBiometricEnabled:false, appLockCredentialId:'', mapMarkerPreset:'classic',mapMarkerPreferences:null,cableMeterHistory:[]};
   const merged = migrateSyncSettingsV66(s, s ? Object.assign(base, s) : base);
   merged.vizitkaUrl=mtCardUrl(merged.vizitkaUrl);
   if(!Object.prototype.hasOwnProperty.call(merged,'addressBook'))merged.addressBook=null;

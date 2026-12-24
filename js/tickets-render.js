@@ -1,6 +1,6 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9226';
+globalThis.MTTicketRendererRevision='runtime-9242';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
@@ -160,6 +160,7 @@ function renderTicketCard(t, opts={}){
       ${materialPresentation.html}
       ${workContent.closing ? `<div class="tc-content">${escapeHtml(workContent.closing)}</div>` : ''}
       ${diagnosticHtml}
+      ${globalThis.MTCableMeter?.records(t).length?'<div class="tc-network-links"><strong>📏 Мітки кабелю (довідково)</strong>'+MTCableMeter.records(t).map(r=>'<div>'+escapeHtml(MTCableMeter.description(r))+'</div>').join('')+'</div>':''}
       ${!isOther&&t.masterNote ? `<div class="tc-master-note" style="margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-2); border:1px dashed var(--text-dim); font-size:13px; color:var(--text-dim);">🔒 <strong>Тільки для вас:</strong> ${escapeHtml(t.masterNote)}</div>` : ''}
       ${!isOther&&(t.tags||[]).length?`<div class="tc-tags" style="margin-top:9px;">${tagsHtml}</div>`:''}
       ${opts.workOnly ? `<button type="button" class="btn btn-sm view-full-ticket-btn" data-id="${t.id}" style="margin-top:8px;">🔍 Повна заявка</button>` : ''}
