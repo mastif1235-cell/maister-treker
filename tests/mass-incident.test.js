@@ -34,3 +34,13 @@ test('one report row, individual ordinary ticket unchanged; structured Sheet pay
   assert.deepEqual(JSON.parse(payload.fullDataJson).massIncident,added);
   assert.equal(JSON.parse(ctx.ticketToSyncPayload(simple).fullDataJson).massIncident,undefined);
 });
+test('active city and scoped street suggestions, aliases canonicalize without editing directory',()=>{
+  const book={cities:[{id:'a',name:'Пашена Балка',aliases:['Пашиная Балка'],active:true},{id:'b',name:'Інше місто',aliases:[],active:true},{id:'c',name:'Пашене',aliases:[],active:false}],streets:[{cityId:'a',name:'Центральна',aliases:['Центральная'],active:true},{cityId:'b',name:'Польова',aliases:[],active:true},{cityId:'a',name:'Стара',aliases:[],active:false}]};
+  const settings={addressBook:book},snapshot=JSON.stringify(settings);
+  assert.deepEqual(m.addressChoices(settings,'city','','паш'),['Пашена Балка']);
+  assert.equal(m.canonicalAddress(settings,'city','','пашиная балка'),'Пашена Балка');
+  assert.deepEqual(m.addressChoices(settings,'street','Пашена Балка',''),['Центральна']);
+  assert.equal(m.canonicalAddress(settings,'street','Пашена Балка','Центральная'),'Центральна');
+  assert.equal(m.canonicalAddress(settings,'street','Пашена Балка','Польова'),'');
+  assert.equal(JSON.stringify(settings),snapshot);
+});

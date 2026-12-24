@@ -368,6 +368,7 @@ function fillFormFromState(){
   if(incidentOption){incidentOption.hidden=!incident;incidentOption.disabled=!incident;}
   typeField.disabled = imported||incident;
   typeField.value = incident?'Масова аварія':calcState._voiceDirectoryOnly ? (calcState.type||'') : (calcState.type||'Підключення');
+  mtCloseIncidentAddressMenus();
   if(incident) mtFillIncidentEditor();
   const voiceText=document.getElementById('voiceDraftTranscript');
   if(voiceText){voiceText.classList.add('hidden');voiceText.open=false;voiceText.querySelector('textarea').value='';}
@@ -982,6 +983,10 @@ async function saveTicketFromForm(e){
     const a=calcState.massIncident;
     if(Object.values(calcState._incidentPending||{}).some(Boolean)){showToast('Додайте або скасуйте незавершену адресу.');return;}
     if(!a.city||!a.rows.length){showToast('Вкажіть населений пункт і додайте хоча б одну адресу.');return;}
+    const canonicalCity=MTTicketIncident.canonicalAddress(settings,'city','',a.city);
+    const previousCity=mtHasEditingId()?tickets.find(t=>String(t.id)===String(editingTicketId))?.massIncident?.city:'';
+    if(!canonicalCity&&a.city!==previousCity){showToast('Оберіть населений пункт з довідника.');document.getElementById('incidentCity').focus();return;}
+    if(canonicalCity){a.city=canonicalCity;document.getElementById('incidentCity').value=canonicalCity;calcState.otherNote=MTTicketIncident.note(a);}
     if(calcState.otherNote.length>MTTicketIncident.MAX_NOTE){showToast('Опис завеликий для звіту. Скоротіть текст.');return;}
     delete calcState._incidentPending;
   }
@@ -1257,7 +1262,10 @@ function mtRenderIncidentRows(){
   if(!total){const hint=document.createElement('div');hint.className='ticket-voice-hint';hint.textContent='Адрес поки немає.';root.append(hint);}
 }
 function mtIncidentAdd(raw,id){
-  mtSyncIncidentEditor();const res=MTTicketIncident.add(calcState.massIncident,raw,id);
+  if(!mtIncidentChooseCity()){showToast('Оберіть населений пункт з довідника.');return false;}
+  mtSyncIncidentEditor();
+  const canonical=MTTicketIncident.canonicalAddress(settings,'street',calcState.massIncident.city,raw.street);
+  const res=MTTicketIncident.add(calcState.massIncident,{...raw,street:canonical||raw.street},id);
   if(!res.ok){showToast(({address:'Введіть вулицю й будинок.',duplicate:'Ця адреса вже є.',linked:'Заявку вже прив’язано.',limit:'До 40 адрес в одній аварії.'})[res.reason]);return false;}
   calcState.massIncident=res.value;formTouchedByUser=true;mtRenderIncidentRows();mtRenderIncidentChoices();return true;
 }
@@ -1279,9 +1287,62 @@ function mtFillIncidentEditor(){
   $('incidentStreet').value=pending.street||'';$('incidentHouse').value=pending.house||'';$('incidentFlat').value=pending.apartment||'';
   $('incidentAdd').classList.toggle('hidden',!Object.values(pending).some(Boolean));
   $('incidentLinkSearch').value='';
-  $('incidentShowAdd').onclick=()=>{$('incidentAdd').classList.remove('hidden');$('incidentStreet').focus();};
-  $('incidentCancelAdd').onclick=()=>{for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;};
-  $('incidentAddManual').onclick=()=>{if(mtIncidentAdd({street:$('incidentStreet').value,house:$('incidentHouse').value,apartment:$('incidentFlat').value})){for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');}};
-  $('incidentCity').oninput=mtRenderIncidentChoices;$('incidentLinkSearch').oninput=mtRenderIncidentChoices;
+  $('incidentShowAdd').onclick=()=>{if(!mtIncidentChooseCity()){showToast('Спочатку оберіть місто з довідника.');$('incidentCity').focus();mtRenderIncidentAddressMenu('city');return;}$('incidentAdd').classList.remove('hidden');$('incidentStreet').focus();};
+  $('incidentCancelAdd').onclick=()=>{mtCloseIncidentAddressMenus();for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;};
+  $('incidentAddManual').onclick=async()=>{
+    if(!mtIncidentChooseCity()){showToast('Оберіть населений пункт з довідника.');return;}
+    const street=$('incidentStreet').value.trim(),house=$('incidentHouse').value.trim(),apartment=$('incidentFlat').value.trim();
+    if(!street||!house){showToast('Введіть вулицю й будинок.');return;}
+    const canonical=MTTicketIncident.canonicalAddress(settings,'street',$('incidentCity').value,street);
+    if(!canonical&&!await openConfirmModal({title:'Вулиці немає у довіднику',message:'Залишити адресу тільки в цій аварії? Нова вулиця до довідника не додаватиметься.',confirmLabel:'Додати лише до аварії'}))return;
+    if(mtIncidentAdd({street:canonical||street,house,apartment})){mtCloseIncidentAddressMenus();for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');}
+  };
+  mtBindIncidentAddressMenus();
+  $('incidentCity').oninput=()=>{mtRenderIncidentChoices();mtRenderIncidentAddressMenu('city');};
+  $('incidentStreet').oninput=()=>mtRenderIncidentAddressMenu('street');
+  $('incidentLinkSearch').oninput=mtRenderIncidentChoices;
   mtRenderIncidentRows();mtRenderIncidentChoices();
+}
+
+function mtIncidentChooseCity(){
+  const input=document.getElementById('incidentCity');
+  const canonical=MTTicketIncident.canonicalAddress(settings,'city','',input.value);
+  if(canonical){input.value=canonical;return true;}
+  const previous=mtHasEditingId()?tickets.find(t=>String(t.id)===String(editingTicketId))?.massIncident?.city:'';
+  return !!previous&&input.value.trim()===previous;
+}
+function mtCloseIncidentAddressMenus(){
+  for(const kind of ['City','Street']){
+    document.getElementById('incident'+kind+'Suggestions')?.classList.add('hidden');
+    document.getElementById('incident'+kind)?.setAttribute('aria-expanded','false');
+  }
+}
+function mtRenderIncidentAddressMenu(kind){
+  if(!globalThis.MTTicketIncident?.is(calcState))return;
+  const cap=kind==='city'?'City':'Street',input=document.getElementById('incident'+cap),menu=document.getElementById('incident'+cap+'Suggestions');
+  if(!input||!menu)return;
+  const city=document.getElementById('incidentCity').value;
+  const values=MTTicketIncident.addressChoices(settings,kind,city,input.value);
+  mtCloseIncidentAddressMenus();
+  menu.replaceChildren(...values.map(value=>{
+    const b=document.createElement('button');b.type='button';b.setAttribute('role','option');b.dataset.incidentOption=kind;b.textContent=value;
+    b.onclick=()=>{
+      if(kind==='city'&&input.value!==value){const street=document.getElementById('incidentStreet');if(street.value&&!MTTicketIncident.canonicalAddress(settings,'street',value,street.value))street.value='';}
+      input.value=value;formTouchedByUser=true;mtCloseIncidentAddressMenus();mtRenderIncidentChoices();saveDraftToLocalStorage();
+      if(kind==='street')document.getElementById('incidentHouse').focus();
+    };return b;
+  }));
+  menu.classList.toggle('hidden',!values.length);input.setAttribute('aria-expanded',String(!!values.length));
+  if(values.length)positionAddressSuggestionMenu(menu);
+}
+function mtBindIncidentAddressMenus(){
+  const wrap=document.getElementById('incidentWrap');if(!wrap||wrap.dataset.directoryBound)return;
+  wrap.dataset.directoryBound='1';
+  for(const kind of ['city','street']){
+    const input=document.getElementById(kind==='city'?'incidentCity':'incidentStreet');
+    input.addEventListener('focus',()=>mtRenderIncidentAddressMenu(kind));
+    input.addEventListener('blur',event=>{if(!event.relatedTarget?.closest('[data-incident-option]'))mtCloseIncidentAddressMenus();});
+  }
+  wrap.addEventListener('pointerdown',event=>{if(event.target.closest('[data-incident-option]'))event.preventDefault();});
+  document.addEventListener('pointerdown',event=>{if(!event.target.closest('#incidentWrap .address-suggest-field'))mtCloseIncidentAddressMenus();});
 }

@@ -135,7 +135,29 @@ function mergePresetWorksWithCatalog(saved, catalog){
     const a=normalize(t.massIncident),terms=norm(q).split(' ').filter(Boolean);
     return terms.length>0&&a.rows.some(r=>{const hay=norm(a.city+' '+label(r));return terms.every(term=>hay.includes(term));});
   }
-  const api={is,empty,normalize,add,counts,note,search,key,label,MAX_ROWS,MAX_NOTE};
+  const directoryKey=v=>String(v??'').normalize('NFC').trim().toLocaleLowerCase('uk').replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+  const names=item=>[item.name,...(Array.isArray(item.aliases)?item.aliases:[])].map(directoryKey);
+  function addressDirectory(settings,kind,city=''){
+    const book=settings?.addressBook;
+    const cities=Array.isArray(book?.cities)?book.cities.filter(c=>c?.active===true):[...new Set(settings?.cities||[])].map(name=>({name,aliases:[]}));
+    if(kind==='city')return cities;
+    const found=cities.filter(c=>names(c).includes(directoryKey(city)));
+    if(found.length!==1)return [];
+    if(Array.isArray(book?.streets))return book.streets.filter(s=>s?.active===true&&s.cityId===found[0].id);
+    return [...new Set(settings?.streets?.[found[0].name]||[])].map(name=>({name,aliases:[]}));
+  }
+  function addressChoices(settings,kind,city,query){
+    const q=directoryKey(query),items=addressDirectory(settings,kind,city);
+    const prefix=items.filter(i=>names(i).some(n=>n.startsWith(q)));
+    const rest=items.filter(i=>!prefix.includes(i)&&names(i).some(n=>n.includes(q)));
+    return [...new Set(prefix.concat(rest).map(i=>i.name))].slice(0,40);
+  }
+  function canonicalAddress(settings,kind,city,value){
+    const q=directoryKey(value);if(!q)return '';
+    const found=addressDirectory(settings,kind,city).filter(i=>names(i).includes(q));
+    return found.length===1?found[0].name:'';
+  }
+  const api={is,empty,normalize,add,counts,note,search,key,label,addressChoices,canonicalAddress,MAX_ROWS,MAX_NOTE};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.MTTicketIncident=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

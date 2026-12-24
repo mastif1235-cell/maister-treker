@@ -1,7 +1,11 @@
 'use strict';
 const {test,expect,gotoApp}=require('./app-test');
+async function fixtureDirectory(page){
+  await page.addInitScript(()=>{if(!localStorage.getItem('settings'))localStorage.setItem('settings',JSON.stringify({cities:['Тестове селище','Тестова Балка','Інше місто'],streets:{'Тестове селище':['Центральна','Садова'],'Тестова Балка':['Привокзальна','Зелена'],'Інше місто':['Вишнева']}}));});
+}
 test('new incident, search by second address, offline edit, one ticket',async({page,appEnv,context})=>{
   await page.setViewportSize({width:390,height:780});
+  await fixtureDirectory(page);
   const errors=await gotoApp(page,appEnv.url);
   await page.locator('#addTicketFab').click();
   await page.locator('[data-type="Масова аварія"]').click();
@@ -43,6 +47,7 @@ test('ordinary Other form and dispatcher note stay unchanged',async({page,appEnv
   const t=await page.evaluate(()=>tickets.find(t=>t.otherNote==='Звичайна тестова примітка'));expect(t.type).toBe('Інше');expect(t.massIncident).toBeUndefined();
 });
 test('manual row and later linked ordinary ticket stay one address; no source mutation',async({page,appEnv})=>{
+  await fixtureDirectory(page);
   await gotoApp(page,appEnv.url);
   await page.locator('#addTicketFab').click();await page.locator('[data-type="Ремонт"]').click();
   await page.locator('#f_city').fill('Тестове селище');await page.locator('#f_street').fill('Центральна');await page.locator('#f_house').fill('83');await page.locator('#f_payment').selectOption('Безкоштовно');
@@ -57,4 +62,28 @@ test('manual row and later linked ordinary ticket stay one address; no source mu
   await page.locator('#saveTicketBtn').click();await expect(page.locator('#screen-tickets')).toBeVisible({timeout:20000});
   const current=await page.evaluate(id=>{const t=tickets.find(t=>t.id===id),a=tickets.find(t=>MTTicketIncident.is(t));return {original:{id:t.id,content:t.content,type:t.type,sum:t.sum},rows:a.massIncident.rows,total:tickets.length}},original.id);
   expect(current.original).toEqual(original);expect(current.rows).toHaveLength(1);expect(current.rows[0].ticketIds).toEqual([String(original.id)]);
+});
+
+test('incident autocomplete uses canonical city and city-scoped street offline without directory writes',async({page,appEnv,context})=>{
+  await page.setViewportSize({width:390,height:780});
+  await fixtureDirectory(page);await gotoApp(page,appEnv.url);
+  const dir=await page.evaluate(()=>JSON.stringify(settings.addressBook));
+  await context.setOffline(true);
+  await page.locator('#addTicketFab').click();await page.locator('[data-type="Масова аварія"]').click();
+  await page.locator('#incidentCity').fill('тестова б');
+  await expect(page.locator('#incidentCitySuggestions')).toBeVisible();
+  await page.locator('#incidentCitySuggestions').getByRole('option',{name:'Тестова Балка'}).click();
+  await expect(page.locator('#incidentCity')).toHaveValue('Тестова Балка');
+  await page.locator('#incidentShowAdd').click();
+  await page.locator('#incidentStreet').fill('при');
+  await expect(page.locator('#incidentStreetSuggestions').getByRole('option',{name:'Привокзальна'})).toBeVisible();
+  await expect(page.locator('#incidentStreetSuggestions').getByRole('option',{name:'Вишнева'})).toHaveCount(0);
+  await page.locator('#incidentStreetSuggestions').getByRole('option',{name:'Привокзальна'}).click();
+  await expect(page.locator('#incidentStreet')).toHaveValue('Привокзальна');
+  await page.locator('#incidentHouse').fill('12');
+  await page.locator('#incidentAddManual').click();
+  await expect(page.locator('#incidentRows')).toContainText('Привокзальна 12');
+  await page.locator('#saveTicketBtn').click();await expect(page.locator('#screen-tickets')).toBeVisible({timeout:20000});
+  const saved=await page.evaluate(()=>({book:JSON.stringify(settings.addressBook),record:tickets.find(t=>MTTicketIncident.is(t))}));
+  expect(saved.book).toEqual(dir);expect(saved.record.massIncident.city).toBe('Тестова Балка');expect(saved.record.massIncident.rows[0].street).toBe('Привокзальна');
 });
