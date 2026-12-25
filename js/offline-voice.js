@@ -172,9 +172,9 @@ async function pickRecognition(lang,Native,quality='dictation'){
  return state==='downloadable'?LocalRecognition:Native;
 }
 function renderSettings(){
- const box=document.getElementById('mtVoicePackagesBody');if(!box||box.dataset.bound)return;box.dataset.bound='1';
- const card=document.getElementById('mtVoicePackages');
- const status=document.getElementById('mtVoicePackageStatus');
+ const box=document.getElementById('mtVoicePackagesBody'),card=document.getElementById('mtVoicePackages'),status=document.getElementById('mtVoicePackageStatus');
+ if(!box||!card||!status||box.dataset.bound||Object.keys(models).some(lang=>!['status','download','remove'].every(kind=>box.querySelector('[data-voice-'+kind+'="'+lang+'"]'))))return;
+ box.dataset.bound='1';
  const refresh=async()=>{for(const lang of Object.keys(models)){const label=box.querySelector('[data-voice-status="'+lang+'"]'),download=box.querySelector('[data-voice-download="'+lang+'"]'),del=box.querySelector('[data-voice-remove="'+lang+'"]');const a=await available(lang);label.textContent=({available:'Встановлено',downloadable:'Не встановлено',downloading:'Завантажується',unavailable:'Пристрій не підтримує'})[a];download.disabled=!!operation||a==='available'||a==='unavailable';del.disabled=!!operation||a!=='available';}};
  card.addEventListener('toggle',()=>{if(card.open)refresh();});
  for(const lang of Object.keys(models)){

@@ -216,7 +216,7 @@ function bindSettingsScreen(){
     const oldShifts=shifts,oldTickets=tickets;
     const retained=deletedTickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]);
     try{
-      const draft=JSON.parse(localStorage.getItem('ticketDraft')||'null');
+      const draft=await readTicketDraft();
       if(draft?.state)retained.push(draft.state);
     }catch(_error){showToast('Перевірте чернетку перед очищенням');return;}
     tickets = [];

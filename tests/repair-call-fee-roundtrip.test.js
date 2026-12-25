@@ -26,7 +26,7 @@ assert.equal(context.calculateTicketTotal({type:'Ремонт',callFee:175,freeR
 assert.equal(context.calculateTicketTotal({type:'Ремонт',freeRepairCallThreshold:1000,equipment:[]}).callFee,0,'CALL-9 incomplete legacy ticket stays finite');
 
 assert.match(form,/baseCallFee:0, callFee:0/,'new ticket model stores base and effective fee');
-assert.match(bindings,/calcState\.baseCallFee=safeNonNegativeNumber\(event\.target\.value\)/,'manual input records the latest base fee');
+assert.match(bindings,/calcState\.baseCallFee=ticketNumberValue\(event\.target\.value\)/,'manual input records the latest base fee');
 assert.match(editor,/function loadTicketIntoForm[\s\S]*hasOwnProperty\.call\(calcState,'baseCallFee'\)[\s\S]*calcState\.callFee/,'legacy edit state derives base without a mass migration');
 assert.match(editor,/function applyDefaultCallFee[\s\S]*feeIsAutoDefault[\s\S]*ticketBaseCallFee\(calcState\)[\s\S]*effectiveTicketCallFee/,'equipment changes preserve manual base and recompute only effective fee');
 assert.match(editor,/function syncFormToState[\s\S]*calcState\.callFee=effectiveTicketCallFee/,'save state persists the effective fee');

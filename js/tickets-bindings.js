@@ -213,7 +213,7 @@ function bindCalculatorScreen(){
   });
   // Автоматично виділяємо весь вміст числового поля при фокусі —
   // щоб не доводилось вручну видаляти «0» перед введенням ціни
-  document.querySelectorAll('#calcForm input[type="number"]').forEach(el=>{
+  document.querySelectorAll('#calcForm input[type="number"], #calcForm input[data-ticket-number]').forEach(el=>{
     el.addEventListener('focus', ()=> el.select());
   });
   ['f_callFee','f_tariff'].forEach(id=>{
@@ -372,7 +372,7 @@ if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocomplete
   // NEW: як тільки майстер сам щось ввів у поле ціни виклику — більше не чіпаємо його автоматично
   document.getElementById('f_callFee').addEventListener('input', event=>{
     feeIsAutoDefault = false;
-    calcState.baseCallFee=safeNonNegativeNumber(event.target.value);
+    calcState.baseCallFee=ticketNumberValue(event.target.value);
   }, {capture:true});
   document.getElementById('f_tariff').addEventListener('input', ()=>{ tariffIsAutoDefault = false; }, {capture:true});
   /* NEW (💰 Ціни): зміна населеного пункту переобчислює автопідставлену суму —
@@ -543,15 +543,15 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   });
   document.getElementById('equipmentList').addEventListener('input', e=>{
     const price = e.target.closest('.eq-price');
-    if(price){ calcState.equipment[Number(price.dataset.eqidx)].price=safeNonNegativeNumber(price.value);applyDefaultCallFee();updateEquipmentSummary(); }
+    if(price){ calcState.equipment[Number(price.dataset.eqidx)].price=ticketNumberValue(price.value);applyDefaultCallFee();updateEquipmentSummary(); }
   });
 
   // NEW: обробники для динамічного списку кабелів
   document.getElementById('cablesList').addEventListener('input', e=>{
     const metersEl = e.target.closest('.cab-meters');
     const priceEl = e.target.closest('.cab-price');
-    if(metersEl){calcState.cables[Number(metersEl.dataset.cabidx)].meters=safeNonNegativeNumber(metersEl.value);computeTotal();updateCablesSummary();}
-    if(priceEl){calcState.cables[Number(priceEl.dataset.cabidx)].pricePerMeter=safeNonNegativeNumber(priceEl.value);computeTotal();updateCablesSummary();}
+    if(metersEl){calcState.cables[Number(metersEl.dataset.cabidx)].meters=ticketNumberValue(metersEl.value,'meters');computeTotal();updateCablesSummary();}
+    if(priceEl){calcState.cables[Number(priceEl.dataset.cabidx)].pricePerMeter=ticketNumberValue(priceEl.value);computeTotal();updateCablesSummary();}
   });
 
   document.getElementById('presetWorksList').addEventListener('change', e=>{
@@ -566,8 +566,8 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   document.getElementById('presetWorksList').addEventListener('input', e=>{
     const qty = e.target.closest('.pw-qty');
     const price = e.target.closest('.pw-price');
-    if(qty){calcState.presetWorks[Number(qty.dataset.pwidx)].qty=safeWorkQuantity(qty.value);computeTotal();}
-    if(price){calcState.presetWorks[Number(price.dataset.pwidx)].price=safeNonNegativeNumber(price.value);computeTotal();}
+    if(qty){calcState.presetWorks[Number(qty.dataset.pwidx)].qty=ticketNumberValue(qty.value,'quantity',1);computeTotal();}
+    if(price){calcState.presetWorks[Number(price.dataset.pwidx)].price=ticketNumberValue(price.value);computeTotal();}
   });
 
   document.getElementById('addWorkBtn').addEventListener('click', ()=>{
@@ -579,7 +579,7 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     const idx = Number(row.dataset.awidx);
     if(e.target.classList.contains('aw-desc')) calcState.additionalWork[idx].desc = e.target.value;
     if(e.target.classList.contains('aw-sum')) {
-      calcState.additionalWork[idx].sum=safeNonNegativeNumber(e.target.value);
+      calcState.additionalWork[idx].sum=ticketNumberValue(e.target.value);
       computeTotal();
       const sum=calcState.additionalWork.reduce((s,w)=>s+safeNonNegativeNumber(w.sum),0);
       document.getElementById('additionalWorkSummary').textContent = `— ${calcState.additionalWork.length}, ${fmtMoney(sum)}`;

@@ -5,7 +5,7 @@ function renderEquipmentList(){
   wrap.innerHTML = calcState.equipment.map((eq,i)=>`
     <div class="eq-row">
       <label><input type="checkbox" data-eqidx="${i}" class="eq-check" ${eq.checked?'checked':''}> ${escapeHtml(eq.label)}</label>
-      <input type="number" min="0" data-eqidx="${i}" class="eq-price" aria-label="Ціна обладнання: ${escapeHtml(eq.label)}" value="${ticketEquipmentPrice(calcState,eq)}" ${calcState.type==='Підключення'&&isTicketOnuEquipment(eq)?'disabled title="Включено у вартість підключення"':''}>
+      <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-eqidx="${i}" class="eq-price" aria-label="Ціна обладнання: ${escapeHtml(eq.label)}" value="${ticketEquipmentPrice(calcState,eq)}" ${calcState.type==='Підключення'&&isTicketOnuEquipment(eq)?'disabled title="Включено у вартість підключення"':''}>
     </div>`).join('');
   updateEquipmentSummary();
 }
@@ -28,9 +28,9 @@ function renderCablesList(){
     wrap.innerHTML = calcState.cables.map((c,i)=>`
       <div class="cab-row" data-cabidx="${i}">
         <span class="cab-label">${escapeHtml(c.label)}</span>
-        <input type="number" data-cabidx="${i}" class="cab-meters" aria-label="Довжина кабелю, м: ${escapeHtml(c.label)}" placeholder="метри" min="0" value="${c.meters||0}">
+        <input type="text" inputmode="decimal" data-ticket-number="meters" data-cabidx="${i}" class="cab-meters" aria-label="Довжина кабелю, м: ${escapeHtml(c.label)}" placeholder="метри" min="0" value="${c.meters||0}">
         <span class="cab-x">м ×</span>
-        <input type="number" data-cabidx="${i}" class="cab-price" aria-label="Ціна кабелю, грн за метр: ${escapeHtml(c.label)}" placeholder="грн/м" min="0" value="${c.pricePerMeter||0}">
+        <input type="text" inputmode="decimal" data-ticket-number="money" data-cabidx="${i}" class="cab-price" aria-label="Ціна кабелю, грн за метр: ${escapeHtml(c.label)}" placeholder="грн/м" min="0" value="${c.pricePerMeter||0}">
       </div>`).join('');
   }
   updateCablesSummary();
@@ -51,9 +51,9 @@ function renderPresetWorksList(){
     wrap.innerHTML = calcState.presetWorks.map((w,i)=>`
       <div class="eq-row" data-pwidx="${i}" style="align-items:center; gap:8px;">
         <label style="flex:1;"><input type="checkbox" data-pwidx="${i}" class="pw-check" ${w.checked?'checked':''}> ${escapeHtml(w.label)}</label>
-        <input type="number" min="1" data-pwidx="${i}" class="pw-qty" aria-label="Кількість: ${escapeHtml(w.label)}" value="${w.qty||1}" style="width:52px;" title="Кількість">
+        <input type="text" inputmode="decimal" data-ticket-number="quantity" min="1" data-pwidx="${i}" class="pw-qty" aria-label="Кількість: ${escapeHtml(w.label)}" value="${w.qty||1}" style="width:52px;" title="Кількість">
         <span style="color:var(--text-dim); font-size:12px;">×</span>
-        <input type="number" min="0" data-pwidx="${i}" class="pw-price" aria-label="Ціна роботи: ${escapeHtml(w.label)}" value="${w.price}" style="width:70px;" title="Ціна">
+        <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-pwidx="${i}" class="pw-price" aria-label="Ціна роботи: ${escapeHtml(w.label)}" value="${w.price}" style="width:70px;" title="Ціна">
       </div>`).join('');
   }
   const checkedCount = (calcState.presetWorks||[]).filter(w=>w.checked).length;
@@ -71,7 +71,7 @@ function renderAdditionalWorkList(){
   wrap.innerHTML = calcState.additionalWork.map((w,i)=>`
     <div class="aw-row" data-awidx="${i}">
       <input type="text" class="aw-desc" aria-label="Опис додаткової роботи ${i+1}" placeholder="Опис роботи" value="${escapeHtml(w.desc)}">
-      <input type="number" class="aw-sum" aria-label="Сума додаткової роботи ${i+1}, грн" placeholder="Сума" min="0" value="${w.sum}">
+      <input type="text" inputmode="decimal" data-ticket-number="money" class="aw-sum" aria-label="Сума додаткової роботи ${i+1}, грн" placeholder="Сума" min="0" value="${w.sum}">
       <button type="button" class="btn btn-icon btn-sm aw-remove">✕</button>
     </div>`).join('');
   const sum = calcState.additionalWork.reduce((s,w)=>s+safeNonNegativeNumber(w.sum),0);

@@ -9,6 +9,7 @@ This registry documents ownership; it does not migrate, clear, or rename existin
 | localStorage | `deletedTickets` | tickets-domain | Recoverable ticket trash | Persistent | No |
 | localStorage | `naryadQueue` | storage-orchestration | Dispatcher draft orders | Persistent | May contain personal data |
 | localStorage | `ticketDraft` | ticket-editor-domain | Unsaved ticket draft | Temporary | Personal data |
+| IndexedDB masterTrackerTickets/tickets | `ticketDraftRescueV1` | ticket-editor-domain | Emergency draft or tombstone when localStorage is unavailable; newest snapshot is read for recovery and full backup | Temporary | Personal data |
 | localStorage | `dailyMastersDefault` | ticket-editor-domain | Daily crew choice | Daily | No |
 | localStorage | `pendingTicketsFallback` | ticket-state-storage | Emergency copy after IndexedDB write failure | Until successful durable write | Personal data |
 | localStorage | `pendingShiftsFallback` | storage-orchestration | Emergency copy of shifts after a localStorage write failure | Until successful durable write | No |

@@ -6,6 +6,19 @@
  * змінюваного стану застосунку.
  */
 
+// Input is deliberately text: type=number may drop the locale decimal comma.
+function parseTicketNumber(value,kind='money'){
+  const text=String(value??'').trim();
+  if(!text)return kind==='quantity'?NaN:0;
+  if(kind==='quantity'){const n=Number(text.replace(',','.'));return /^\d+(?:[.,]\d{1,3})?$/.test(text)&&Number.isFinite(n)&&n>0&&n<=Number.MAX_SAFE_INTEGER?n:NaN;}
+  const pattern=kind==='meters'?/^\d+(?:[.,]\d{1,3})?$/:/^\d+(?:[.,]\d{1,2})?$/;
+  const n=Number(text.replace(',','.'));
+  return pattern.test(text)&&Number.isFinite(n)&&n<=Number.MAX_SAFE_INTEGER? n:NaN;
+}
+function ticketNumberValue(value,kind='money',fallback=0){
+  const n=parseTicketNumber(value,kind);
+  return Number.isFinite(n)?n:fallback;
+}
 function safeNonNegativeNumber(value,fallback=0){const number=Number(value);return Number.isFinite(number)&&number>=0?number:fallback;}
 function safeWorkQuantity(value){const number=Number(value);if(!Number.isFinite(number))return 1;if(number<0)return 0;return number||1;}
 // Stable catalog identity first; exact legacy label fallback, never note guessing.

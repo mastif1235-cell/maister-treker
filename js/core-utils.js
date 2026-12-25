@@ -75,6 +75,17 @@ function parseDate(str){
   return new Date(yyyy, (mm||1)-1, dd||1);
 }
 
+function parseDateStrict(value){
+  let text=String(value??'').trim();
+  const iso=/^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if(iso)text=iso[3]+'.'+iso[2]+'.'+iso[1];
+  const parts=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text);
+  if(!parts)return new Date(NaN);
+  const [,day,month,year]=parts.map(Number);
+  if(year<1000||month<1||month>12||day<1||day>31)return new Date(NaN);
+  const d=new Date(year,month-1,day);
+  return d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day?d:new Date(NaN);
+}
 function shiftDate(str, days){
   const d = parseDate(str);
   d.setDate(d.getDate()+days);
@@ -87,7 +98,7 @@ function ddmmyyyyToIso(s){
 }
 
 function isSameMonth(dateStr, refDate){
-  const d = parseDate(dateStr);
+  const d = parseDateStrict(dateStr);
   return d.getMonth()===refDate.getMonth() && d.getFullYear()===refDate.getFullYear();
 }
 

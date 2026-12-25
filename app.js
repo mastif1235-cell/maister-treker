@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.51 · 2026-12-24';
+const APP_VERSION = 'v92.52 · 2026-12-25';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9248';
+globalThis.MTAppRuntimeRevision = 'runtime-9252';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -508,8 +508,15 @@ if('serviceWorker' in navigator){
   function serviceWorkerApplyUpdate(){
     if(serviceWorkerRefreshing) return false;
     serviceWorkerRefreshing=true;
-    try{ saveDraftToLocalStorage(); }catch(e){}
-    window.location.reload();
+    try{
+      const saved=saveDraftToLocalStorage();
+      const finish=confirmed=>{
+        if(confirmed===false){serviceWorkerRefreshing=false;return;}
+        window.location.reload();
+      };
+      if(saved&&typeof saved.then==='function')saved.then(finish).catch(()=>{serviceWorkerRefreshing=false;});
+      else finish(saved);
+    }catch{serviceWorkerRefreshing=false;}
     return true;
   }
   function serviceWorkerHideUpdateOffer(){ const root=document.getElementById('appUpdateRoot'); if(root) root.innerHTML=''; }

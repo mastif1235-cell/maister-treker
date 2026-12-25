@@ -10,7 +10,7 @@ const editor = read('js/ticket-editor-domain.js');
 const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 // Pin the published financial block after raw edit support was shared with imports.
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function computeTotal(){')).trim()).digest('hex'),
-  'ac4de9e724135ffde78c5f473c3dfb4f7b963c2b2cc944298c307c9010bc8e60');
+  '3d3ec4e6580f9cbe7f5a1caeb58ec3ae7c3fd7c97b312430848cb259ef5e6eea');
 for (const name of ['computeTotal','buildMixedPaymentItems','renderMixedPaymentItems','updateMixedPaymentVisibility']) {
   assert.equal((source.match(new RegExp('function '+name+'\\(', 'g')) || []).length, 1);
   assert.doesNotMatch(editor, new RegExp('function '+name+'\\('));
@@ -24,17 +24,20 @@ const elements = {};
 for (const id of ['f_rawSum','f_payment','f_callFee','f_tariff','calcTotal','mixedPaymentItemsWrap','mixedPaymentHint','mixedPaymentWrap']) {
   elements[id] = {value:'0', innerHTML:'', textContent:'', classList:{toggle(name,value){this[name]=value;}}};
 }
-const context = {document:{getElementById:id=>elements[id]}, calcState:{baseCallFee:150,equipment:[],cables:[],additionalWork:[],presetWorks:[]},
+for(const id of ['f_rawSum','f_callFee','f_tariff'])Object.assign(elements[id],{id,dataset:{ticketNumber:'money'},setAttribute(){}});
+const context = {document:{getElementById:id=>elements[id],querySelectorAll:()=>['f_rawSum','f_callFee','f_tariff'].map(id=>elements[id])}, calcState:{baseCallFee:150,equipment:[],cables:[],additionalWork:[],presetWorks:[]},
   settings:{freeRepairCallThreshold:0}, fmtMoney:value=>String(value), escapeHtml:value=>String(value), getEffectiveType:()=> 'Ремонт'};
 vm.createContext(context);
 vm.runInContext(read('js/finance-utils.js'), context);
 vm.runInContext(editor.slice(editor.indexOf('function ticketUsesRawEditor'),editor.indexOf('function readRawTicketText')), context);
+vm.runInContext(editor.match(/function mtDraftNumberInputs\(\)\{[\s\S]*?\n\}/)[0]+'\n'+editor.match(/function mtInvalidTicketNumbers\(\)\{[\s\S]*?\n\}/)[0],context);
 vm.runInContext(source, context);
 assert.equal(elements.calcTotal.textContent, '', 'loading declarations has no initialization effects');
 elements.f_callFee.value='150';
 elements.f_tariff.value='100';
 elements.f_payment.value='Готівка';
 assert.equal(context.computeTotal(),250);
+elements.f_tariff.value='12,5';assert.equal(context.computeTotal(),162.5);elements.f_tariff.value='-1';assert.ok(Number.isNaN(context.computeTotal()));elements.f_tariff.value='100';
 elements.f_payment.value='Безкоштовно';
 assert.equal(context.computeTotal(),0);
 context.calcState.cloudImported=true;

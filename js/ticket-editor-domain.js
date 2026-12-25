@@ -104,6 +104,62 @@ function hasUnsavedChanges(){
 
 /* ---- Автозбереження чернетки ---- */
 const DRAFT_KEY = 'ticketDraft';
+const DRAFT_RESCUE_KEY = 'ticketDraftRescueV1';
+let draftFallbackActive=false,draftWrite=Promise.resolve(true),lastDraftWarning=0,draftWriteVersion=0,draftRescueNoticeShown=false;
+function draftWarning(){
+  if(!lastDraftWarning||Date.now()-lastDraftWarning>15000){
+    lastDraftWarning=Date.now();
+    showToast('⚠️ Чернетку не збережено. Перевірте вільне місце; не закривайте застосунок.');
+  }
+}
+function draftRescueTransaction(mode,value){
+  if(typeof ticketsDb==='undefined'||!ticketsDb)return Promise.resolve({ok:false});
+  return new Promise(resolve=>{
+    try{
+      const tx=ticketsDb.transaction(TICKETS_STORE,mode),store=tx.objectStore(TICKETS_STORE);
+      const req=mode==='readonly'?store.get(DRAFT_RESCUE_KEY):value===undefined?store.delete(DRAFT_RESCUE_KEY):store.put(value,DRAFT_RESCUE_KEY);
+      tx.oncomplete=()=>resolve({ok:true,value:mode==='readonly'?req.result:undefined});
+      tx.onabort=tx.onerror=()=>resolve({ok:false});
+    }catch{resolve({ok:false});}
+  });
+}
+function readPrimaryTicketDraft(){
+  try{return JSON.parse(localStorage.getItem(DRAFT_KEY)||'null');}catch{return null;}
+}
+async function readTicketDraft(){
+  await draftWrite;
+  const primary=readPrimaryTicketDraft(),rescue=await draftRescueTransaction('readonly');
+  if(!rescue.ok&&draftFallbackActive)throw Error('DRAFT_READ_FAILED');
+  if(rescue.ok)draftFallbackActive=!!rescue.value;
+  if(rescue.value&&(!primary||Number(rescue.value.ts)>=Number(primary.ts)))return rescue.value.draft||null;
+  return primary;
+}
+function writeTicketDraft(draft){
+  const ts=Math.max(Date.now(),Number(draft?.ts)||0),version=++draftWriteVersion;
+  let localOk=false;
+  try{
+    if(draft===null)localStorage.removeItem(DRAFT_KEY);else localStorage.setItem(DRAFT_KEY,JSON.stringify(draft));
+    localOk=true;
+  }catch{}
+  // Keep ordinary writes synchronous; use IDB only on failure or to clear an old rescue.
+  if(!localOk||draftFallbackActive){
+    draftFallbackActive=true;
+    // Start transaction now, including visibilitychange/pagehide, rather than defer creation.
+    const work=draftRescueTransaction('readwrite',localOk?undefined:{ts,draft});
+    draftWrite=work.then(r=>{
+      if(r.ok&&localOk&&version===draftWriteVersion)draftFallbackActive=false;
+      if(r.ok&&!localOk&&draft!==null&&version===draftWriteVersion&&!draftRescueNoticeShown){draftRescueNoticeShown=true;showToast('Чернетку збережено в резервному сховищі. Локальне сховище недоступне.');}
+      if(!r.ok)draftWarning();
+      return r.ok;
+    });
+    return draftWrite;
+  }
+  draftWrite=Promise.resolve(true);
+  return draftWrite;
+}
+function mtDraftNumberInputs(){
+  return Array.from(document.querySelectorAll?.('#calcForm input[data-ticket-number]')||[]);
+}
 
 let draftTimer=null;
 let draftSaveIntent=null;
@@ -112,11 +168,11 @@ function bindDraftSaveIntent(intent){
   draftSaveIntent=intent.id;
   saveDraftToLocalStorage();
 }
-function clearRecoveredDraft(id){
+async function clearRecoveredDraft(id){
   try{
-    const draft=JSON.parse(localStorage.getItem(DRAFT_KEY));
-    if(id&&draft?.saveIntent===id)localStorage.removeItem(DRAFT_KEY);
-  }catch(_){ /* Never discard an unreadable or unrelated draft. */ }
+    const draft=await readTicketDraft();
+    if(id&&draft?.saveIntent===id)await writeTicketDraft(null);
+  }catch(_){ /* Never discard an unreadable or unrelated draft. */ draftWarning(); }
 }
 function stopDraftTimer(){
   if(draftTimer!==null)clearTimeout(draftTimer);
@@ -139,31 +195,35 @@ function bindDraftAutosave(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
   window.addEventListener('pagehide',flush);
 }
+function mtInvalidTicketNumbers(){
+  const fields=mtDraftNumberInputs();if(!fields.length)return [];
+  const raw=ticketUsesRawEditor(calcState),other=getEffectiveType()==='Інше';
+  return fields.filter(el=>{
+    if(el.disabled||raw&&el.id!=='f_rawSum'||!raw&&(other||el.id==='f_rawSum'))return false;
+    const invalid=!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber));
+    el.setAttribute('aria-invalid',String(invalid));
+    return invalid;
+  });
+}
 function saveDraftToLocalStorage(){
   if(!formTouchedByUser||globalThis.MTSingleWriterLock?.canWrite?.()===false)return;
   if(!draftSaveIntent)syncFormToState(); // NEW: без цього calcState міг лишатись застарілим (не оновлювався на кожне натискання клавіші) — автозбереження раз на 30с іноді записувало старі дані, а не те, що реально введено в полях
-  if(!hasUnsavedChanges()&&!mtHasEditingId()){
-    try{localStorage.removeItem(DRAFT_KEY);}catch(_){}
-    return;
+  const invalidNumbers=mtDraftNumberInputs().map((el,i)=>({i,value:el.value,invalid:!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber))})).filter(x=>x.invalid).map(({i,value})=>({i,value}));
+  if(!invalidNumbers.length&&!hasUnsavedChanges()&&!mtHasEditingId()){
+    return writeTicketDraft(null);
   }
-  try{
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({
-      ts: Date.now(),
-      saveIntent:draftSaveIntent||undefined,
-      editingTicketId,
-      state: calcState,
-      // Потрібно після перезапуску відрізнити фото самої збереженої заявки
-      // від фото, доданих лише до чернетки й ще не підтверджених збереженням.
-      originalPhotoKeys: calcOriginalPhotoKeys.slice()
-    }));
-  }catch(e){ /* сховище повне чи недоступне — пропускаємо, це не критично */ }
+  return writeTicketDraft({
+    ts:Date.now(),saveIntent:draftSaveIntent||undefined,editingTicketId,state:JSON.parse(JSON.stringify(calcState)),
+    invalidNumbers,
+    originalPhotoKeys:calcOriginalPhotoKeys.slice()
+  });
 }
 
 function clearDraft(){
   draftSaveIntent=null;
   stopDraftTimer();
   formTouchedByUser=false;
-  try{localStorage.removeItem(DRAFT_KEY);}catch(_){showToast('Не вдалося прибрати локальну чернетку.');}
+  return writeTicketDraft(null);
 }
 
 // NEW: прибирає з IndexedDB фото, додані в поточному сеансі редагування,
@@ -186,16 +246,18 @@ function cleanupUnsavedDraftPhotos(draft){
 
 function mtHasEditingId(){return editingTicketId!=null && editingTicketId!=='';}
 async function restoreDraftIfAny(){
-  const raw = localStorage.getItem(DRAFT_KEY);
-  if(!raw) return;
   let draft;
-  try{ draft = JSON.parse(raw); } catch(e){ clearDraft(); return; }
+  try{draft=await readTicketDraft();}catch{draftWarning();return;}
+  if(!draft){try{if(localStorage.getItem(DRAFT_KEY))await clearDraft();}catch{draftWarning();}return;}
   if(!draft || !draft.state) { clearDraft(); return; }
   const d = new Date(draft.ts);
   const ok = await openConfirmModal({title:'Відновити незбережену чернетку?',message:`Чернетка від ${formatDate(d)} ${formatTime(d)} буде відкрита для продовження роботи.`,confirmLabel:'Відновити'});
-  if(!ok){ cleanupUnsavedDraftPhotos(draft); clearDraft(); return; }
+  if(!ok){ cleanupUnsavedDraftPhotos(draft); await clearDraft(); return; }
   editingTicketId = draft.editingTicketId ?? null;
   loadTicketIntoForm(draft.state);
+  const fields=mtDraftNumberInputs();
+  for(const item of (Array.isArray(draft.invalidNumbers)?draft.invalidNumbers:[]))if(fields[item?.i]&&typeof item.value==='string')fields[item.i].value=item.value;
+  if(typeof computeTotal==='function')computeTotal();
   formTouchedByUser = true; // відновлена чернетка вже містить незбережені користувацькі зміни
   if(Array.isArray(draft.originalPhotoKeys)) calcOriginalPhotoKeys = draft.originalPhotoKeys.slice();
   if(mtHasEditingId()){
@@ -264,6 +326,23 @@ function resetCalcForm(presetDate, overrides){
   formTouchedByUser = false; // програмні defaults/render не є користувацькою правкою
 }
 
+function mtEditorCableRows(ticket){
+  const state={...ticket};
+  if(!state.cables || !state.cables.length){
+    // NEW: сумісність із зовсім старими заявками — переносимо старі окремі поля
+    // UTP/Оптика (якщо були) у новий динамічний список кабелів; для заявок, де
+    // просто не було вибрано жодного кабелю, дає той самий (порожній) результат
+    state.cables = getCableTypesConfig().map(c=>({id:c.id, label:c.label, meters:0, pricePerMeter:c.pricePerMeter}));
+    const utp = state.cables.find(c=>c.id==='utp');
+    if(utp && state.utpMeters) { utp.meters = Number(state.utpMeters)||0; utp.pricePerMeter = Number(state.utpPrice)||utp.pricePerMeter; }
+    const optic = state.cables.find(c=>c.id==='optic');
+    if(optic && state.opticMeters) { optic.meters = Number(state.opticMeters)||0; optic.pricePerMeter = Number(state.opticPrice)||optic.pricePerMeter; }
+  } else {
+    state.cables = mergeCablesWithCatalog(state.cables, getCableTypesConfig());
+  }
+  return state.cables;
+}
+
 function loadTicketIntoForm(t){
   calcState = JSON.parse(JSON.stringify(t)); // глибока копія, щоб не мутувати реєстр до збереження
   // Старі заявки не мають окремої базової ціни. Беремо їхнє фактичне
@@ -292,18 +371,7 @@ function loadTicketIntoForm(t){
   // ще зберігався весь каталог із checked:false (просто нічого не зміниться).
   calcState.equipment = mergeEquipmentWithCatalog(calcState.equipment, getEquipmentConfig());
   calcState.presetWorks = mergePresetWorksWithCatalog(calcState.presetWorks, getWorkTypesConfig());
-  if(!calcState.cables || !calcState.cables.length){
-    // NEW: сумісність із зовсім старими заявками — переносимо старі окремі поля
-    // UTP/Оптика (якщо були) у новий динамічний список кабелів; для заявок, де
-    // просто не було вибрано жодного кабелю, дає той самий (порожній) результат
-    calcState.cables = getCableTypesConfig().map(c=>({id:c.id, label:c.label, meters:0, pricePerMeter:c.pricePerMeter}));
-    const utp = calcState.cables.find(c=>c.id==='utp');
-    if(utp && calcState.utpMeters) { utp.meters = Number(calcState.utpMeters)||0; utp.pricePerMeter = Number(calcState.utpPrice)||utp.pricePerMeter; }
-    const optic = calcState.cables.find(c=>c.id==='optic');
-    if(optic && calcState.opticMeters) { optic.meters = Number(calcState.opticMeters)||0; optic.pricePerMeter = Number(calcState.opticPrice)||optic.pricePerMeter; }
-  } else {
-    calcState.cables = mergeCablesWithCatalog(calcState.cables, getCableTypesConfig());
-  }
+  calcState.cables=mtEditorCableRows(calcState);
   // якщо в збереженій заявці немає додаткових робіт — все одно показуємо
   // одне порожнє поле для вводу, а не порожній список з кнопкою "+"
   calcState.additionalWork = (calcState.additionalWork && calcState.additionalWork.length)
@@ -719,14 +787,14 @@ function syncFormToState(){
   calcState.date = document.getElementById('f_date').value.trim() || formatDate(new Date());
   calcState.time = document.getElementById('f_time').value.trim() || formatTime(new Date());
   if(!Object.prototype.hasOwnProperty.call(calcState,'baseCallFee')){
-    calcState.baseCallFee=safeNonNegativeNumber(document.getElementById('f_callFee').value);
+    calcState.baseCallFee=ticketNumberValue(document.getElementById('f_callFee').value);
   }
   calcState.callFee=effectiveTicketCallFee({
     ...calcState,
     type:calcState.type,
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
   });
-  calcState.tariff=safeNonNegativeNumber(document.getElementById('f_tariff').value);
+  calcState.tariff=ticketNumberValue(document.getElementById('f_tariff').value);
   calcState.payment = document.getElementById('f_payment').value;
   // NEW: для "Змішана" cashAmount/cardAmount і так вже актуальні — їх
   // рахує й одразу пише в calcState сам renderMixedPaymentItems() при
@@ -748,7 +816,7 @@ function syncFormToState(){
   // і правки в цих двох полях губились при випадковому закритті застосунку.
   if(ticketUsesRawEditor(calcState)){
     calcState.content = readRawTicketText();
-    calcState.sum=safeNonNegativeNumber(document.getElementById('f_rawSum').value);
+    calcState.sum=ticketNumberValue(document.getElementById('f_rawSum').value);
   }
   if(globalThis.MTTicketIncident?.is(calcState)) mtSyncIncidentEditor();
   // geoLink вже синхронізується через setGeoLink
@@ -979,6 +1047,11 @@ async function saveTicketFromForm(e){
   const saveBtnOriginalText = saveBtn.textContent;
   saveBtn.textContent = '⏳ Збереження...';
   try{
+  const invalidNumbers=mtInvalidTicketNumbers();
+  if(invalidNumbers.length){
+    for(let parent=invalidNumbers[0].parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+    invalidNumbers[0].focus();showToast('Перевірте виділені числа: допустимі невід’ємні значення, кількість від 1.');return;
+  }
   syncFormToState();
   if(!mtEditingTargetPresent())return;
   if(globalThis.MTTicketIncident?.is(calcState)){
@@ -1167,7 +1240,7 @@ async function saveTicketFromForm(e){
   }
   showToast(successMessage);
   // Clear both drafts after durable save, before waiting on the report queue.
-  clearDraft();
+  await clearDraft();
   if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
   // Independent report outbox starts only AFTER durable local persistence.
   // Its own bounded failures must never block the form or legacy sync.

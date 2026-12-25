@@ -528,5 +528,25 @@
     "runtime": "runtime-9248",
     "fingerprint": "494db92d80ccd9c481a32550bd9e8e07ca89f7eeb5f57bf15bc1aece7eb3c191",
     "assets": 8
+  },
+  "maister-treker-v9128-runtime-9249": {
+    "runtime": "runtime-9249",
+    "fingerprint": "5097ba07cb8ce3a31f94964db9367db4e10c93cbd39baad2b40660aae209e826",
+    "assets": 8
+  },
+  "maister-treker-v9128-runtime-9250": {
+    "runtime": "runtime-9250",
+    "fingerprint": "56a46d4a3321bd7f2a9eea6ccdeed5d043a3f989e6c1eeb173eb50f24e4059fd",
+    "assets": 8
+  },
+  "maister-treker-v9128-runtime-9251": {
+    "runtime": "runtime-9251",
+    "fingerprint": "90f9702845248371b8e63ad4e8fc0a7b06f26db2f8189e6de1f8880fc04eaa6f",
+    "assets": 8
+  },
+  "maister-treker-v9128-runtime-9252": {
+    "runtime": "runtime-9252",
+    "fingerprint": "73df3e04b7eb9888a649bbabbd5c648fd8e78bfcc434ac3b7f9ba76caea90a0a",
+    "assets": 8
   }
 }

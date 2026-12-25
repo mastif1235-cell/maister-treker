@@ -93,11 +93,11 @@
     "toolsDiagnosticTicketResult": "014bad20b9c7b8edcab41713b824016f4c0b0321a84f70821bb9d4cacbee19ba",
     "toolsSaveCurrentDiagnostic": "d2dacbd0e692521989c5a6de872eb9310cf5ecc4c9cb2ba383b81d33ad26cd2f",
     "toolsCopyDiagnostic": "803ad143a0bcb80a6dc45c658d462d023d830b3bd8f821643ca61b0a95cf770e",
-    "mtRenderCableMeasurements": "150c982761274abc2532a008b65d9abf66823451349b4881e792527d64e1b5ba",
+    "mtRenderCableMeasurements": "e0ef99c1dc09027ca063be397266c6e7de4f273778730b89aabdf6cffa08ccaa",
     "mtCableEditorEligible": "547419d00ddc34ff7b32b86364729d438db5fd3a1e11ef45f42a29099790b2c9",
-    "mtCableAddToEditor": "cc32417e6425fa4db094485445bcf84ce3cfb0fd810ffc380885dae471e61194",
+    "mtCableAddToEditor": "a2449fe7d7fe4f7a7bffdea3d335763ec9a545a4c027a1f8adaf71793933fa4b",
     "mtCableMeterVoice": "a8b7fc261092979756ce9d2a72d17d2a8dc44705030d919f8efe08532571a23f",
-    "mtOpenCableMeter": "9d8976a9580ccb5ab437ef085692f9a9cd13dad3510dbf2f9c91d9409a5cf587"
+    "mtOpenCableMeter": "ed4dae174f46b02502df97c1ea6b23533f3d406ccd5a5e036b23703eb3184db8"
   },
   "state": [
     "const MT_TOOLS_DIAGNOSTICS_KEY='mtSavedDiagnosticsV1';",

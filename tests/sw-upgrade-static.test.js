@@ -67,6 +67,14 @@ async function networkedEvent(request,respond){let response;handlers.fetch({requ
     return {handlers,reloads,elements,context};
   }
 
+  const pending=clientHarness({unsaved:true});
+  pending.context.saveDraftToLocalStorage=()=>Promise.resolve(false);
+  pending.handlers.controllerchange();pending.elements.appUpdateApplyBtn.onclick();
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(pending.reloads.count,0,'failed emergency draft commit prevents explicit reload');
+  pending.context.saveDraftToLocalStorage=()=>Promise.resolve(true);
+  pending.elements.appUpdateApplyBtn.onclick();await Promise.resolve();await Promise.resolve();
+  assert.equal(pending.reloads.count,1,'confirmed emergency draft allows reload');
   const idle=clientHarness({});
   idle.handlers.controllerchange();idle.handlers.controllerchange();
   assert.equal(idle.reloads.count,1,'idle controller activation causes at most one reload');

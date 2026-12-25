@@ -211,7 +211,7 @@ if(typeof window!=='undefined'){
       try{toolsRestoreData(previous.tools);}catch(_e){rollbackFailed.push('інструменти');}
     }
     if(previous.extras){
-      try{applyExtras(previous.extras);}catch{rollbackFailed.push('чернетки та кошик');}
+      try{await applyExtras(previous.extras);}catch{rollbackFailed.push('чернетки та кошик');}
     }
     return rollbackFailed;
   }
@@ -255,7 +255,7 @@ if(typeof window!=='undefined'){
         if(current!==JSON.stringify(entry.before))throw new Error('RECOVERY_CONFLICT');
         if(!await ticketsDbPut(entry.after))throw new Error('RECOVERY_WRITE_FAILED');
       }
-      if(typeof clearRecoveredDraft==='function')clearRecoveredDraft(entry.id);
+      if(typeof clearRecoveredDraft==='function')await clearRecoveredDraft(entry.id);
       // An already committed snapshot may have been delivered before the crash.
       if(current!==JSON.stringify(entry.after)&&entry.reportId!=null){
         const ticket=entry.after.find(t=>String(t.id)===String(entry.reportId));
@@ -309,7 +309,7 @@ if(typeof window!=='undefined'){
     // Знімок робимо після підтвердження користувача й до першої заміни даних.
     if(large&&(!syncEngine?.storage?.beginRestore||!MTSingleWriterLock.canWrite()||ticketsStorageDegraded||!photoDb||!ticketsDb))throw Error('RECOVERY_PENDING');
     const previous={
-      extras:large?extraState():null,
+      extras:large?await extraState():null,
       tickets:hasTickets&&typeof tickets!=='undefined'?JSON.parse(JSON.stringify(tickets||[])):null,
       ticketSnapshot:hasTickets&&typeof syncTicketsSnapshot!=='undefined'?JSON.parse(JSON.stringify(syncTicketsSnapshot||[])):null,
       shifts:hasShifts&&typeof shifts!=='undefined'?JSON.parse(JSON.stringify(shifts||[])):null,
@@ -332,8 +332,8 @@ if(typeof window!=='undefined'){
       return false;
     }
     const original=engine?.state;
-    const unchanged=()=> (!large||(
-      JSON.stringify(previous.extras)===JSON.stringify(extraState())&&
+    const unchanged=async()=> (!large||(
+      JSON.stringify(previous.extras)===JSON.stringify(await extraState())&&
       JSON.stringify(previous.tools)===JSON.stringify(toolsExportData())&&
       JSON.stringify(previous.settings)===JSON.stringify(settings)))&&JSON.stringify(previous.tickets)===JSON.stringify(hasTickets?tickets:null) &&
       JSON.stringify(previous.shifts)===JSON.stringify(hasShifts?shifts:null);
@@ -352,7 +352,7 @@ if(typeof window!=='undefined'){
     if(Object.entries(journal.records).some(([key,row])=>affected(key)&&row?.head))journal.restorePaused=true;
     if(data.dispatcherPending?.length)journal.dispatcherArchive=mtDispatcherBackupRows(original?.dispatcherArchive,data.dispatcherPending);
     engine?.core?.assertInvariants(journal);
-    if(!unchanged() || !await mtBackupWritePreRestoreSnapshot() || !unchanged() || busy() || engine?.state!==original){
+    if(!await unchanged() || !await mtBackupWritePreRestoreSnapshot() || !await unchanged() || busy() || engine?.state!==original){
       showToast('Не вдалося зафіксувати стан перед відновленням. Дані не замінено.');
       return false;
     }
@@ -367,7 +367,7 @@ if(typeof window!=='undefined'){
           const req=photoDb.transaction(PHOTO_STORE).objectStore(PHOTO_STORE).getAllKeys();
           req.onsuccess=()=>resolve(new Set(req.result));req.onerror=()=>reject(req.error);
         });
-        if(revision!==(globalThis.mtPhotoChanges||0)||!unchanged()||!MTSingleWriterLock.canWrite())throw Error('CHANGED');
+        if(revision!==(globalThis.mtPhotoChanges||0)||!await unchanged()||!MTSingleWriterLock.canWrite())throw Error('CHANGED');
         addedPhotoKeys=MTBackupBlocks.refs(data).filter(k=>!keys.has(k));
       }
       await checkpoint.beginRestore({
@@ -376,7 +376,7 @@ if(typeof window!=='undefined'){
         settings:previous.settings?securitySanitizeSettingsForBackup(previous.settings):null,
         tools:previous.tools,extras:previous.extras
       });
-      if(!unchanged() || busy() || engine.state!==original){
+      if(!await unchanged() || busy() || engine.state!==original){
         await checkpoint.finishRecovery();
         showToast('Дані змінилися. Відновлення скасовано.');
         return false;
@@ -405,7 +405,7 @@ if(typeof window!=='undefined'){
           if(inserted)newPhotos.push(key);
           if(await photoDbGet(key)!==value)throw Error('PHOTO_WRITE_FAILED');
         });
-        if(JSON.stringify(safeLarge(second))!==JSON.stringify(data)||!unchanged()||!MTSingleWriterLock.canWrite())throw Error('CHANGED');
+        if(JSON.stringify(safeLarge(second))!==JSON.stringify(data)||!await unchanged()||!MTSingleWriterLock.canWrite())throw Error('CHANGED');
       }
       if(hasTickets||hasTools){
         for(const [key,value] of photoEntries){
@@ -425,10 +425,10 @@ if(typeof window!=='undefined'){
       if(hasSettings){settings=nextSettings;if(saveSettings()===false)throw new Error('SETTINGS_WRITE_FAILED');}
       if(hasTools&&typeof toolsRestoreData==='function')toolsRestoreData(nextTools);
       if(large){
-        applyExtras(data.extras);
+        await applyExtras(data.extras);
         const disk=await ticketsDbRead();
         if(disk.status!=='ok'||JSON.stringify(disk.value)!==JSON.stringify(tickets)||
-           JSON.stringify(extraState())!==JSON.stringify(data.extras)||!MTSingleWriterLock.canWrite())throw Error('RESTORE_READBACK');
+           JSON.stringify(await extraState())!==JSON.stringify(data.extras)||!MTSingleWriterLock.canWrite())throw Error('RESTORE_READBACK');
       }
       if(journalChanged){
         if(engine?.state!==original || engine?.loop) throw new Error('SYNC_CHANGED');
@@ -491,11 +491,14 @@ if(typeof window!=='undefined'){
     return {envelope:await MTBackupSystem.encrypt(payload,password),missingPhotos:photos.missingPhotos};
   }
   const extraKeys=['deletedTickets','naryadQueue','ticketDraft','mtToolsCalculatorDraftV1'];
-  function extraState(){
-    return Object.fromEntries(extraKeys.map(k=>[k,JSON.parse(localStorage.getItem(k)||'null')]));
+  async function extraState(){
+    const out=Object.fromEntries(extraKeys.map(k=>[k,k==='ticketDraft'?null:JSON.parse(localStorage.getItem(k)||'null')]));
+    out.ticketDraft=typeof readTicketDraft==='function'?await readTicketDraft():JSON.parse(localStorage.getItem('ticketDraft')||'null');
+    return out;
   }
-  function applyExtras(values){
+  async function applyExtras(values){
     for(const k of extraKeys){
+      if(k==='ticketDraft'&&typeof writeTicketDraft==='function'){if(!await writeTicketDraft(values[k]))throw Error('DRAFT_WRITE_FAILED');continue;}
       if(values[k]==null)localStorage.removeItem(k);
       else localStorage.setItem(k,JSON.stringify(values[k]));
     }
@@ -531,11 +534,11 @@ if(typeof window!=='undefined'){
     MTSyncEngineCore.assertInvariants(d.syncJournal);
     return true;
   }
-  function largeSnapshot(when){
+  async function largeSnapshot(when){
     if(!MTSingleWriterLock.canWrite()||!photoDb||!ticketsDb||ticketsStorageDegraded||
        !syncEngine?.state?.records||syncEngine.restoreBlocked||loadPendingTicketsFallback()||
        hasConfirmedShiftsFallback())throw Error('RECOVERY_PENDING');
-    const tools=toolsExportData(),extras=extraState();
+    const tools=toolsExportData(),extras=await extraState();
     // Bound metadata before any deep copy, including old embedded images.
     const raw={tickets,shifts,deletedTickets,naryadQueue,extras,settings,tools,records:syncEngine.state.records};
     MTBackupBlocks.refs(raw);
@@ -580,9 +583,9 @@ if(typeof window!=='undefined'){
   async function makeLarge(handle,password){
     await syncEngine?.write;
     if(await MTSyncJournalStorage.recovery())throw Error('RECOVERY_PENDING');
-    if(typeof saveDraftToLocalStorage==='function')saveDraftToLocalStorage();
+    if(typeof saveDraftToLocalStorage==='function'&&await saveDraftToLocalStorage()===false)throw Error('DRAFT_WRITE_FAILED');
     const when=new Date().toISOString(),revision=ticketsRevision,photos=globalThis.mtPhotoChanges||0;
-    const data=largeSnapshot(when),initial=JSON.stringify(data);
+    const data=await largeSnapshot(when),initial=JSON.stringify(data);
     const writer=await openLargeWriter(handle);
     let count=0;
     try{
@@ -591,7 +594,7 @@ if(typeof window!=='undefined'){
         await writer.write(bytes);count+=bytes.length;
         if(bytes.length>1000)statusLarge('Записано '+Math.ceil(count/1048576)+' МіБ…');
       });
-      if(revision!==ticketsRevision||photos!==(globalThis.mtPhotoChanges||0)||JSON.stringify(largeSnapshot(when))!==initial)
+      if(revision!==ticketsRevision||photos!==(globalThis.mtPhotoChanges||0)||JSON.stringify(await largeSnapshot(when))!==initial)
         throw Error('CHANGED');
       await writer.close();
     }catch(e){try{await writer.abort();}catch{}throw e;}

@@ -36,12 +36,12 @@ function calculateShiftMonthStats(shifts, refDate, hourlyRate){
 function calculateYearlyShiftHours(shifts, year){
   const hoursByMonth = Array(12).fill(0);
   (shifts||[]).forEach(s=>{
-    const d = parseDate(s.date);
+    const d = parseDateStrict(s.date);
     if(d.getFullYear()===year) hoursByMonth[d.getMonth()] += Number(s.hours)||0;
   });
   return hoursByMonth;
 }
 
 function sortShiftsByDateDesc(shifts){
-  return (shifts||[]).slice().sort((a,b)=> parseDate(b.date) - parseDate(a.date) || String(b.id??'').localeCompare(String(a.id??''),'uk',{numeric:true,sensitivity:'base'}));
+  return (shifts||[]).slice().sort((a,b)=> (parseDateStrict(b.date).getTime()||-Infinity) - (parseDateStrict(a.date).getTime()||-Infinity) || String(b.id??'').localeCompare(String(a.id??''),'uk',{numeric:true,sensitivity:'base'}));
 }

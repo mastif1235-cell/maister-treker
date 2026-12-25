@@ -34,3 +34,35 @@ test('Kyiv 2026 to 2027: previous tickets survive midnight, new save and offline
   expect(await disk()).toEqual(both);
   expect(errors).toEqual([]);
 });
+
+test('December pending cable mark is completed in January offline without changing original ticket date or double charging',async({context,page,appEnv})=>{
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/,r=>r.abort());
+  await page.clock.setFixedTime(new Date('2026-12-31T23:59:30+02:00'));
+  await gotoApp(page,appEnv.url);await waitServiceWorkerCacheReady(page);
+  await page.locator('#addTicketFab').click();await page.locator('[data-type="Ремонт"]').click();
+  await page.fill('#f_client','Synthetic December cable');await page.selectOption('#f_payment','Готівка');
+  const details=page.locator('details').filter({has:page.locator('#ticketCableMeterBtn')});
+  await details.locator('summary').click();const optic=page.locator('.cab-row').filter({hasText:'Оптика'});
+  await optic.locator('.cab-price').fill('10');
+  await page.click('#ticketCableMeterBtn');await page.fill('#cableMeterStart','385');await page.click('#cableMeterAttach');await page.click('#saveTicketBtn');
+  await expect(page.locator('#screen-tickets')).toBeVisible();
+  const before=await page.evaluate(()=>tickets[0]);expect(before.date).toBe('31.12.2026');expect(before.cablePendingMeasurements).toHaveLength(1);
+  await page.clock.setFixedTime(new Date('2027-01-01T00:00:30+02:00'));await context.setOffline(true);await page.reload();await waitAppReady(page);
+  if(await page.locator('#cleanupReminderLaterBtn').isVisible())await page.click('#cleanupReminderLaterBtn');
+  await page.evaluate(()=>{localStorage.removeItem('externalDailyBackupDate');maybeOfferExternalDailyBackup();});
+  await expect(page.locator('#externalDailyBackupSaveBtn')).toBeVisible();
+  await page.evaluate(id=>editTicket(id),before.id);
+  await expect(page.locator('#externalDailyBackupSaveBtn')).toBeHidden();
+  if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
+  await page.getByRole('button',{name:'Додати кінцеву мітку',exact:true}).click();
+  await page.fill('#cableMeterEnd','500');await page.selectOption('#cableMeterBilling','freeLimit');await page.fill('#cableMeterBillingAmount','100');
+  await page.click('#cableMeterAttach');await optic.locator('.cab-price').fill('10');await page.click('#saveTicketBtn');await expect(page.locator('#screen-tickets')).toBeVisible();
+  await expect(page.locator('#externalDailyBackupSaveBtn')).toBeVisible();
+  const after=await page.evaluate(()=>tickets[0]);expect(after.id).toBe(before.id);expect(after.date).toBe('31.12.2026');
+  expect(after.cablePendingMeasurements).toEqual([]);expect(after.cableMeasurements).toHaveLength(1);
+  expect(after.cableMeasurements[0].id).toBe(before.cablePendingMeasurements[0].id);
+  expect(after.cableMeasurements[0].meters).toBe(115);expect(after.cableMeasurements[0].billableMeters).toBe(15);
+  expect(after.cables.find(c=>c.label==='Оптика').meters).toBe(15);
+  expect(after.cables.find(c=>c.label==='Оптика').pricePerMeter).toBe(10);
+  expect(await page.evaluate(()=>calculateTicketTotal(tickets[0]).cablesSum)).toBe(150);
+});

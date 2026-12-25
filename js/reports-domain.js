@@ -29,7 +29,7 @@ function openExportModal(){
 function downloadExport(format, includeStats, hidePhones, safe=true){
   const md = format==='md';
   let out = md ? `# Реєстр заявок — Майстер-Трекер\n\n` : `РЕЄСТР ЗАЯВОК — МАЙСТЕР-ТРЕКЕР\n\n`;
-  const sorted = [...tickets].sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
+  const sorted = [...tickets].sort((a,b)=> (parseDateStrict(a.date).getTime()||Infinity)-(parseDateStrict(b.date).getTime()||Infinity) || (a.time||'').localeCompare(b.time||''));
   sorted.forEach(t=>{
     if(safe){
       const kind=['Ремонт','Підключення','Інше','Монтаж','Діагностика'].includes(t.type)?t.type:'Інше';
@@ -327,7 +327,7 @@ async function renderReport(range){
     list = ticketsForDate(anchorStr); title = `за ${anchorStr}`;
   } else if(range==='week'){
     const start = new Date(ref); start.setDate(start.getDate() - 6);
-    list = tickets.filter(t=>{ const d=parseDate(t.date); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
+    list = tickets.filter(t=>{ const d=parseDateStrict(t.date); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='month'){
     list = tickets.filter(t=>isSameMonth(t.date, ref)); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='year'){
@@ -354,7 +354,7 @@ async function renderReport(range){
     }
     return;
   }
-  list = list.sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
+  list = list.sort((a,b)=> (parseDateStrict(a.date).getTime()||Infinity)-(parseDateStrict(b.date).getTime()||Infinity) || (a.time||'').localeCompare(b.time||''));
   const totals = calculateTicketReportTotals(list);
   const full = document.getElementById('reportFullToggle')?.checked;
   const unknownLimit=8;

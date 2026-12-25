@@ -28,6 +28,7 @@ function createExporter(tickets, shifts){
   };
   context.window = context;
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(REPO,'js/core-utils.js'),'utf8').match(/function parseDateStrict\(value\)\{[\s\S]*?\n\}/)[0],context);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'js/reports-domain.js'), 'utf8'), context, {filename:'js/reports-domain.js'});
   return {
     run(format, includeStats, hidePhones){

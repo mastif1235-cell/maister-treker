@@ -93,6 +93,7 @@ const domainSource=fs.readFileSync(path.join(REPO,'js','reports-domain.js'),'utf
   vm.createContext(context);
   vm.runInContext(utilsSource,context);
   vm.runInContext(fs.readFileSync('js/share-domain.js','utf8'),context);
+  vm.runInContext(fs.readFileSync(path.join(REPO,"js/core-utils.js"),"utf8").match(/function parseDateStrict\(value\)\{[\s\S]*?\n\}/)[0],context);
   vm.runInContext(domainSource,context);
   vm.runInContext('mtLocalReportProjection={LOCAL_REPORT_TEST_IDS:[],localOnuStatistics:()=>({connection:0,repair:0,unknown:[]})}',context);
   context.openModal=(title,html,opts)=>{context.__modalHtml=html;opts.onOpen({querySelectorAll:(sel)=>sel==='[data-rep]'?context.__repButtons:[]});};

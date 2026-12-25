@@ -1,8 +1,9 @@
 /* Editor totals and mixed-payment presentation. Classic-script API; no initialization. */
 function computeTotal(){
+  if(mtInvalidTicketNumbers().length){document.getElementById('calcTotal').textContent='Перевірте числа';return NaN;}
   let calculation;
   if(ticketUsesRawEditor(calcState)){ // NEW: для відновленої з хмари заявки сума вводиться вручну
-    calculation=calculateTicketTotal({cloudImported:true,rawSum:safeNonNegativeNumber(document.getElementById('f_rawSum').value)});
+    calculation=calculateTicketTotal({cloudImported:true,rawSum:ticketNumberValue(document.getElementById('f_rawSum').value)});
     document.getElementById('calcTotal').textContent = fmtMoney(calculation.total);
     return calculation.total;
   }
@@ -20,8 +21,8 @@ function computeTotal(){
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0,
     payment: paymentEl ? paymentEl.value : '',
     baseCallFee:ticketBaseCallFee(calcState),
-    callFee:safeNonNegativeNumber(document.getElementById('f_callFee').value),
-    tariff:safeNonNegativeNumber(document.getElementById('f_tariff').value),
+    callFee:ticketNumberValue(document.getElementById('f_callFee').value),
+    tariff:ticketNumberValue(document.getElementById('f_tariff').value),
     equipment: calcState.equipment,
     cables: calcState.cables,
     additionalWork: calcState.additionalWork,
@@ -43,8 +44,8 @@ function buildMixedPaymentItems(){
     type: getEffectiveType(),
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0,
     baseCallFee:ticketBaseCallFee(calcState),
-    callFee: safeNonNegativeNumber(document.getElementById('f_callFee').value),
-    tariff: Number(document.getElementById('f_tariff').value)||0,
+    callFee: ticketNumberValue(document.getElementById('f_callFee').value),
+    tariff: ticketNumberValue(document.getElementById('f_tariff').value),
     equipment: calcState.equipment, cables: calcState.cables,
     presetWorks: calcState.presetWorks, additionalWork: calcState.additionalWork
   });

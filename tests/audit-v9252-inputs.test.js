@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const c=vm.createContext({Date,console});
+for(const name of ['finance-utils','core-utils','shift-utils','restore-from-sheets'])vm.runInContext(fs.readFileSync('js/'+name+'.js','utf8'),c);
+for(const raw of ['12,5','12.5',' 12,50 '])assert.equal(c.parseTicketNumber(raw),12.5);
+assert.equal(c.parseTicketNumber('125'),125);
+for(const raw of ['-1','1e4','12,5,5','foo','Infinity','12,'])assert.ok(Number.isNaN(c.parseTicketNumber(raw)),raw);
+assert.ok(Number.isNaN(c.parseTicketNumber('0','quantity')));
+assert.equal(c.parseTicketNumber('1,5','quantity'),1.5);
+assert.equal(c.parseTicketNumber('12,345','meters'),12.345);
+assert.ok(Number.isNaN(c.parseDateStrict('').getTime()));
+assert.ok(Number.isNaN(c.parseDateStrict('18.12.26').getTime()));
+assert.ok(Number.isNaN(c.parseDateStrict('31.02.2026').getTime()));
+assert.equal(c.formatDate(c.parseDateStrict('2026-12-18')),'18.12.2026');
+const shifts=[{date:'',hours:8},{date:'18.12.2026',hours:8},{date:'18.12.26',hours:8},{date:'2026-12-19',hours:8}];
+assert.equal(c.calculateYearlyShiftHours(shifts,2026)[11],16);
+assert.equal(c.getShiftsForMonth(shifts,new Date(2026,11,1)).length,2);
+console.log('PASS comma, invalid money, positive quantities, calendar validation and monthly shift correctness');

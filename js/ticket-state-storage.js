@@ -53,7 +53,7 @@ async function ticketCommitCleanup(intentId){
   if(pendingTicketsConflict)return;
   const storage=globalThis.MTSyncJournalStorage||globalThis.syncEngine?.storage;
   for(const id of new Set([pendingTicketIntentId,intentId])){
-    if(id&&typeof clearRecoveredDraft==='function')clearRecoveredDraft(id);
+    if(id&&typeof clearRecoveredDraft==='function')await clearRecoveredDraft(id);
     if(id&&storage?.finishRecovery)await storage.finishRecovery(id);
   }
   pendingTicketIntentId=null;

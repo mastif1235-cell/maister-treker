@@ -134,7 +134,7 @@
     const blank = (typeof deps.blankTicketObject === 'function' ? deps.blankTicketObject() : {});
     const ticket = Object.assign({}, blank);
     ticket.id = id;
-    ticket.date = String(row.date || '');
+    ticket.date = cloudDate(row.date);
     ticket.time = String(row.time || '');
     ticket.content = String(row.content || '');
     ticket.sum = Number(row.sum) || 0;
@@ -185,6 +185,8 @@
         missingPrivate.push(key);
       }
     }
+    ticket.date=cloudDate(ticket.date);
+    if(!ticket.date)return {invalid:true,reason:'INVALID_DATE',id};
     return {invalid:false, ticket:normalizeImportedCollections(ticket), missingPrivate,
       legacyMissingMasters:isPlainObject(structured)&&!Object.prototype.hasOwnProperty.call(structured,'connectMasters')};
   }
@@ -195,12 +197,21 @@
       canonicalTicket(local, deps, parsed.legacyMissingMasters) === canonicalTicket(parsed.ticket, deps, parsed.legacyMissingMasters);
   }
 
+  function cloudDate(value){
+    let text=String(value??'').trim();
+    const iso=/^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    if(iso)text=iso[3]+'.'+iso[2]+'.'+iso[1];
+    const match=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text);
+    if(!match)return '';
+    const [,day,month,year]=match.map(Number),d=new Date(year,month-1,day);
+    return year>=1000&&d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day?text:'';
+  }
   function cloudShiftToLocal(row){
     if(!row || typeof row !== 'object' || Array.isArray(row) || hasUnsafeKeys(row)){
       return {invalid:true, reason:'BAD_ROW', id:''};
     }
     const id = String(row.id || '').trim();
-    const date = String(row.date || '').trim();
+    const date = /^\d{2}\.\d{2}\.\d{4}$/.test(String(row.date||'').trim())?cloudDate(row.date):'';
     const hours = Number(row.hours);
     const coworker = String(row.coworker || 'Сам');
     if(!id) return {invalid:true, reason:'MISSING_ID', id:''};

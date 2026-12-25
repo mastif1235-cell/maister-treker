@@ -67,8 +67,8 @@ function prepareGeoInput(text){
 }
 
 function ticketSortKey(t){
-  const d = parseDate(t.date);
+  const d = parseDateStrict(t.date);
   const m = String(t.time||'').match(/^(\d{1,2}):(\d{2})/);
   const minutes = m ? (Number(m[1])*60 + Number(m[2])) : 0;
-  return d.getTime() + minutes*60000;
+  return Number.isFinite(d.getTime())?d.getTime() + minutes*60000:-Infinity;
 }

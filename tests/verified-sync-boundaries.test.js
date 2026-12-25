@@ -62,7 +62,7 @@ test('M6 opening string/object legacy masters normalizes editable state, not ori
  const node=()=>({textContent:'',classList:{remove(){}}});
  const ctx={console,document:{getElementById:node},settings:{masters:[{name:'Петя',letter:'П'}],tags:['Петя']},formSessionId:0,saveSettings(){},fillFormFromState(){},getEquipmentConfig:()=>[],getWorkTypesConfig:()=>[],getCableTypesConfig:()=>[],calcOriginalPhotoKeys:[]};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync('js/ticket-form-domain.js','utf8')+'\nfunction safeNonNegativeNumber(n){return Math.max(0,Number(n)||0);}',ctx);
- const source=fs.readFileSync('js/ticket-editor-domain.js','utf8');vm.runInContext(source.slice(source.indexOf('function loadTicketIntoForm('),source.indexOf('function updateCredParsedHint(')),ctx);
+ const source=fs.readFileSync('js/ticket-editor-domain.js','utf8');vm.runInContext(source.slice(source.indexOf('function mtEditorCableRows('),source.indexOf('function updateCredParsedHint(')),ctx);
  const original={id:'legacy',connectMasters:['Петя',{name:'Петя',letter:'П'}],tags:['Петя'],cables:[]};
  ctx.loadTicketIntoForm(original);
  assert.equal(ctx.calcState.connectMasters.length,1);assert.equal(ctx.calcState.connectMasters[0].name,'Петя');assert.equal(ctx.calcState.connectMasters[0].letter,'П');

@@ -258,6 +258,7 @@ function mergePresetWorksWithCatalog(saved, catalog){
     if(!b.ok||!['measured','append','record'].includes(strategy)||strategy==='record'&&b.paid>0)return {ok:false,reason:'invalid'};
     const target=strategy==='record'?null:billingTarget(ticket,row.kind,b.paid,strategy);
     if(target&&!target.ok)return target;
+    if(records(ticket).some(r=>r.id===row.id))return {ok:false,reason:'duplicate'};
     if(!add(ticket,{...row,billableMeters:b.paid}))return {ok:false,reason:'limit'};
     if(target)target.cable.meters=target.after;
     return {ok:true,paid:b.paid,changed:!!target};
