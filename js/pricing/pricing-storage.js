@@ -55,13 +55,15 @@
     return String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
   }
 
-  /* Сума в гривнях: невід'ємне ціле. Все інше (порожнє, текст, мінус,
+  /* Сума в гривнях: невід'ємна сума до копійок. Все інше (порожнє, текст, мінус,
      NaN, Infinity) — null, тобто "ціна не задана". */
   function normalizeAmount(value){
     if(value === null || value === undefined || value === '') return null;
-    const number = Number(value);
+    const text=String(value).trim();
+    if(!/^\d+(?:[.,]\d{1,2})?$/.test(text))return null;
+    const number = Number(text.replace(',','.'));
     if(!Number.isFinite(number) || number < 0) return null;
-    return Math.round(number);
+    return number;
   }
 
   /* Читає (і за потреби створює) контейнер pricing. Нічого не чистить і не

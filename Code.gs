@@ -478,7 +478,7 @@ function syncReadAll_() {
   }
   if (sSheet && sSheet.getLastRow() > 1) {
     sSheet.getRange(2, 1, sSheet.getLastRow() - 1, 4).getValues().forEach(function(row){
-      if (row[0] || row[1]) shifts.push({id:safeString(row[0]), date:cellToDateString(row[1], shiftTz), hours:safeNumber(row[2]), coworker:safeString(row[3])});
+      if (row[0] || row[1]) shifts.push({id:safeString(row[0]), date:cellToDateString(row[1], shiftTz), hours:syncImportNumber_(row[2]), coworker:safeString(row[3])});
     });
   }
   return {
@@ -489,10 +489,17 @@ function syncReadAll_() {
   };
 }
 
+// Preserve malformed text for the client's invalid-row report.
+function syncImportNumber_(value) {
+  if (typeof value !== 'string' || !value.trim()) return safeNumber(value);
+  var text = value.trim();
+  return /^\d+(?:[.,]\d+)?$/.test(text) ? Number(text.replace(',', '.')) : text;
+}
+
 function syncTicketFromRow_(row, tz) {
   return {
     id:safeString(row[0]), date:cellToDateString(row[1], tz), time:cellToTimeString(row[2], tz),
-    content:row[3] == null ? '' : String(row[3]), sum:safeNumber(row[4]),
+    content:row[3] == null ? '' : String(row[3]), sum:syncImportNumber_(row[4]),
     tags:row[5] ? String(row[5]).split(',').map(function(value){ return value.trim(); }).filter(Boolean) : [],
     backupNote:safeString(row[6]), fullDataJson:safeString(row[7]), photo:null
   };
@@ -884,7 +891,7 @@ function refreshShiftReport_(ss) {
       shifts.push({
         id:safeString(row[0]),
         date:cellToDateString(row[1], tz),
-        hours:safeNumber(row[2]),
+        hours:syncImportNumber_(row[2]),
         coworker:safeString(row[3])
       });
     });

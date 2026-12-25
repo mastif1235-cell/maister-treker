@@ -254,7 +254,7 @@ function findPreviousTicketAtAddress(city, street, house, apartment){
     (t.clientName || t.phone || t.login || t.password || t.contractNumber)
   );
   if(!matches.length) return null;
-  matches.sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
+  matches.sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
   return matches[0];
 }
 function maybeSuggestClientFromAddress(){
@@ -588,6 +588,12 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   document.getElementById('additionalWorkList').addEventListener('click', e=>{
     const removeBtn = e.target.closest('.aw-remove'); if(!removeBtn) return;
     const idx = Number(removeBtn.closest('[data-awidx]').dataset.awidx);
+    const errors=mtNumberErrors.get(calcState);
+    if(errors){
+      const rows=calcState.additionalWork.map((_,i)=>errors.get('aw:'+i));
+      rows.forEach((_,i)=>errors.delete('aw:'+i));rows.splice(idx,1);
+      rows.forEach((raw,i)=>{if(raw!==undefined)errors.set('aw:'+i,raw);});
+    }
     calcState.additionalWork.splice(idx,1);
     // Ключі змішаної оплати для додаткових робіт залежать від індексу aw_N.
     // Після видалення рядка зсуваємо ключі наступних робіт разом зі списком,
@@ -669,7 +675,8 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     // пошуку) — текст підтвердження підбираємо залежно від того, що з двох
     const confirmMsg = editingTicketId ? 'Скасувати редагування? Незбережені зміни буде втрачено.' : 'Повернутись назад? Введені у заявку дані буде втрачено.';
     if(hasUnsavedChanges() && !await openConfirmModal({title:'Скасувати незбережені зміни?',message:confirmMsg,confirmLabel:'Не зберігати',danger:true})) return;
+    if(await clearDraft()===false){formTouchedByUser=true;return;}
     cleanupUnsavedNewPhotos(); // NEW: не лишати в IndexedDB фото, зроблені в цьому сеансі, якщо заявку скасовано
-    clearDraft(); resetCalcForm(currentTicketDate); returnAfterTicketEdit();
+    resetCalcForm(currentTicketDate); returnAfterTicketEdit();
   });
 }

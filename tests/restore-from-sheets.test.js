@@ -142,7 +142,8 @@ assert.equal(twice[0].content,'a');
 // shifts: classify/plan/apply
 const shiftRow=(id,date,hours,coworker)=>({id,date,hours,coworker});
 assert.deepEqual(restore.cloudShiftToLocal(shiftRow('s1','01.09.2026',8,'Сам')),{invalid:false,shift:{id:'s1',date:'01.09.2026',hours:8,coworker:'Сам'}});
-assert.equal(restore.cloudShiftToLocal(shiftRow('s1','2026-09-01',8,'Сам')).invalid,true,'invalid date rejected');
+assert.deepEqual(restore.cloudShiftToLocal(shiftRow('s1','2026-09-01','7,5','Сам')).shift,{id:'s1',date:'01.09.2026',hours:7.5,coworker:'Сам'});
+assert.equal(restore.cloudShiftToLocal(shiftRow('s1','2026-02-31',8,'Сам')).invalid,true,'invalid date rejected');
 assert.equal(restore.cloudShiftToLocal(shiftRow('s1','01.09.2026',49,'Сам')).invalid,true,'out-of-range hours rejected');
 
 const shiftPlan=restore.buildShiftPlan([{id:'s1',date:'01.09.2026',hours:8,coworker:'Сам'}],[shiftRow('s1','01.09.2026',8,'Сам'),shiftRow('s2','02.09.2026',6,'Оля')]);

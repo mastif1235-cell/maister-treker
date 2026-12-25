@@ -67,7 +67,8 @@ async function addShift(){
   if(shiftSaveInProgress)return;
   const input=document.getElementById('shiftHours');
   const submitted=input.value;
-  const enteredHours=Number(submitted);
+  const enteredHours=Number(String(submitted).trim().replace(',','.'));
+  if(!/^\d+(?:[.,]\d{1,3})?$/.test(String(submitted).trim())||enteredHours>48){showToast('Вкажіть години від 0 до 48');return;}
   const hours=roundWorkedHours(enteredHours);
   if(!hours||hours<=0){ showToast('Вкажіть кількість годин');return; }
   const selected=[...coworkerSelection].join(', ');
@@ -93,7 +94,7 @@ async function deleteShift(id){
 /* Текстовий звіт за обраний місяць — для копіювання/відправки у Viber, Telegram тощо */
 function buildShiftMonthReport(){
   const monthShifts = shifts.filter(s=>isSameMonth(s.date, statsViewDate))
-    .sort((a,b)=> parseDate(a.date)-parseDate(b.date));
+    .sort((a,b)=> parseDateStrict(a.date)-parseDateStrict(b.date)||String(a.id).localeCompare(String(b.id)));
   return formatShiftMonthText(monthShifts, statsViewDate, MONTH_NAMES);
 }
 
@@ -105,7 +106,7 @@ function buildShiftMonthReport(){
 function buildCurrentMonthShiftsTelegramText(){
   const now = new Date();
   const monthShifts = shifts.filter(s=>isSameMonth(s.date, now))
-    .sort((a,b)=> parseDate(a.date)-parseDate(b.date));
+    .sort((a,b)=> parseDateStrict(a.date)-parseDateStrict(b.date)||String(a.id).localeCompare(String(b.id)));
   return formatShiftMonthText(monthShifts, now, MONTH_NAMES, `оновлено: ${formatDate(new Date())} ${formatTime(new Date())}`); // NEW: видно, що повідомлення живе й актуальне, а не застигле
 }
 let shiftsTelegramSyncBusy = false;

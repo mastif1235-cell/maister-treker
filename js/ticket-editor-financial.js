@@ -84,8 +84,8 @@ function renderMixedPaymentItems(){
   // на відміну від ручного вводу двох чисел, де легко помилитись.
   const cash = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='cash' ? it.amount : 0), 0);
   const card = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='card' ? it.amount : 0), 0);
-  calcState.cashAmount = cash;
-  calcState.cardAmount = card;
+  calcState.cashAmount = mtMoney(cash);
+  calcState.cardAmount = mtMoney(card);
   const hint = document.getElementById('mixedPaymentHint');
   if(hint) hint.innerHTML = `💵 Готівка: <b>${fmtMoney(cash)}</b> · 💳 Безготівка: <b>${fmtMoney(card)}</b>`;
 }

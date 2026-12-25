@@ -1,3 +1,7 @@
+function mtReportChronology(a,b){
+  const day=t=>{const n=parseDateStrict(t.date).getTime();return Number.isFinite(n)?n:9e15;};
+  return day(a)-day(b)||String(a.time||'').localeCompare(String(b.time||''))||String(a.id).localeCompare(String(b.id));
+}
 /* Canonical report/export/import maintenance workflows. */
 
 function openExportModal(){
@@ -29,7 +33,7 @@ function openExportModal(){
 function downloadExport(format, includeStats, hidePhones, safe=true){
   const md = format==='md';
   let out = md ? `# Реєстр заявок — Майстер-Трекер\n\n` : `РЕЄСТР ЗАЯВОК — МАЙСТЕР-ТРЕКЕР\n\n`;
-  const sorted = [...tickets].sort((a,b)=> (parseDateStrict(a.date).getTime()||Infinity)-(parseDateStrict(b.date).getTime()||Infinity) || (a.time||'').localeCompare(b.time||''));
+  const sorted = [...tickets].sort(mtReportChronology);
   sorted.forEach(t=>{
     if(safe){
       const kind=['Ремонт','Підключення','Інше','Монтаж','Діагностика'].includes(t.type)?t.type:'Інше';
@@ -320,7 +324,7 @@ async function renderReport(range){
   // v91.32: усі періоди рахуються від якоря mtReportState.anchor (за замовчуванням
   // — обрана дата заявок). Сам якір ←/→ зсувають; розрахунки сум не змінено.
   const anchorStr = mtReportState.anchor || currentTicketDate;
-  const ref = parseDate(anchorStr);
+  const ref = parseDateStrict(anchorStr);
   let list;
   let title;
   if(range==='day'){
@@ -331,10 +335,15 @@ async function renderReport(range){
   } else if(range==='month'){
     list = tickets.filter(t=>isSameMonth(t.date, ref)); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='year'){
-    list=tickets.filter(t=>reportParseDate(t.date)?.getFullYear()===ref.getFullYear());
+    list=tickets.filter(t=>parseDateStrict(t.date).getFullYear()===ref.getFullYear());
     title='за '+reportPeriodLabel(range,anchorStr);
   } else {
     list = [...tickets]; title = 'за весь час';
+  }
+  const invalidCount=tickets.filter(t=>!Number.isFinite(parseDateStrict(t.date).getTime())).length;
+  if(invalidCount){
+    list=list.filter(t=>Number.isFinite(parseDateStrict(t.date).getTime()));
+    title+=' · Без дійсної дати поза звітом: '+invalidCount;
   }
   const navRow=document.getElementById('reportNavRow');
   if(navRow)navRow.style.display = range==='all' ? 'none' : 'flex';
@@ -354,7 +363,7 @@ async function renderReport(range){
     }
     return;
   }
-  list = list.sort((a,b)=> (parseDateStrict(a.date).getTime()||Infinity)-(parseDateStrict(b.date).getTime()||Infinity) || (a.time||'').localeCompare(b.time||''));
+  list = list.sort(mtReportChronology);
   const totals = calculateTicketReportTotals(list);
   const full = document.getElementById('reportFullToggle')?.checked;
   const unknownLimit=8;

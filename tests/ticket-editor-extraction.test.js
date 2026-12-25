@@ -10,7 +10,7 @@ const editor = read('js/ticket-editor-domain.js');
 const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 // Pin the published financial block after raw edit support was shared with imports.
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function computeTotal(){')).trim()).digest('hex'),
-  '3d3ec4e6580f9cbe7f5a1caeb58ec3ae7c3fd7c97b312430848cb259ef5e6eea');
+  '2667dd451e2171833c50a5cfeafcd88706a2e342316986b7fee281181387b2a7');
 for (const name of ['computeTotal','buildMixedPaymentItems','renderMixedPaymentItems','updateMixedPaymentVisibility']) {
   assert.equal((source.match(new RegExp('function '+name+'\\(', 'g')) || []).length, 1);
   assert.doesNotMatch(editor, new RegExp('function '+name+'\\('));
@@ -30,6 +30,7 @@ const context = {document:{getElementById:id=>elements[id],querySelectorAll:()=>
 vm.createContext(context);
 vm.runInContext(read('js/finance-utils.js'), context);
 vm.runInContext(editor.slice(editor.indexOf('function ticketUsesRawEditor'),editor.indexOf('function readRawTicketText')), context);
+vm.runInContext(editor.slice(editor.indexOf('const mtNumberErrors='),editor.indexOf('function mtDraftNumberInputs')),context);
 vm.runInContext(editor.match(/function mtDraftNumberInputs\(\)\{[\s\S]*?\n\}/)[0]+'\n'+editor.match(/function mtInvalidTicketNumbers\(\)\{[\s\S]*?\n\}/)[0],context);
 vm.runInContext(source, context);
 assert.equal(elements.calcTotal.textContent, '', 'loading declarations has no initialization effects');

@@ -37,7 +37,7 @@ function findNaryadMatches(rawText){
     const aStrong = a.reasons.some(r=>r.strong) ? 1 : 0;
     const bStrong = b.reasons.some(r=>r.strong) ? 1 : 0;
     if(aStrong !== bStrong) return bStrong - aStrong;
-    return ticketSortKey(b.ticket) - ticketSortKey(a.ticket); // NEW: числовий ключ замість текстового порівняння дати — див. ticketSortKey
+    return ticketSortKey(b.ticket) - ticketSortKey(a.ticket) || String(b.ticket.id).localeCompare(String(a.ticket.id)); // NEW: числовий ключ замість текстового порівняння дати — див. ticketSortKey
   });
   return results;
 }

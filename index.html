@@ -394,7 +394,7 @@
       <div class="card">
         <div class="field">
           <label>Години</label>
-          <input type="number" id="shiftHours" min="0" step="0.5" placeholder="8">
+          <input type="text" inputmode="decimal" id="shiftHours" min="0" step="0.5" placeholder="8">
         </div>
         <div class="row wrap" style="margin-bottom:12px;">
           <button type="button" class="btn btn-sm hq-btn" data-h="7">7</button>
@@ -512,7 +512,7 @@
         <div id="matMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
         <div class="row" style="gap:8px;">
           <input type="text" id="newMatName" placeholder="Назва" style="flex:2;">
-          <input type="number" id="newMatPrice" placeholder="Ціна" min="0" style="flex:1;">
+          <input type="text" inputmode="decimal" id="newMatPrice" placeholder="Ціна" min="0" style="flex:1;">
           <button class="btn btn-icon" id="addMatBtn">+</button>
         </div>
         </div>
@@ -525,7 +525,7 @@
         <div id="workMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
         <div class="row" style="gap:8px;">
           <input type="text" id="newWorkName" placeholder="Назва" style="flex:2;">
-          <input type="number" id="newWorkPrice" placeholder="Ціна" min="0" style="flex:1;">
+          <input type="text" inputmode="decimal" id="newWorkPrice" placeholder="Ціна" min="0" style="flex:1;">
           <button class="btn btn-icon" id="addWorkTypeBtn">+</button>
         </div>
         </div>
@@ -538,7 +538,7 @@
         <div id="cableMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
         <div class="row" style="gap:8px;">
           <input type="text" id="newCableName" placeholder="Назва (напр. Вуличний)" style="flex:2;">
-          <input type="number" id="newCablePrice" placeholder="Грн/м" min="0" style="flex:1;">
+          <input type="text" inputmode="decimal" id="newCablePrice" placeholder="Грн/м" min="0" style="flex:1;">
           <button class="btn btn-icon" id="addCableBtn">+</button>
         </div>
         </div>
@@ -560,7 +560,7 @@
         <div style="margin-top:10px;">
         <div class="settings-row">
           <div><div class="sr-title">Ставка, грн/год</div></div>
-          <input type="number" id="hourlyRateInput" style="width:100px; min-height:38px; padding:6px 10px;">
+          <input type="text" inputmode="decimal" id="hourlyRateInput" style="width:100px; min-height:38px; padding:6px 10px;">
         </div>
         <div class="settings-row">
           <div>
@@ -924,28 +924,28 @@
 <div id="cleanupReminderRoot"></div>
 <div id="externalDailyBackupRoot"></div>
 <div id="appUpdateRoot"></div>
-<script src="js/core-utils.js" integrity="sha256-DIu8nY2LDbgyLHIpswLL9UW03iAdseDDZmsD9hbPFBk="></script>
+<script src="js/core-utils.js" integrity="sha256-b+kFrAgNxviUu4OL3WXyNJ7zcfBdOZJIu/3OWkSSWug="></script>
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-inkD9EzQnsceQisOQp6i+Fzev95AQpPUds4f/SYrzWE="></script>
-<script src="js/boot-99e3514685a909f5.js" integrity="sha256-meNRRoWpCfVIQlxdDvT36E5zKUUtxFdb7gdntNJAKwI="></script>
-<script src="js/boot-5d9b5b5668c31b17.js" integrity="sha256-XZtbVmjDGxcSEAzY5DFImhgjZKbOhnYeKalG/jH1Xik="></script>
-<script src="js/tickets-render.js" integrity="sha256-IngExCve7uQf11ogV6RRsgzwF/112HgWRTEYuY/6uKM="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-7YnEpfQiU8aVFzUbvRuH8NHCrZvFojjvbnnxM1rf9iM="></script>
-<script src="js/boot-00203736e183cbcd.js" integrity="sha256-ACA3NuGDy83Hi1cB7Yn1FCoAEQV5kjdLpjMEnLNB33o="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-92D1PTR/gcu98cr1+AT5vl1rfVGCDB57MUgLbaremvA="></script>
+<script src="js/boot-f375ef1a0be53e99.js" integrity="sha256-83XvGgvlPpnxoQDlDCQOMc1norI68myLvOMgZk4LGiQ="></script>
+<script src="js/boot-e1169cc9868f65c4.js" integrity="sha256-4RacyYaPZcS6e+sy2nsY/a7Za9Gv2MVzy8wzbZLGckE="></script>
+<script src="js/tickets-render.js" integrity="sha256-54Ctr17MkrZ2octXNWo5DArHuU63fqVAazIAqqdEQ3M="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-c2Io7vQRn2JkdkQu8obC5eacwPJGFMqEN9ZuvWG7tHc="></script>
+<script src="js/boot-ea15b0bbff7ba393.js" integrity="sha256-6hWwu/97o5OXT1AQWKxREVrS+8OrD3gRKavbXGV6oq4="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-+lZkgf9XHm/5PgQ3zDtpQxEi5LK7xvKZzAH9W58f4Ew="></script>
-<script src="js/runtime-guard.js" integrity="sha256-Y+nDQc5W4biHhyu7/5/p89QkAKyhNri8V+fjQk7Zz58="></script>
-<script src="js/ui-orchestration.js" integrity="sha256-t+8pz8TqbyaFeLxhj97lywddM+P3XNVuOe0YzCDa8VA="></script>
+<script src="app.js" integrity="sha256-qTo4pN8fWc1UhV458Yw3tDaijHevDH0eQXTAmLbe62g="></script>
+<script src="js/runtime-guard.js" integrity="sha256-6YG5S8kwfmT7WamBNOk4a/MNQMmNIps7HoAyXO39PFc="></script>
+<script src="js/ui-orchestration.js" integrity="sha256-PTCALYKMIBxVQjpPxUqLquWi88r3MOlxK2UeUxtM/tA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
 <script src="js/boot-fd453147ffac51fc.js" integrity="sha256-/UUxR/+sUfzsA1CQXNRWp8muqNTA+V6/cDFna8qoPbU="></script>
 <script src="js/share-domain.js" integrity="sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4="></script>
-<script src="js/boot-1a50e8c4434f5512.js" integrity="sha256-GlDoxENPVRIHYuOqKDyRIV36ueCp5ximOeb7LPXo6m4="></script>
-<script src="js/ticket-address-domain.js" integrity="sha256-q6NxH1OMsqXGcNuBC7h8kFRu1Ommh4CTTPSR2FQ34/k="></script>
+<script src="js/boot-c8d5cac178508bfc.js" integrity="sha256-yNXKwXhQi/zCLf2l3ijYkXpQJ0tgce9KsvrU8jlHO5U="></script>
+<script src="js/ticket-address-domain.js" integrity="sha256-iB2pGzh10Gxhj9slXYQXi6+3mYUcClYvwKK9GLHjc8s="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q="></script>
-<script src="js/boot-0bb1e6fac1e48ead.js" integrity="sha256-C7Hm+sHkjq1qFjAxS/ZhYp276hj/AwTLSEu8DcpyHeQ="></script>
+<script src="js/boot-13a0376531caee2f.js" integrity="sha256-E6A3ZTHK7i918Hl1e77ZZDRhkezMrqb6AWRJBFLlVAw="></script>
 <script src="js/security-hardening.js" integrity="sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI="></script>
 <script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
 <script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>
@@ -955,11 +955,11 @@
 <script src="js/security-dom-final-v65-18.js" integrity="sha256-D6AwhjknxMEVf4VCOPvL+JzlpfIAK8u+7K8AlPOAkz4="></script>
 <script src="js/offline-map-sha256.js" integrity="sha256-/9KAW3T2BaL05hSRLh2Q3uav8+mFuypMFKcuqbgsAC0="></script>
 <script src="js/backup-blocks.js" integrity="sha256-I7+oN6PQK8FIp530gsQSTbkd+ts6snsLGvSNCFQtk9k="></script>
-<script src="js/backup-system.js" integrity="sha256-ZITxozEZnPf/aHO5HkiyY/r/Erhprmo68aW9DAWdVIs="></script>
+<script src="js/backup-system.js" integrity="sha256-mGuRHEfUffktDhWHxx3wN6iPE7VKmDHQWdvR7AhBixI="></script>
 <script src="js/monthly-drive-backup.js" integrity="sha256-ik4/7c/FziJInuyv7PxPIdLgnYqFsEYJJbWsBrPPKmY="></script>
-<script src="js/restore-from-sheets.js" integrity="sha256-V0U7gyQT7AN1cL9u0eI+ch2ijgLRETBwL8+AhcuTwEs="></script>
+<script src="js/restore-from-sheets.js" integrity="sha256-xFSMwHhWokiJIst6lJYo+DS1xkVxKQ4syo1vhNIwF2Q="></script>
 <script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>
-<script src="js/boot-d4599084e2568a03.js" integrity="sha256-1FmQhOJWigPCK4kcle3vTBwQGcT/VDd+RBJpHD+DSRk="></script>
+<script src="js/boot-17b8fbc70fc5587a.js" integrity="sha256-F7j7xw/FWHr8Lv8l6ogISmf6rXDHNbgGeeW0f2wPDkE="></script>
 <script src="js/boot-b5c4c0b4552e2e78.js" integrity="sha256-tcTAtFUuLnhJi9sc7T+2o0hLprcpIWvw5TsCVyg16aY="></script>
 </body>
 </html>

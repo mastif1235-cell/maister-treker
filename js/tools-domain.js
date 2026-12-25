@@ -697,12 +697,14 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
       if(!result.ok||!(result.actual>0)||!billing?.ok)return;const measured={...result},kind=$('cableMeterKind').value,paid=billing.paid,strategy=$('cableMeterBilling').value==='none'?'record':$('cableMeterBillingStrategy').value;
       const m=currentMeasurement();
       if(target){
+        if(tickets.filter(t=>String(t.id)===String(target.id)).length!==1){showToast('Не вдалося однозначно знайти заявку.');return;}
+        if(pending&&String(editingTicketId)!==String(target.id)){showToast('Завершіть замір у початковій заявці.');return;}
         // Validate against the same expanded catalog the editor will use.
         const targetState=String(editingTicketId)===String(target.id)?calcState:{...target,cables:mtEditorCableRows(target)};
         if(!mtCableEditorEligible(targetState)){showToast('Оберіть заявку «Підключення» або «Ремонт».');return;}
         if(strategy!=='record'&&ticketUsesRawEditor(targetState)){showToast('У відновленій сирій заявці можна зберегти мітки без зміни суми.');return;}
         if(MTCableMeter.records(targetState).some(r=>r.id===m.id)){showToast('Цей замір уже додано до заявки.');return;}
-        if(MTCableMeter.records(targetState).length+MTCableMeter.pendingRecords(targetState).length>=MTCableMeter.MAX){showToast('Максимум 50 замірів.');return;}
+        if(MTCableMeter.records(targetState).length+MTCableMeter.pendingRecords(targetState).filter(r=>!pending||pending.id!==r.id).length>=MTCableMeter.MAX){showToast('Максимум 50 замірів.');return;}
         if(strategy!=='record'&&!MTCableMeter.billingTarget(targetState,kind,paid,strategy).ok){showToast('Оберіть наявний тип кабелю для платних метрів.');return;}
         if(formTouchedByUser){syncFormToState();if(hasUnsavedChanges()&&String(editingTicketId)!==String(target.id)){showToast('Спочатку збережіть поточну чернетку або додайте замір до неї.');return;}}
         if(String(editingTicketId)!==String(target.id))loadTicketIntoForm(target);
@@ -717,7 +719,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
       if(mtCableEditorEligible(calcState)&&(editingTicketId!=null||calcState.city||calcState.address||calcState.street||formTouchedByUser))
         choose(root,'＋ До поточної заявки / чернетки',()=>attach(null));
       const q=$('cableMeterTicketQuery').value.trim().toLocaleLowerCase('uk');
-      const matches=tickets.filter(t=>mtCableEditorEligible(t)&&address(t)&&(!q||address(t).toLocaleLowerCase('uk').includes(q))).slice().sort((a,b)=>ticketSortKey(b)-ticketSortKey(a)).slice(0,40);
+      const matches=tickets.filter(t=>mtCableEditorEligible(t)&&address(t)&&(!q||address(t).toLocaleLowerCase('uk').includes(q))).slice().sort((a,b)=>ticketSortKey(b)-ticketSortKey(a) || String(b.id).localeCompare(String(a.id))).slice(0,40);
       for(const t of matches)choose(root,address(t)+' · '+t.date+' '+t.time,()=>attach(t));
       if(!matches.length){const empty=document.createElement('div');empty.textContent='Немає заявок за цією адресою.';root.append(empty);}
     }

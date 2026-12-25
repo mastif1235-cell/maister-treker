@@ -22,7 +22,7 @@ assert.doesNotMatch(domain,/data-tools-action="start-connection-check"/);
 assert.match(domain,/editorContext:true/);assert.match(domain,/toolsDiagnosticContext\?\.ticketId\|\|toolsDiagnosticContext\?\.editorContext/,'ticket draft context never asks for the same address again');
 assert.match(domain,/draft\.state\.diagnosticHistory=MTToolsCore\.appendDiagnosticHistory/);assert.match(domain,/localStorage\.setItem\(MT_TOOLS_DRAFT_KEY,JSON\.stringify\(draft\)\)/,'history is persisted in the current editor draft');
 assert.match(domain,/calcState=JSON\.parse\(JSON\.stringify\(draft\.state\)\)/);assert.doesNotMatch(domain,/toolsReturnToTicket\(\)[\s\S]{0,500}localStorage\.removeItem\(MT_TOOLS_DRAFT_KEY/,'return restores the same editor without premature draft cleanup');
-assert.match(read('js/ticket-editor-domain.js'),/clearDraft\(\);\s*if\(typeof toolsClearCalculatorDraft==='function'\)toolsClearCalculatorDraft\(\)/,'diagnostic transfer draft is cleaned only after final ticket save succeeds');
+assert.match(read('js/ticket-editor-domain.js'),/clearDraft\(\);[\s\S]*?if\(typeof toolsClearCalculatorDraft==='function'\)toolsClearCalculatorDraft\(\)/,'diagnostic transfer draft is cleaned only after final ticket save succeeds');
 assert.match(domain,/if\(!ticket&&!draft\?\.state\)/,'quick diagnostics without context cannot attach to a fake ticket');
 const r={online:true,summaryStatus:'ok',resources:[]},a=core.makeDiagnosticRecord(r,{ticketId:'t'},new Date('2026-09-07T10:00:00Z')),b=core.makeDiagnosticRecord(r,{ticketId:'t'},new Date('2026-09-07T11:00:00Z'));
 assert.deepEqual(core.appendDiagnosticHistory(core.appendDiagnosticHistory([],a),b).map(x=>x.id),[a.id,b.id],'multiple diagnostics append without overwrite');

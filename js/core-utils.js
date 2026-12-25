@@ -63,7 +63,7 @@ function mtMacUses(list,mac,exceptId){
       if(mtFullMac(h?.macAddress)===mac)rows.push(h);
     }
   }
-  return rows.sort((a,b)=>ticketSortKey(b)-ticketSortKey(a));
+  return rows.sort((a,b)=>ticketSortKey(b)-ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
 }
 
 function formatDate(d){ return `${pad2(d.getDate())}.${pad2(d.getMonth()+1)}.${d.getFullYear()}`; }

@@ -116,19 +116,19 @@ function listView(){
     <div class="pricing-hint">Загальні ціни діють скрізь. Якщо в окремому населеному пункті ціна інша — задайте її в цьому пункті, і лише він відрізнятиметься.</div>
     <div class="pricing-field">
       <label for="pricingGeneralCallout">Виклик, грн</label>
-      <input type="number" inputmode="numeric" min="0" id="pricingGeneralCallout" data-pricing-input="general" value="${general.callout}">
+      <input type="text" inputmode="decimal" min="0" id="pricingGeneralCallout" data-pricing-input="general" value="${general.callout}">
     </div>
     <div class="pricing-field">
       <label for="pricingGeneralTariff">Тариф, грн</label>
-      <input type="number" inputmode="numeric" min="0" id="pricingGeneralTariff" data-pricing-input="general" value="${general.tariff}">
+      <input type="text" inputmode="decimal" min="0" id="pricingGeneralTariff" data-pricing-input="general" value="${general.tariff}">
     </div>
     <div class="pricing-field">
       <label for="pricingGeneralConnection">Підключення, грн</label>
-      <input type="number" inputmode="numeric" min="0" id="pricingGeneralConnection" data-pricing-input="general" value="${general.connection}">
+      <input type="text" inputmode="decimal" min="0" id="pricingGeneralConnection" data-pricing-input="general" value="${general.connection}">
     </div>
     <div class="pricing-field">
       <label for="pricingFreeThreshold">Поріг безкоштовного виклику, грн</label>
-      <input type="number" inputmode="numeric" min="0" id="pricingFreeThreshold" data-pricing-input="general" value="${freeThreshold}">
+      <input type="text" inputmode="decimal" min="0" id="pricingFreeThreshold" data-pricing-input="general" value="${freeThreshold}">
       <div class="pricing-hint" style="margin:5px 0 0;">Для ремонту: якщо сума вибраного обладнання дорівнює або перевищує цей поріг, вартість виклику не додається.</div>
     </div>
     <button type="button" class="btn btn-accent btn-block" data-pricing-action="save-general" style="min-height:46px;">Зберегти загальні ціни</button>
@@ -154,7 +154,7 @@ function cityView(cityKey){
         ${info.individual ? `<span style="font-size:12px;color:var(--text-dim);"> · загальна ${info.general} грн</span>` : ''}
       </div>
       <div class="pricing-row-controls">
-        <input type="number" inputmode="numeric" min="0" placeholder="${info.value}"
+        <input type="text" inputmode="decimal" min="0" placeholder="${info.value}"
           data-pricing-input="override" data-kind="${esc(info.kind)}" data-city="${esc(cityKey)}">
         <button type="button" class="btn btn-accent" data-pricing-action="set-override" data-kind="${esc(info.kind)}" data-city="${esc(cityKey)}">Зберегти</button>
       </div>

@@ -8,6 +8,7 @@ function renderEquipmentList(){
       <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-eqidx="${i}" class="eq-price" aria-label="Ціна обладнання: ${escapeHtml(eq.label)}" value="${ticketEquipmentPrice(calcState,eq)}" ${calcState.type==='Підключення'&&isTicketOnuEquipment(eq)?'disabled title="Включено у вартість підключення"':''}>
     </div>`).join('');
   updateEquipmentSummary();
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
 }
 
 // NEW: оновлює лише текст підсумку обладнання, не перебудовуючи інпути —
@@ -34,12 +35,13 @@ function renderCablesList(){
       </div>`).join('');
   }
   updateCablesSummary();
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
 }
 
 // NEW: оновлює лише текст підсумку кабелів, не перебудовуючи інпути —
 // щоб не збивати фокус/курсор під час введення метрів чи ціни
 function updateCablesSummary(){
-  const sum = (calcState.cables||[]).reduce((s,c)=>s+safeNonNegativeNumber(c.meters)*safeNonNegativeNumber(c.pricePerMeter),0);
+  const sum = (calcState.cables||[]).reduce((s,c)=>s+mtMoney(safeNonNegativeNumber(c.meters)*safeNonNegativeNumber(c.pricePerMeter)),0);
   document.getElementById('cablesSummary').textContent = sum ? `— ${fmtMoney(sum)}` : '';
 }
 
@@ -51,14 +53,15 @@ function renderPresetWorksList(){
     wrap.innerHTML = calcState.presetWorks.map((w,i)=>`
       <div class="eq-row" data-pwidx="${i}" style="align-items:center; gap:8px;">
         <label style="flex:1;"><input type="checkbox" data-pwidx="${i}" class="pw-check" ${w.checked?'checked':''}> ${escapeHtml(w.label)}</label>
-        <input type="text" inputmode="decimal" data-ticket-number="quantity" min="1" data-pwidx="${i}" class="pw-qty" aria-label="Кількість: ${escapeHtml(w.label)}" value="${w.qty||1}" style="width:52px;" title="Кількість">
+        <input type="text" inputmode="decimal" data-ticket-number="quantity" data-pwidx="${i}" class="pw-qty" aria-label="Кількість: ${escapeHtml(w.label)}" value="${w.qty||1}" style="width:52px;" title="Кількість">
         <span style="color:var(--text-dim); font-size:12px;">×</span>
         <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-pwidx="${i}" class="pw-price" aria-label="Ціна роботи: ${escapeHtml(w.label)}" value="${w.price}" style="width:70px;" title="Ціна">
       </div>`).join('');
   }
   const checkedCount = (calcState.presetWorks||[]).filter(w=>w.checked).length;
-  const sum = (calcState.presetWorks||[]).reduce((s,w)=>s+(w.checked?safeNonNegativeNumber(w.price)*safeWorkQuantity(w.qty):0),0);
+  const sum = (calcState.presetWorks||[]).reduce((s,w)=>s+(w.checked?mtMoney(safeNonNegativeNumber(w.price)*safeWorkQuantity(w.qty)):0),0);
   document.getElementById('presetWorksSummary').textContent = checkedCount ? `— обрано: ${checkedCount}, разом: ${fmtMoney(sum)}` : '';
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
 }
 
 function renderAdditionalWorkList(){
@@ -76,6 +79,7 @@ function renderAdditionalWorkList(){
     </div>`).join('');
   const sum = calcState.additionalWork.reduce((s,w)=>s+safeNonNegativeNumber(w.sum),0);
   document.getElementById('additionalWorkSummary').textContent = `— ${calcState.additionalWork.length}, ${fmtMoney(sum)}`;
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
 }
 
 function renderMasterChips(){

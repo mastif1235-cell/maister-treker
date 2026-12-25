@@ -107,8 +107,15 @@ function appNavigationDropPrefix(prefix){
 function appNavigationClear(){appNavigationStack.length=0;updateAppBackButton();}
 function appNavigationBack(){
   const entry=appNavigationPeek();if(!entry)return false;
-  if(entry.guard&&!entry.guard())return false;
-  appNavigationStack.pop();entry.restore?.(entry.state);updateAppBackButton();return true;
+  if(entry.leaving)return false;
+  const finish=ok=>{
+    if(!ok||appNavigationPeek()!==entry)return false;
+    appNavigationStack.pop();entry.restore?.(entry.state);updateAppBackButton();return true;
+  };
+  const allowed=entry.guard?entry.guard():true;
+  if(!allowed?.then)return finish(allowed);
+  entry.leaving=true;
+  return allowed.then(finish).finally(()=>{entry.leaving=false;});
 }
 function appBackButtonHtml(label='Назад'){return `<button type="button" class="btn btn-sm btn-ghost app-back-btn" data-app-back aria-label="${escapeHtml(label)}">← ${escapeHtml(label)}</button>`;}
 function updateAppBackButton(){document.getElementById('appBackBtn')?.classList.toggle('hidden',!appNavigationCanGoBack());}

@@ -48,8 +48,8 @@ function bindSettingsScreen(){
   document.getElementById('backfillAddrBtn').addEventListener('click', backfillAddressDictionariesFromTickets);
   bindSettingsCoworkerControls();
 
-  document.getElementById('hourlyRateInput').addEventListener('input', e=>{
-    settings.hourlyRate = Number(e.target.value)||0; saveSettings(); renderShiftStats();
+  document.getElementById('hourlyRateInput').addEventListener('change', e=>{
+    const rate=mtPriceInput(e.target);if(!Number.isFinite(rate))return;settings.hourlyRate = rate; saveSettings(); renderShiftStats();
   });
   /* NEW (💰 Ціни): старий блок «Ціни за замовчуванням» прибрано з екрана —
      він дублював ті самі три ціни, що й розділ «💰 Ціни», і було незрозуміло,

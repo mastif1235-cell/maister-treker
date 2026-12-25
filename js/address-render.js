@@ -257,7 +257,7 @@ function addrNavResultsAreaHtml(){
       (t.street||'').trim()===addrNavState.street &&
       ((t.house||'').trim() || '(без номера)')===addrNavState.house &&
       ticketApartmentKey(t)===addrNavState.apartment
-    ).sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
+    ).sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
     bodyHtml += list.length
       ? addrAbonentProfileHtml(list) + `<div class="ticket-list">${list.map(t=>renderTicketCard(t, {workOnly:true})).join('')}</div>`
       : `<div class="empty-state" style="padding:24px 10px;">Заявок не знайдено</div>`;

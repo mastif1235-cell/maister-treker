@@ -183,7 +183,7 @@ function renderMatMgmtList(){
   wrap.innerHTML = settings.materials.map((m,i)=>`
     <div class="row" style="gap:8px; align-items:center;">
       <input type="text" class="mat-label-inp" data-idx="${i}" value="${escapeHtml(m.label)}" style="flex:2;">
-      <input type="number" class="mat-price-inp" data-idx="${i}" value="${m.price}" min="0" style="flex:1;">
+      <input type="text" inputmode="decimal" class="mat-price-inp" data-idx="${i}" value="${m.price}" min="0" style="flex:1;">
       <button type="button" class="btn btn-icon btn-sm remove-mat-btn" data-idx="${i}">✕</button>
     </div>`).join('');
 }
@@ -195,7 +195,7 @@ function renderWorkMgmtList(){
   wrap.innerHTML = settings.workTypes.map((w,i)=>`
     <div class="row" style="gap:8px; align-items:center;">
       <input type="text" class="work-label-inp" data-idx="${i}" value="${escapeHtml(w.label)}" style="flex:2;">
-      <input type="number" class="work-price-inp" data-idx="${i}" value="${w.price}" min="0" style="flex:1;">
+      <input type="text" inputmode="decimal" class="work-price-inp" data-idx="${i}" value="${w.price}" min="0" style="flex:1;">
       <button type="button" class="btn btn-icon btn-sm remove-work-btn" data-idx="${i}">✕</button>
     </div>`).join('');
 }
@@ -208,7 +208,7 @@ function renderCableMgmtList(){
   wrap.innerHTML = settings.cableTypes.map((c,i)=>`
     <div class="row" style="gap:8px; align-items:center;">
       <input type="text" class="cable-label-inp" data-idx="${i}" value="${escapeHtml(c.label)}" style="flex:2;">
-      <input type="number" class="cable-price-inp" data-idx="${i}" value="${c.pricePerMeter}" min="0" style="flex:1;">
+      <input type="text" inputmode="decimal" class="cable-price-inp" data-idx="${i}" value="${c.pricePerMeter}" min="0" style="flex:1;">
       <button type="button" class="btn btn-icon btn-sm remove-cable-btn" data-idx="${i}">✕</button>
     </div>`).join('');
 }

@@ -52,7 +52,7 @@ test('v2 offline export, isolation and verification',async({page,context,browser
   await page.click('#largeVerify');await page.locator('#largeOpen').setInputFiles(file);
   await page.fill('#mtBackupPw1',pw);await page.click('#mtBackupPwOk');
   await expect(page.locator('#largeStatus')).toContainText('Перевірено');
-  for(const crash of [false,true]){
+  for(const crash of [false,true,'rescue','previous']){
     const dest=await browser.newContext();await dest.route(external,filter);
     const p=await dest.newPage();
     await gotoApp(p,appEnv.url);await toolsData(p);
@@ -62,6 +62,14 @@ test('v2 offline export, isolation and verification',async({page,context,browser
       await saveTicketsLocalOnly();
       naryadQueue=[{id:'original-job'}];
       localStorage.setItem('naryadQueue',JSON.stringify(naryadQueue));
+      if(crash==='previous')await writeTicketDraft({ts:1,state:{clientName:'before'}});
+      if(typeof crash==='string'){
+        const set=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v){
+          if(k==='ticketDraft')throw new DOMException('quota','QuotaExceededError');
+          return set.call(this,k,v);
+        };
+      }
       if(crash)syncEngine.replaceState=()=>{window.stopBeforeJournal=true;return new Promise(()=>{});};
     },crash);
     await p.click('#largeRestore');await p.locator('#largeOpen').setInputFiles(file);
@@ -71,7 +79,13 @@ test('v2 offline export, isolation and verification',async({page,context,browser
       await p.waitForFunction(()=>window.stopBeforeJournal,null,{timeout:7000});
       const session=await dest.newCDPSession(p),dead=p.waitForEvent('crash');
       void session.send('Page.crash').catch(()=>{});await dead;await p.close();
-      const q=await dest.newPage();await gotoApp(q,appEnv.url);
+      const q=await dest.newPage();
+      if(crash==='previous'){
+        await q.goto(appEnv.url+'/index.html');await q.waitForSelector('[data-modal-cancel]');
+        expect(await q.evaluate(async()=>(await readTicketDraft()).state.clientName)).toBe('before');
+        await q.click('[data-modal-cancel]');await waitAppReady(q);
+      }else await gotoApp(q,appEnv.url);
+      expect(await q.evaluate(()=>readTicketDraft())).toBeNull();
       expect(await q.evaluate(async()=>[tickets.map(t=>t.id),naryadQueue.map(n=>n.id),!!await MTSyncJournalStorage.recovery(),localStorage.getItem('ticketDraft'),await photoDbGet('idb:backup-a')])).toEqual([['original'],['original-job'],false,null,null]);
     }else{
       await expect(p.locator('#largeStatus')).toContainText('Відновлено');

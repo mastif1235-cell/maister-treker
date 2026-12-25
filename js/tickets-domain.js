@@ -1,7 +1,8 @@
 /* Canonical ticket list, trash, calendar and mutation workflows. */
 
 function ticketsForDate(dateStr){
-  return tickets.filter(t=>t.date===dateStr).sort((a,b)=> (a.time||'').localeCompare(b.time||''));
+  const day=parseDateStrict(dateStr).getTime();
+  return tickets.filter(t=>parseDateStrict(t.date).getTime()===day).sort((a,b)=> (a.time||'').localeCompare(b.time||''));
 }
 // NEW: порядковий номер заявки за день (1, 2, 3...) — рахуємо за хронологією
 // (час створення в межах дня), незалежно від того, як зараз відсортований/
@@ -563,11 +564,18 @@ function renderDeletedTicketsList(){
   }).join('');
 }
 
-function leaveTicketEditorGuard(){
+async function leaveTicketEditorGuard(){
   syncFormToState();
   const message=editingTicketId?'Скасувати редагування? Незбережені зміни буде втрачено.':'Повернутись назад? Введені у заявку дані буде втрачено.';
   if(hasUnsavedChanges()&&!confirm(message))return false;
-  cleanupUnsavedNewPhotos();clearDraft();resetCalcForm(currentTicketDate);return true;
+  const session=formSessionId;
+  const form=document.getElementById('calcForm');
+  form.inert=true;
+  try{
+    if(await clearDraft()===false){formTouchedByUser=true;return false;}
+    if(session!==formSessionId)return false;
+    cleanupUnsavedNewPhotos();resetCalcForm(currentTicketDate);return true;
+  }finally{form.inert=false;}
 }
 function openTicketEditorFromList(id){
   const listState={date:currentTicketDate,query:searchQuery,tags:[...activeFilterTags],limit:ticketListRenderLimit,scrollTop:document.querySelector('main.screens')?.scrollTop||0};

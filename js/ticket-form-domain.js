@@ -283,9 +283,10 @@ function mergePresetWorksWithCatalog(saved, catalog){
     }
     return rows.sort((a,b)=>(Date.parse(b.recordedAt)||0)-(Date.parse(a.recordedAt)||0));
   }
+  let historyFormatter;
   const historyDate=row=>{
     const date=new Date(row.recordedAt);
-    return row.recordedAt&&Number.isFinite(date.getTime())?date.toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'}):row.date||'Без дати';
+    return row.recordedAt&&Number.isFinite(date.getTime())?(historyFormatter??=new Intl.DateTimeFormat('uk-UA',{dateStyle:'short',timeStyle:'short'})).format(date):row.date||'Без дати';
   };
   function historyText(rows){
     const total=rows.reduce((sum,row)=>sum+Math.round(row.meters*1000),0)/1000;

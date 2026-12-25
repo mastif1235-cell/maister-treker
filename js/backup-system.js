@@ -113,7 +113,12 @@ if(typeof window!=='undefined'){
   forgetBackupPasswordCredential=async function(){const ok=await mtBackupVaultForget();showToast(ok?'Пароль для бекапів забуто':'Не вдалося видалити збережений пароль');await renderBackupPasswordStatus();return ok;};
   const MT_EXTERNAL_DAILY_BACKUP_DATE_KEY='externalDailyBackupDate';
   function mtBackupDownload(value,name){try{const blob=new Blob([JSON.stringify(value)],{type:'application/json;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);return true;}catch(_e){return false;}}
-  function mtBackupCleanTicket(ticket,index){const source=(ticket&&typeof ticket==='object'&&!Array.isArray(ticket))?ticket:{};const clean=Object.assign(blankTicketObject(),source);if(typeof securityRuntimeSanitizeTicket==='function')return securityRuntimeSanitizeTicket(clean,index);return clean;}
+  function mtBackupCleanTicket(ticket,index){const source=(ticket&&typeof ticket==='object'&&!Array.isArray(ticket))?ticket:{};const clean=Object.assign(blankTicketObject(),source);
+    if(globalThis.MTRestoreFromSheets?.normalizeTicketNumbers){
+      try{MTRestoreFromSheets.normalizeTicketNumbers(clean);}
+      catch(error){showToast('Некоректне число у копії. Відновлення зупинено.');throw error;}
+    }
+    if(typeof securityRuntimeSanitizeTicket==='function')return securityRuntimeSanitizeTicket(clean,index);return clean;}
   function mtBackupStripPhotoData(value){if(Array.isArray(value))return value.map(mtBackupStripPhotoData);if(!value||typeof value!=='object')return value;const clean={};Object.keys(value).forEach(key=>{if(key!=='photoData')clean[key]=mtBackupStripPhotoData(value[key]);});return clean;}
   function mtBackupSafeExport(value){return typeof securityStripSystemSecrets==='function'?securityStripSystemSecrets(value):value;}
   // Baseline синхронізації (серверна revision/tombstone кожного запису та
@@ -293,7 +298,13 @@ if(typeof window!=='undefined'){
     if(!MTBackupSystem.validatePayload(data))throw new Error('BAD_PAYLOAD');
     const hasTickets=Array.isArray(data.tickets),hasShifts=Array.isArray(data.shifts),hasSettings=data.settings&&typeof data.settings==='object',hasTools=Array.isArray(data.diagnostics)||Array.isArray(data.networkPoints);
     const nextTickets=hasTickets?mtBackupDedupeById(data.tickets.map((ticket,index)=>mtBackupCleanTicket(JSON.parse(JSON.stringify(ticket)),index)),()=>MTSyncEngineRuntime.uuid()):null;
-    const nextShifts=large?structuredClone(data.shifts):hasShifts?mtBackupDedupeById(data.shifts.map(s=>({id:String(s.id||MTSyncEngineRuntime.uuid()),date:String(s.date||''),hours:Number(s.hours)||0,coworker:String(s.coworker||'Сам')})),()=>MTSyncEngineRuntime.uuid()):null;
+    const importedShifts=hasShifts?data.shifts.map(s=>{
+      const text=String(s.hours??'').trim();
+      const hours=/^\d+(?:[.,]\d+)?$/.test(text)?Number(text.replace(',','.')):NaN;
+      if(!Number.isFinite(hours)||hours>48){showToast('Перевірте години змін у копії');throw Error('INVALID_HOURS');}
+      return large?{...s,hours}:{id:String(s.id||MTSyncEngineRuntime.uuid()),date:String(s.date||''),hours,coworker:String(s.coworker||'Сам')};
+    }):null;
+    const nextShifts=large?importedShifts:mtBackupDedupeById(importedShifts,()=>MTSyncEngineRuntime.uuid());
     if(large){
       for(const [i,t] of data.tickets.entries()){
         if(String(nextTickets[i].id)!==String(t.id)||
@@ -498,7 +509,7 @@ if(typeof window!=='undefined'){
   }
   async function applyExtras(values){
     for(const k of extraKeys){
-      if(k==='ticketDraft'&&typeof writeTicketDraft==='function'){if(!await writeTicketDraft(values[k]))throw Error('DRAFT_WRITE_FAILED');continue;}
+      if(k==='ticketDraft'&&typeof writeTicketDraft==='function'){if(!await writeTicketDraft(values[k],true)||JSON.stringify(await readTicketDraft())!==JSON.stringify(values[k]))throw Error('DRAFT_WRITE_FAILED');continue;}
       if(values[k]==null)localStorage.removeItem(k);
       else localStorage.setItem(k,JSON.stringify(values[k]));
     }

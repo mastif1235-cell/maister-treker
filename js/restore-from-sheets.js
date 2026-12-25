@@ -123,6 +123,24 @@
     return ticket;
   }
 
+  // Only convert supplied numeric fields. Never derive historical totals from today's prices.
+  function normalizeTicketNumbers(t){
+    function numbers(row,keys){
+      for(const key of keys){
+        if(!Object.hasOwn(row,key)||row[key]==null)continue;
+        const raw=row[key],n=typeof raw==='number'?raw:
+          typeof raw==='string'&&/^\d+(?:[.,]\d+)?$/.test(raw.trim())?Number(raw.trim().replace(',','.')):NaN;
+        if(!Number.isFinite(n)||n<0||n>100000000||(key==='qty'&&!n))throw Error('INVALID_NUMBER: '+key);
+        row[key]=n;
+      }
+    }
+    numbers(t,['sum','tariff','callFee','baseCallFee','cashAmount','cardAmount','utpPrice','opticPrice','utpMeters','opticMeters']);
+    for(const [list,keys] of [['equipment',['price','qty']],['presetWorks',['price','qty']],['additionalWork',['sum']],['cables',['meters','pricePerMeter']]]){
+      if(Array.isArray(t[list]))for(const row of t[list])if(row)numbers(row,keys);
+    }
+    return t;
+  }
+
   function cloudTicketToLocal(row, deps){
     deps = deps || {};
     if(!row || typeof row !== 'object' || Array.isArray(row) || hasUnsafeKeys(row)){
@@ -137,7 +155,7 @@
     ticket.date = cloudDate(row.date);
     ticket.time = String(row.time || '');
     ticket.content = String(row.content || '');
-    ticket.sum = Number(row.sum) || 0;
+    ticket.sum = row.sum ?? 0;
     ticket.tags = Array.isArray(row.tags) ? row.tags.filter(tag=>typeof tag === 'string').slice() : [];
     ticket.photo = null;
     ticket.photos = [];
@@ -185,6 +203,7 @@
         missingPrivate.push(key);
       }
     }
+    try{normalizeTicketNumbers(ticket);}catch{return {invalid:true,reason:'INVALID_NUMBER',id};}
     ticket.date=cloudDate(ticket.date);
     if(!ticket.date)return {invalid:true,reason:'INVALID_DATE',id};
     return {invalid:false, ticket:normalizeImportedCollections(ticket), missingPrivate,
@@ -211,8 +230,9 @@
       return {invalid:true, reason:'BAD_ROW', id:''};
     }
     const id = String(row.id || '').trim();
-    const date = /^\d{2}\.\d{2}\.\d{4}$/.test(String(row.date||'').trim())?cloudDate(row.date):'';
-    const hours = Number(row.hours);
+    const date = cloudDate(row.date);
+    const rawHours=String(row.hours??'').trim();
+    const hours=/^\d+(?:[.,]\d+)?$/.test(rawHours)?Number(rawHours.replace(',','.')):NaN;
     const coworker = String(row.coworker || 'Сам');
     if(!id) return {invalid:true, reason:'MISSING_ID', id:''};
     if(!/^\d{2}\.\d{2}\.\d{4}$/.test(date)) return {invalid:true, reason:'INVALID_DATE', id};
@@ -539,7 +559,7 @@
     stableStringify,
     validateCloudListPayload,
     normalizeCloudStates,
-    cloudTicketToLocal,
+    normalizeTicketNumbers,cloudTicketToLocal,
     cloudShiftToLocal,
     canonicalTicket,
     canonicalShift,

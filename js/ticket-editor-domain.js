@@ -69,6 +69,7 @@ async function reconcileImportedTicketAmount(){
 
 function hasUnsavedChanges(){
   if(!formTouchedByUser) return false;
+  if(typeof mtNumberErrors!=='undefined'&&mtNumberErrors.get(calcState)?.size)return true;
   const s = calcState;
   if(s.signal) return true;
   if(s.otherNote) return true;
@@ -129,12 +130,12 @@ function readPrimaryTicketDraft(){
 async function readTicketDraft(){
   await draftWrite;
   const primary=readPrimaryTicketDraft(),rescue=await draftRescueTransaction('readonly');
-  if(!rescue.ok&&draftFallbackActive)throw Error('DRAFT_READ_FAILED');
+  if(!rescue.ok&&(draftFallbackActive||typeof ticketsDb!=='undefined'&&ticketsDb))throw Error('DRAFT_READ_FAILED');
   if(rescue.ok)draftFallbackActive=!!rescue.value;
   if(rescue.value&&(!primary||Number(rescue.value.ts)>=Number(primary.ts)))return rescue.value.draft||null;
   return primary;
 }
-function writeTicketDraft(draft){
+function writeTicketDraft(draft,reconcile=false){
   const ts=Math.max(Date.now(),Number(draft?.ts)||0),version=++draftWriteVersion;
   let localOk=false;
   try{
@@ -142,7 +143,7 @@ function writeTicketDraft(draft){
     localOk=true;
   }catch{}
   // Keep ordinary writes synchronous; use IDB only on failure or to clear an old rescue.
-  if(!localOk||draftFallbackActive){
+  if(reconcile||!localOk||draftFallbackActive){
     draftFallbackActive=true;
     // Start transaction now, including visibilitychange/pagehide, rather than defer creation.
     const work=draftRescueTransaction('readwrite',localOk?undefined:{ts,draft});
@@ -156,6 +157,46 @@ function writeTicketDraft(draft){
   }
   draftWrite=Promise.resolve(true);
   return draftWrite;
+}
+// Retain unfinished text separately from the numeric model. Scope it to this editor.
+const mtNumberErrors=new WeakMap();
+// Catalog rows may repeat an ID (historical price variants). mergeTicketRows
+// consumes equal IDs in order, so use the occurrence within that ID only.
+function mtRowNumberKey(kind,rows,index){
+  const id=rows[index]?.id;
+  let occurrence=0;
+  for(let i=0;i<index;i++)if(rows[i]?.id===id)occurrence++;
+  return JSON.stringify([kind,typeof id,id,occurrence]);
+}
+function mtNumberKey(el){
+  if(el.id)return el.id;
+  const d=el.dataset;
+  if(d.eqidx!=null)return mtRowNumberKey('eq',calcState.equipment,d.eqidx);
+  if(d.cabidx!=null)return mtRowNumberKey(d.ticketNumber+':cab',calcState.cables,d.cabidx);
+  if(d.pwidx!=null)return mtRowNumberKey(d.ticketNumber+':pw',calcState.presetWorks,d.pwidx);
+  return 'aw:'+el.closest('[data-awidx]')?.dataset.awidx;
+}
+function mtRememberNumber(el){
+  if(!el.dataset?.ticketNumber)return;
+  if(!mtNumberErrors.has(calcState))mtNumberErrors.set(calcState,new Map());
+  const map=mtNumberErrors.get(calcState),key=mtNumberKey(el);
+  if(Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber)))map.delete(key);
+  else map.set(key,el.value);
+}
+function mtRestoreNumberText(){
+  const map=mtNumberErrors.get(calcState);
+  if(!map?.size)return;
+  for(const el of mtDraftNumberInputs()){
+    const key=mtNumberKey(el);
+    if(map.has(key)){el.value=map.get(key);el.setAttribute('aria-invalid','true');}
+  }
+}
+function mtLegacyNumberKeys(s){
+  return ['f_rawSum','f_callFee','f_tariff',
+    ...(s.equipment||[]).map((_,i,rows)=>mtRowNumberKey('eq',rows,i)),
+    ...(s.cables||[]).flatMap((_,i,rows)=>['meters:cab','money:cab'].map(k=>mtRowNumberKey(k,rows,i))),
+    ...(s.presetWorks||[]).flatMap((_,i,rows)=>['quantity:pw','money:pw'].map(k=>mtRowNumberKey(k,rows,i))),
+    ...(s.additionalWork||[]).map((_,i)=>'aw:'+i)];
 }
 function mtDraftNumberInputs(){
   return Array.from(document.querySelectorAll?.('#calcForm input[data-ticket-number]')||[]);
@@ -191,6 +232,7 @@ function bindDraftAutosave(){
     stopDraftTimer();
     draftTimer=setTimeout(flush,350);
   }
+  form.addEventListener('input',e=>mtRememberNumber(e.target),true);
   for(const event of ['input','change','click'])form.addEventListener(event,schedule);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
   window.addEventListener('pagehide',flush);
@@ -199,6 +241,9 @@ function mtInvalidTicketNumbers(){
   const fields=mtDraftNumberInputs();if(!fields.length)return [];
   const raw=ticketUsesRawEditor(calcState),other=getEffectiveType()==='Інше';
   return fields.filter(el=>{
+    if(mtNumberErrors.get(calcState)?.has(mtNumberKey(el))){
+      el.setAttribute('aria-invalid','true');return true;
+    }
     if(el.disabled||raw&&el.id!=='f_rawSum'||!raw&&(other||el.id==='f_rawSum'))return false;
     const invalid=!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber));
     el.setAttribute('aria-invalid',String(invalid));
@@ -208,7 +253,8 @@ function mtInvalidTicketNumbers(){
 function saveDraftToLocalStorage(){
   if(!formTouchedByUser||globalThis.MTSingleWriterLock?.canWrite?.()===false)return;
   if(!draftSaveIntent)syncFormToState(); // NEW: без цього calcState міг лишатись застарілим (не оновлювався на кожне натискання клавіші) — автозбереження раз на 30с іноді записувало старі дані, а не те, що реально введено в полях
-  const invalidNumbers=mtDraftNumberInputs().map((el,i)=>({i,value:el.value,invalid:!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber))})).filter(x=>x.invalid).map(({i,value})=>({i,value}));
+  const invalidNumbers=mtDraftNumberInputs().filter(el=>!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber)))
+    .map(el=>({key:mtNumberKey(el),value:el.value}));
   if(!invalidNumbers.length&&!hasUnsavedChanges()&&!mtHasEditingId()){
     return writeTicketDraft(null);
   }
@@ -252,11 +298,23 @@ async function restoreDraftIfAny(){
   if(!draft || !draft.state) { clearDraft(); return; }
   const d = new Date(draft.ts);
   const ok = await openConfirmModal({title:'Відновити незбережену чернетку?',message:`Чернетка від ${formatDate(d)} ${formatTime(d)} буде відкрита для продовження роботи.`,confirmLabel:'Відновити'});
-  if(!ok){ cleanupUnsavedDraftPhotos(draft); await clearDraft(); return; }
+  if(!ok){
+    if(await clearDraft()){
+      try{if(!await readTicketDraft()){cleanupUnsavedDraftPhotos(draft);return;}}
+      catch{draftWarning();}
+    }
+    showToast('Не вдалося підтвердити видалення чернетки. Фото залишено.');
+    return restoreDraftIfAny();
+  }
   editingTicketId = draft.editingTicketId ?? null;
   loadTicketIntoForm(draft.state);
   const fields=mtDraftNumberInputs();
-  for(const item of (Array.isArray(draft.invalidNumbers)?draft.invalidNumbers:[]))if(fields[item?.i]&&typeof item.value==='string')fields[item.i].value=item.value;
+  const legacy=mtLegacyNumberKeys(draft.state);
+  for(const item of (Array.isArray(draft.invalidNumbers)?draft.invalidNumbers:[])){
+    const key=item?.key??legacy[item?.i],field=fields.find(el=>mtNumberKey(el)===key);
+    if(field&&typeof item.value==='string'){field.value=item.value;mtRememberNumber(field);}
+    else showToast('Поле чернетки відсутнє в каталозі. Перевірте суми.');
+  }
   if(typeof computeTotal==='function')computeTotal();
   formTouchedByUser = true; // відновлена чернетка вже містить незбережені користувацькі зміни
   if(Array.isArray(draft.originalPhotoKeys)) calcOriginalPhotoKeys = draft.originalPhotoKeys.slice();
@@ -694,6 +752,7 @@ function applyDefaultCallFee(){
   });
   calcState.callFee=effectiveFee;
   document.getElementById('f_callFee').value = effectiveFee;
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
   computeTotal();
 }
 
@@ -703,6 +762,7 @@ function applyDefaultTariff(){
   if(!tariffIsAutoDefault || ticketUsesRawEditor(calcState)) return;
   // NEW (💰 Ціни): тариф теж враховує індивідуальну ціну населеного пункту.
   document.getElementById('f_tariff').value = pricingAutofillFor(getEffectiveType()).tariff;
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
   computeTotal();
 }
 
@@ -784,7 +844,7 @@ function syncFormToState(){
   const cred = parseCredentials(document.getElementById('f_credRaw').value);
   calcState.login = cred.login;
   calcState.password = cred.password;
-  calcState.date = document.getElementById('f_date').value.trim() || formatDate(new Date());
+  calcState.date = document.getElementById('f_date').value.trim();
   calcState.time = document.getElementById('f_time').value.trim() || formatTime(new Date());
   if(!Object.prototype.hasOwnProperty.call(calcState,'baseCallFee')){
     calcState.baseCallFee=ticketNumberValue(document.getElementById('f_callFee').value);
@@ -1050,9 +1110,14 @@ async function saveTicketFromForm(e){
   const invalidNumbers=mtInvalidTicketNumbers();
   if(invalidNumbers.length){
     for(let parent=invalidNumbers[0].parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
-    invalidNumbers[0].focus();showToast('Перевірте виділені числа: допустимі невід’ємні значення, кількість від 1.');return;
+    invalidNumbers[0].focus();showToast('Перевірте виділені числа: допустимі невід’ємні значення, кількість більша за 0, можна дробову.');return;
   }
   syncFormToState();
+  if(typeof parseDateStrict==='function'){
+    const date=parseDateStrict(calcState.date);
+    if(!Number.isFinite(date.getTime())){showToast('Оберіть дійсну дату заявки');document.getElementById('f_dateNative')?.focus();return;}
+    calcState.date=formatDate(date);
+  }
   if(!mtEditingTargetPresent())return;
   if(globalThis.MTTicketIncident?.is(calcState)){
     const a=calcState.massIncident;
@@ -1240,7 +1305,8 @@ async function saveTicketFromForm(e){
   }
   showToast(successMessage);
   // Clear both drafts after durable save, before waiting on the report queue.
-  await clearDraft();
+  const cleared=await clearDraft();
+  if(cleared===false)showToast('Заявку записано, але чернетку не видалено. Не зберігайте її повторно.');
   if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
   // Independent report outbox starts only AFTER durable local persistence.
   // Its own bounded failures must never block the form or legacy sync.

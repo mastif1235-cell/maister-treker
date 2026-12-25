@@ -43,5 +43,6 @@ function calculateYearlyShiftHours(shifts, year){
 }
 
 function sortShiftsByDateDesc(shifts){
-  return (shifts||[]).slice().sort((a,b)=> (parseDateStrict(b.date).getTime()||-Infinity) - (parseDateStrict(a.date).getTime()||-Infinity) || String(b.id??'').localeCompare(String(a.id??''),'uk',{numeric:true,sensitivity:'base'}));
+  const key=s=>{const n=parseDateStrict(s.date).getTime();return Number.isFinite(n)?n:-9e15;};
+  return (shifts||[]).slice().sort((a,b)=> key(b)-key(a) || String(b.id??'').localeCompare(String(a.id??''),'uk',{numeric:true,sensitivity:'base'}));
 }

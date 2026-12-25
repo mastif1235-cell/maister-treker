@@ -97,7 +97,7 @@
     "mtCableEditorEligible": "547419d00ddc34ff7b32b86364729d438db5fd3a1e11ef45f42a29099790b2c9",
     "mtCableAddToEditor": "a2449fe7d7fe4f7a7bffdea3d335763ec9a545a4c027a1f8adaf71793933fa4b",
     "mtCableMeterVoice": "a8b7fc261092979756ce9d2a72d17d2a8dc44705030d919f8efe08532571a23f",
-    "mtOpenCableMeter": "ed4dae174f46b02502df97c1ea6b23533f3d406ccd5a5e036b23703eb3184db8"
+    "mtOpenCableMeter": "4b5977de65625800a6ce7a666373c765ac989d49024d02d47ff78c9a9deb8d96"
   },
   "state": [
     "const MT_TOOLS_DIAGNOSTICS_KEY='mtSavedDiagnosticsV1';",

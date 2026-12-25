@@ -70,5 +70,5 @@ function ticketSortKey(t){
   const d = parseDateStrict(t.date);
   const m = String(t.time||'').match(/^(\d{1,2}):(\d{2})/);
   const minutes = m ? (Number(m[1])*60 + Number(m[2])) : 0;
-  return Number.isFinite(d.getTime())?d.getTime() + minutes*60000:-Infinity;
+  return Number.isFinite(d.getTime())?d.getTime() + minutes*60000:-9e15;
 }

@@ -37,6 +37,7 @@ const before=JSON.stringify(ticket);
  const comment='Роботи перевірено, latitude 48.45 longitude 35.05; ONU signal before: -25; after: -20';
  const nodes={reportFullToggle:{checked:true},reportCommentInput:{value:comment},reportOutput:{},copyReportBtn:{},shareReportBtn:{}};
  Object.assign(ctx,{document:{getElementById:id=>nodes[id]||null},currentTicketDate:'05.10.2026',parseDate:()=>new Date(2026,9,5),fmtMoney:v=>v+' грн',buildMonthlyEquipmentLines:()=>[],escapeHtml:v=>v});
+ vm.runInContext(read('js/core-utils.js').match(/function parseDateStrict\(value\)\{[\s\S]*?\n\}/)[0],ctx);
  for(const f of ['js/report-utils.js','js/calendar-stats-render.js','js/reports-domain.js'])vm.runInContext(read(f),ctx);
  ctx.MTDispatcherReportCore=require('../js/dispatcher-report-core.js');ctx.__testProjection=await import('../js/dispatcher-report-projection.mjs');vm.runInContext('mtLocalReportProjection=__testProjection',ctx);
  ctx.renderReport('all');await nodes.copyReportBtn.onclick();await nodes.shareReportBtn.onclick();
