@@ -178,7 +178,7 @@ function renderSettings(){
  const refresh=async()=>{for(const lang of Object.keys(models)){const label=box.querySelector('[data-voice-status="'+lang+'"]'),download=box.querySelector('[data-voice-download="'+lang+'"]'),del=box.querySelector('[data-voice-remove="'+lang+'"]');const a=await available(lang);label.textContent=({available:'Встановлено',downloadable:'Не встановлено',downloading:'Завантажується',unavailable:'Пристрій не підтримує'})[a];download.disabled=!!operation||a==='available'||a==='unavailable';del.disabled=!!operation||a!=='available';}};
  card.addEventListener('toggle',()=>{if(card.open)refresh();});
  for(const lang of Object.keys(models)){
-  box.querySelector('[data-voice-download="'+lang+'"]').onclick=async()=>{if(operation)return;status.textContent='Завантаження…';const p=install(lang,(done,total,error)=>{status.textContent=error||'Завантажено '+Math.round(done*100/total)+'%';});refresh();const ok=await p;if(ok)status.textContent='Пакет готовий. Виберіть офлайн-режим у заявці або лічильнику.';await refresh();};
+  box.querySelector('[data-voice-download="'+lang+'"]').onclick=async()=>{if(operation)return;status.textContent='Завантаження…';const p=install(lang,(done,total,error)=>{status.textContent=error||'Завантажено '+Math.round(done*100/total)+'%';});refresh();const ok=await p;if(ok)status.textContent='Пакет готовий. Можна користуватися голосом у лічильнику кабелю.';await refresh();};
   box.querySelector('[data-voice-remove="'+lang+'"]').onclick=async()=>{if(await remove(lang)){status.textContent='Пакет видалено з цього пристрою.';await refresh();}};
  }
  if(card.open)refresh();

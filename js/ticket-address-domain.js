@@ -476,6 +476,12 @@ function returnAfterTicketEdit(){
 // NEW: маленький пікер типу заявки — використовується і на головній кнопці
 // "+ Заявка", і на кнопці створення заявки в профілі абонента, і на кнопці
 // створення заявки прямо з екрана пошуку навігатора адрес.
+// General voice tickets intentionally dormant after field trials (2026-12-25).
+// This test-only switch preserves isolated regressions; normal sessions never
+// expose the button. Legacy voice drafts still load the parser.
+function mtTicketVoiceEntryEnabled(){
+  try{return sessionStorage.getItem('mtTicketVoiceDevTest')==='1';}catch{return false;}
+}
 let mtTicketVoiceLoad;
 function mtLoadTicketVoice(){
   if(globalThis.MTTicketVoice)return Promise.resolve(globalThis.MTTicketVoice);
@@ -496,7 +502,7 @@ function showTicketTypePicker(onPick, onCancel, {voice=false}={}){
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Ремонт">🛠️ Ремонт</button>
       <button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Інше">📋 Інше</button>
       ${voice ? '<button type="button" class="btn btn-block ticket-type-pick-btn" data-type="Масова аварія">🚨 Масова аварія</button>' : ''}
-      ${voice ? '<button type="button" class="btn btn-block ticket-voice-launch" id="voiceTicketFab">🎙 Надиктувати заявку</button>' : ''}
+      ${voice && mtTicketVoiceEntryEnabled() ? '<button type="button" class="btn btn-block ticket-voice-launch" id="voiceTicketFab">🎙 Надиктувати заявку</button>' : ''}
     </div>`, {onClose: onCancel || closeModal, onOpen: (rootEl)=>{
     const voiceButton=rootEl.querySelector('#voiceTicketFab');
     voiceButton?.addEventListener('click',async()=>{

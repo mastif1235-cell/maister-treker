@@ -7,7 +7,9 @@ async function useDirectory(page){
     }));
   });
 }
+// Explicit opt-in in an isolated browser fixture; production has no user toggle.
 async function voice(page){
+  await page.evaluate(()=>sessionStorage.setItem("mtTicketVoiceDevTest","1"));
   await page.locator('#addTicketFab').click();
   await expect(page.getByRole('heading',{name:'Оберіть тип заявки'})).toBeVisible();
   for(const label of ['Підключення','Ремонт','Інше'])await expect(page.locator('[data-type="'+label+'"].ticket-type-pick-btn')).toBeVisible();
@@ -406,4 +408,17 @@ test('voice 9247: offline draft corrects a unique street typo, spoken numbers an
   await expect(page.locator('#voiceDraftReview')).toContainText('звірте');
   expect(await page.evaluate(()=>({size:tickets.length,book:JSON.stringify(settings.addressBook)}))).toEqual(baseline);
   expect(errors).toEqual([]);
+});
+
+test('normal session intentionally hides the voice ticket but retains ordinary ticket types and cable voice', async({page,appEnv})=>{
+  await gotoApp(page,appEnv.url);await waitServiceWorkerCacheReady(page);
+  await page.locator('#addTicketFab').click();
+  for(const type of ['Підключення','Ремонт','Інше','Масова аварія'])await expect(page.locator('[data-type="'+type+'"].ticket-type-pick-btn')).toBeVisible();
+  await expect(page.locator('#voiceTicketFab')).toHaveCount(0);
+  expect(await page.evaluate(()=>typeof window.MTTicketVoice)).toBe('undefined');
+  await page.locator('[data-type="Ремонт"].ticket-type-pick-btn').click();
+  await expect(page.locator('#f_type')).toHaveValue('Ремонт');
+  await page.context().setOffline(true);await page.reload();await page.waitForFunction(()=>window.__mtAppInitDone===true);
+  expect(await page.evaluate(()=>mtTicketVoiceEntryEnabled())).toBe(false);
+  expect(await page.evaluate(()=>typeof window.MTLocalSpeech?.Recognition)).toBe('function');
 });

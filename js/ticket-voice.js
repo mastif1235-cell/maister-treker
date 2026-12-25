@@ -984,6 +984,8 @@
   }
 
   function open(){
+    // Kept for isolated tests and legacy draft validation, not a production entry point.
+    if(typeof mtTicketVoiceEntryEnabled!=='function'||!mtTicketVoiceEntryEnabled())return;
     if(formTouchedByUser){
       syncFormToState();
       if(hasUnsavedChanges()){showToast('Спочатку збережіть або закрийте попередню чернетку');return;}
