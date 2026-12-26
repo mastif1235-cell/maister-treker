@@ -492,7 +492,7 @@ function fillFormFromState(){
   typeField.querySelector('[value="Імпорт"]').hidden = !imported;
   const incident=globalThis.MTTicketIncident?.is(calcState);
   const incidentOption=typeField.querySelector('[value="Масова аварія"]');
-  if(incidentOption){incidentOption.hidden=!incident;incidentOption.disabled=!incident;}
+  if(incidentOption){const available=incident||mtCanOfferIncidentType();incidentOption.hidden=!available;incidentOption.disabled=!available;}
   typeField.disabled = imported||incident;
   typeField.value = incident?'Масова аварія':calcState._voiceDirectoryOnly ? (calcState.type||'') : (calcState.type||'Підключення');
   mtCloseIncidentAddressMenus();
@@ -1375,6 +1375,65 @@ async function saveTicketFromForm(e){
 // An incident can be discarded by changing type only when it is a new,
 // genuinely empty draft. Read the live controls too: the draft autosave is
 // debounced, so a just-entered address or cause might not be in calcState yet.
+// Offer the fourth type for new, ordinary drafts too. A saved subscriber
+// ticket has its own history, money and synchronization identity: never
+// convert it into a group incident in place.
+function mtCanOfferIncidentType(){
+  return !mtHasEditingId()&&(calcState.id==null||calcState.id==='')&&!ticketUsesRawEditor(calcState)&&
+    !calcState._voiceDirectoryOnly&&['Підключення','Ремонт','Інше'].includes(calcState.type);
+}
+function mtCanEnterIncident(){
+  if(!mtCanOfferIncidentType()||naryadPendingCompletionId)return false;
+  const incompatible=['f_client','f_phone','f_mac','f_signalPreset','f_signalCustom','f_credRaw','f_contractManual',
+    'f_note','f_masterNote','f_otherNote','f_payment'];
+  if(incompatible.some(id=>String(document.getElementById(id)?.value||'').trim()))return false;
+  if(calcState.clientName||calcState.phone||calcState.login||calcState.password||calcState.contractNumber||
+    calcState.abonentNote||calcState.extraPhones?.length||calcState.content||calcState.sum||calcState.note||calcState.masterNote||
+    calcState.photo||calcState.photos?.length||calcState.tgPhotoFileId||calcState.tgPhotoFileIds?.length||
+    calcState.networkPointIds?.length||calcState.diagnosticHistory?.length||calcState.macAddress||calcState.signal||
+    calcState.presetWorks?.some(w=>w.checked)||calcState.cables?.some(c=>Number(c.meters)>0)||
+    calcState.additionalWork?.some(w=>w.desc||w.sum)||globalThis.MTCableMeter?.records(calcState).length||
+    globalThis.MTCableMeter?.pendingRecords(calcState).length||mtInvalidTicketNumbers().length)return false;
+  // The connection form preselects one catalog ONU; this is a default, not
+  // a paid item entered by the user. Never discard changed price/quantity.
+  const catalog=getEquipmentConfig();
+  if((calcState.equipment||[]).some(e=>e.checked&&!(calcState.type==='Підключення'&&isTicketOnuEquipment(e)&&
+    Number(e.qty??1)===1&&Number(e.consumption_qty??1)===1&&catalog.some(c=>c.id===e.id&&Number(c.price)===Number(e.price)))))return false;
+  if((!feeIsAutoDefault&&Number(calcState.baseCallFee||calcState.callFee))||(!tariffIsAutoDefault&&Number(document.getElementById('f_tariff').value)))return false;
+  return true;
+}
+function mtEnterIncidentFromOrdinary(){
+  const field=document.getElementById('f_type');
+  if(!mtCanEnterIncident()){
+    field.value=calcState.type;
+    showToast('Масова аварія доступна для нової заявки без даних абонента, робіт чи оплати.');
+    return false;
+  }
+  const value=id=>document.getElementById(id).value.trim();
+  const city=value('f_city'),pending={street:value('f_street'),house:value('f_house'),apartment:value('f_apartment')};
+  if(city.length>100||pending.street.length>100||pending.house.length>25||pending.apartment.length>25){
+    field.value=calcState.type;showToast('Адреса задовга для масової аварії. Скоротіть її.');return false;
+  }
+  // Keep the same editor session, date, photos/geo ownership and draft.
+  // The regular address becomes a visible pending first row, not a duplicate
+  // subscriber or silently discarded address.
+  field.value='Інше';
+  applyDefaultTypeTag();
+  calcState.massIncident={...MTTicketIncident.empty(),city};
+  calcState._incidentPending=pending;
+  for(const id of ['f_city','f_street','f_house','f_apartment'])document.getElementById(id).value='';
+  calcState.city=calcState.street=calcState.house=calcState.apartment=calcState.address='';
+  delete calcState.cityId;delete calcState.streetId;
+  field.value='Масова аварія';
+  mtFillIncidentEditor();
+  toggleTypeOtherField();updateCallFeeLabel();
+  feeIsAutoDefault=true;tariffIsAutoDefault=true;
+  applyDefaultCallFee();applyDefaultTariff();
+  formTouchedByUser=true;
+  saveDraftToLocalStorage();
+  mtRefreshIncidentTypeLock();
+  return false; // handled; do not run the ordinary-type handler again
+}
 function mtCanSwitchEmptyIncident(){
   if(!globalThis.MTTicketIncident?.is(calcState)||mtHasEditingId()||(calcState.id!=null&&calcState.id!=='')||calcState.cloudImported||naryadPendingCompletionId)return false;
   if(calcState.massIncident.rows.length||calcState.photo||calcState.photos?.length||calcState.tgPhotoFileId||calcState.tgPhotoFileIds?.length)return false;
@@ -1383,7 +1442,7 @@ function mtCanSwitchEmptyIncident(){
   if(fields.some(id=>String(document.getElementById(id)?.value||'').trim()))return false;
   // Hidden fields can contain a prefilled/recovered draft, rather than a
   // brand-new incident. Protect that information as well.
-  if(calcState.geoLink||calcState.geoLat!=null||calcState.geoLng!=null||calcState.networkPointIds?.length||calcState.diagnosticHistory?.length||
+  if(calcState.networkPointIds?.length||calcState.diagnosticHistory?.length||
     calcState.abonentNote||calcState.extraPhones?.length||calcState.content||calcState.sum||calcState.masterNote||calcState.note||
     calcState.equipment?.some(e=>e.checked)||calcState.presetWorks?.some(w=>w.checked)||
     calcState.cables?.some(c=>Number(c.meters)>0)||calcState.additionalWork?.some(w=>w.desc||w.sum)||
@@ -1397,8 +1456,8 @@ function mtRefreshIncidentTypeLock(){
   if(field)field.disabled=!mtCanSwitchEmptyIncident();
 }
 function mtHandleIncidentTypeChange(){
-  if(!globalThis.MTTicketIncident?.is(calcState))return true;
   const field=document.getElementById('f_type'),next=field.value;
+  if(!globalThis.MTTicketIncident?.is(calcState))return next==='Масова аварія'?mtEnterIncidentFromOrdinary():true;
   if(next==='Масова аварія')return false;
   if(!['Підключення','Ремонт','Інше'].includes(next)||!mtCanSwitchEmptyIncident()){
     field.value='Масова аварія';
@@ -1412,7 +1471,7 @@ function mtHandleIncidentTypeChange(){
   document.getElementById('f_otherNote').value='';
   mtCloseIncidentAddressMenus();
   const option=field.querySelector('[value="Масова аварія"]');
-  if(option){option.hidden=true;option.disabled=true;}
+  if(option){option.hidden=false;option.disabled=false;}
   field.disabled=false;
   return true;
 }
