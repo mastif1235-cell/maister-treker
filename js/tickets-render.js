@@ -1,6 +1,6 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9255';
+globalThis.MTTicketRendererRevision='runtime-9259';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
@@ -91,8 +91,9 @@ function ticketWorkContentPresentation(content){
 // вже показані один раз вище, а не в кожній заявці окремо.
 function renderTicketCard(t, opts={}){
   const isOther = t.type === 'Інше';
+  const incidentInProfile=opts.workOnly&&!!globalThis.MTTicketIncident?.is(t);
   const tagsHtml = (t.tags||[]).map(tag=>`<span class="chip">${escapeHtml(tag)}</span>`).join('');
-  const sub = isOther ? '' : [t.city, t.address].filter(Boolean).join(', '); // NEW: у шапці лишили тільки адресу — ім'я/телефон і так є в повному тексті нижче (Розгорнути)
+  const sub = isOther || opts.workOnly ? '' : [t.city, t.address].filter(Boolean).join(', '); // NEW: у шапці лишили тільки адресу — ім'я/телефон і так є в повному тексті нижче (Розгорнути)
   const signalText = isOther ? '' : formatOnuSignal(t.signal);
   const hasTechnicalDetails=!isOther&&!!(t.macAddress || signalText);
   const linkedPoints=isOther?[]:(typeof toolsNetworkPoints!=='undefined'?toolsNetworkPoints:[]).filter(point=>(Array.isArray(t.networkPointIds)?t.networkPointIds:[]).map(String).includes(String(point.id)));
@@ -130,7 +131,10 @@ function renderTicketCard(t, opts={}){
   // одного блоку tc-details, який розгортається кнопкою "▼ Розгорнути"
   return `
   <div class="ticket-card" data-id="${t.id}" data-workonly="${opts.workOnly ? '1' : '0'}">
-    <div class="tc-head">
+    ${opts.workOnly ? `<button type="button" class="tc-expand-btn abonent-ticket-summary" data-id="${t.id}" aria-expanded="false" aria-label="Розгорнути заявку">
+      <span class="abonent-ticket-main"><span class="tc-type">${escapeHtml(globalThis.MTTicketIncident?.is(t)?'🚨 Масова аварія':t.type||'Заявка')}</span><span class="tc-time">${escapeHtml(t.date)} ${escapeHtml(t.time||'')}</span></span>
+      <span class="abonent-ticket-right">${isOther?'':`<span class="tc-sum tabular">${fmtMoney(t.sum)}</span>`}<span aria-hidden="true" class="abonent-ticket-chevron"></span></span>
+    </button>` : `<div class="tc-head">
       <div style="flex:1; min-width:0;">
         <div class="tc-type">${dayNum ? `<span class="tc-num">${dayNum}</span>` : ''}${escapeHtml(globalThis.MTTicketIncident?.is(t)?'🚨 Масова аварія':t.type||'Заявка')}</div>
         ${sub ? `<div class="tc-sub">${escapeHtml(sub)}</div>` : ''}
@@ -139,15 +143,15 @@ function renderTicketCard(t, opts={}){
         <div class="tc-time">${escapeHtml(t.date)} ${escapeHtml(t.time||'')}</div>
         ${isOther ? '' : `<div class="tc-sum tabular">${fmtMoney(t.sum)}</div>`}
       </div>
-    </div>
-    ${isOther&&displayContent ? `<div class="tc-content tc-note-preview">${escapeHtml(displayContent.slice(0,160))}${displayContent.length>160?'…':''}</div>` : ''}
-    ${!isOther&&(syncBadge || tgBadge || photoBadge) ? `<div class="tc-status-row">${syncBadge}${tgBadge}${photoBadge}</div>` : ''}
-    ${!(isOther&&opts.expanded&&opts.suppressExpandToggle)&&(isOther || opts.workOnly || hasContent || materialPresentation.html || diagnosticHtml || hasTechnicalDetails || t.contractNumber || t.login || t.password || t.masterNote || (t.tags||[]).length || linkedPoints.length) ? `<button type="button" class="tc-expand-btn" data-id="${t.id}">${isOther&&opts.expanded?'▲ Згорнути':'▼ Розгорнути'}</button>` : ''}
-    <div class="tc-details${isOther&&opts.expanded?'':' tc-collapsed'}" id="tcc-${t.id}">
+    </div>`}
+    ${!opts.workOnly&&isOther&&displayContent ? `<div class="tc-content tc-note-preview">${escapeHtml(displayContent.slice(0,160))}${displayContent.length>160?'…':''}</div>` : ''}
+    ${(opts.workOnly||!isOther)&&(syncBadge || tgBadge || photoBadge) ? `<div class="tc-status-row">${syncBadge}${tgBadge}${photoBadge}</div>` : ''}
+    ${!opts.workOnly&&!(isOther&&opts.expanded&&opts.suppressExpandToggle)&&(isOther || opts.workOnly || hasContent || materialPresentation.html || diagnosticHtml || hasTechnicalDetails || t.contractNumber || t.login || t.password || t.masterNote || (t.tags||[]).length || linkedPoints.length) ? `<button type="button" class="tc-expand-btn" data-id="${t.id}">${isOther&&opts.expanded?'▲ Згорнути':'▼ Розгорнути'}</button>` : ''}
+    <div class="tc-details${!opts.workOnly&&isOther&&opts.expanded?'':' tc-collapsed'}" id="tcc-${t.id}">
       ${dispatcherFailureDetails(t)}
       ${(t.contractNumber && !isOther && !opts.workOnly) ? `<div class="tc-sub" style="color:var(--accent);">📄 № ${escapeHtml(t.contractNumber)}</div>` : ''}
       ${detailContent.before ? `<div class="tc-content">${escapeHtml(detailContent.before)}</div>` : ''}
-      ${isOther&&(syncBadge || tgBadge || photoBadge) ? `<div class="tc-status-row">${syncBadge}${tgBadge}${photoBadge}</div>` : ''}
+      ${!opts.workOnly&&isOther&&(syncBadge || tgBadge || photoBadge) ? `<div class="tc-status-row">${syncBadge}${tgBadge}${photoBadge}</div>` : ''}
       ${((t.macAddress || signalText) && !isOther && !opts.workOnly) ? `<div class="tc-tech" style="margin-top:8px; font-size:13.5px; line-height:1.55; color:var(--text-dim);">
         ${t.macAddress ? `<div>MAC: <span style="font-family:var(--mono);">${escapeHtml(t.macAddress)}</span></div>` : ''}
         ${signalText ? `<div>📶 Сигнал ONU: ${escapeHtml(normalizeOnuSignal(t.signal))} dBm</div>` : ''}
@@ -173,9 +177,9 @@ function renderTicketCard(t, opts={}){
         : isOther?'':`<button type="button" class="btn btn-sm goto-profile-btn" data-id="${t.id}" title="Перейти до профілю абонента">👤 В профіль</button>`}
       ${opts.workOnly ? '' : geoBtn}
       <button type="button" class="btn btn-sm share-ticket-btn" data-id="${t.id}">📤 Переслати</button>
-      ${opts.workOnly ? `<button type="button" class="btn btn-sm tg-dispatcher-btn" data-id="${t.id}" title="Надіслати диспетчеру через Telegram-бота">✈️ Диспетчеру</button>` : ''}
-      ${opts.workOnly ? `<button type="button" class="btn btn-sm copy-ticket-btn" data-id="${t.id}">📄 Копіювати</button>` : ''}
-      <button type="button" class="btn btn-sm btn-danger delete-ticket-btn" data-id="${t.id}">🗑️ Видалити</button>
+      ${opts.workOnly&&!incidentInProfile ? `<button type="button" class="btn btn-sm tg-dispatcher-btn" data-id="${t.id}" title="Надіслати диспетчеру через Telegram-бота">✈️ Диспетчеру</button>` : ''}
+      ${opts.workOnly&&!incidentInProfile ? `<button type="button" class="btn btn-sm copy-ticket-btn" data-id="${t.id}">📄 Копіювати</button>` : ''}
+      ${incidentInProfile?'':`<button type="button" class="btn btn-sm btn-danger delete-ticket-btn" data-id="${t.id}">🗑️ Видалити</button>`}
     </div>
   </div>`;
 }

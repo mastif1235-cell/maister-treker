@@ -24,7 +24,16 @@ function refreshTicketCardDom(id){
   });
   document.querySelectorAll(`.ticket-card[data-id="${id}"]`).forEach(el=>{
     const workOnly = el.dataset.workonly === '1'; // NEW: не втрачаємо режим "тільки робота" (профіль абонента) при фоновому оновленні
-    el.outerHTML = renderTicketCard(t, {workOnly});
+    if(workOnly&&el.querySelector('.abonent-ticket-summary[aria-expanded="true"]')){
+      const holder=document.createElement('div');
+      holder.innerHTML=renderTicketCard(t,{workOnly});
+      const next=holder.firstElementChild;
+      next.querySelector('.tc-details')?.classList.remove('tc-collapsed');
+      const summary=next.querySelector('.abonent-ticket-summary');
+      summary?.setAttribute('aria-expanded','true');
+      summary?.setAttribute('aria-label','Згорнути заявку');
+      el.replaceWith(next);
+    }else el.outerHTML = renderTicketCard(t, {workOnly});
   });
 }
 /* Ключ для сортування заявок за датою+часом (а не за порядком створення) —

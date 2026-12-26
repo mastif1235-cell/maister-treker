@@ -1,39 +1,71 @@
 /* ---- Пасивний рендеринг навігатора адресів і профілю абонента ----
    Будує дані та HTML без обробників, мережі або зміни стану. */
 
+// Mass incidents are references in history, never separate bills or subscriber records.
+function addrHistoryKey(value){
+  return String(value??'').normalize('NFC').trim().toLocaleLowerCase('uk')
+    .replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+}
+function addrIncidentRows(ticket){
+  if(!globalThis.MTTicketIncident?.is(ticket))return [];
+  const incident=MTTicketIncident.normalize(ticket.massIncident);
+  if(!incident.city)return [];
+  return incident.rows.map(row=>({city:incident.city,street:row.street,house:row.house,apartment:row.apartment}));
+}
 function buildAddressTree(order){
-  const tree = new Map(); // city -> Map(street -> Set(house))
-  tickets.forEach((t,index)=>{
-    const city = (t.city||'').trim();
-    const street = (t.street||'').trim();
+  const tree=new Map();
+  function add(city,street,house,index){
+    if(!city||!street)return;
     if(order){
-      if(order.level==='city')order.latest.set(city,index);
+      if(order.level==='city')order.latest.set(city,Math.max(order.latest.get(city)??-1,index));
       if(city===order.city){
-        if(order.level==='street')order.latest.set(street,index);
-        if(order.level==='house'&&street===order.street)order.latest.set((t.house||'').trim()||'(без номера)',index);
+        if(order.level==='street')order.latest.set(street,Math.max(order.latest.get(street)??-1,index));
+        if(order.level==='house'&&street===order.street)order.latest.set(house,Math.max(order.latest.get(house)??-1,index));
       }
     }
-    if(!city || !street) return;
-    if(!tree.has(city)) tree.set(city, new Map());
-    const streetsMap = tree.get(city);
-    if(!streetsMap.has(street)) streetsMap.set(street, new Set());
-    streetsMap.get(street).add((t.house||'').trim() || '(без номера)');
+    if(!tree.has(city))tree.set(city,new Map());
+    const streets=tree.get(city);
+    if(!streets.has(street))streets.set(street,new Set());
+    streets.get(street).add(house);
+  }
+  // Keep existing ordinary address spelling and grouping. Add incident-only
+  // addresses in a second pass, preferring unambiguous existing labels.
+  tickets.forEach((t,i)=>{
+    if(!globalThis.MTTicketIncident?.is(t))add((t.city||'').trim(),(t.street||'').trim(),(t.house||'').trim()||'(без номера)',i);
   });
+  const existing=(values,label)=>{
+    if(values.has(label))return label;
+    const matches=[...values.keys()].filter(v=>addrHistoryKey(v)===addrHistoryKey(label));
+    return matches.length===1?matches[0]:label;
+  };
+  tickets.forEach((t,i)=>addrIncidentRows(t).forEach(row=>{
+    const city=existing(tree,row.city),streets=tree.get(city)||new Map(),street=existing(streets,row.street);
+    const house=existing(streets.get(street)||new Set(),row.house);
+    add(city,street,house,i);
+  }));
   return tree;
 }
 
 function getApartmentGroupsForHouse(city, street, house){
-  const list = tickets.filter(t=>
-    (t.city||'').trim()===city &&
-    (t.street||'').trim()===street &&
-    ((t.house||'').trim() || '(без номера)')===house
-  );
-  const groups = new Map(); // apartmentKey -> [tickets]
-  list.forEach(t=>{
-    const key = ticketApartmentKey(t);
-    if(!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(t);
+  const groups=new Map();
+  const seen=new Map();
+  function add(key,t){
+    if(!groups.has(key)){groups.set(key,[]);seen.set(key,new Set());}
+    // Legacy records may have no ID: never collapse distinct records into "undefined".
+    const id=t.id==null||t.id===''?t:String(t.id);
+    if(!seen.get(key).has(id)){groups.get(key).push(t);seen.get(key).add(id);}
+  }
+  tickets.forEach(t=>{
+    if(globalThis.MTTicketIncident?.is(t))return;
+    if((t.city||'').trim()===city&&(t.street||'').trim()===street&&((t.house||'').trim()||'(без номера)')===house)
+      add(ticketApartmentKey(t),t);
   });
+  const matchAddress=row=>addrHistoryKey(row.city)===addrHistoryKey(city)&&addrHistoryKey(row.street)===addrHistoryKey(street)&&addrHistoryKey(row.house)===addrHistoryKey(house);
+  tickets.forEach(t=>addrIncidentRows(t).filter(matchAddress).forEach(row=>{
+    const key=ticketApartmentKey(row);
+    const matching=[...groups.keys()].filter(k=>addrHistoryKey(k)===addrHistoryKey(key));
+    add(groups.has(key)?key:matching.length===1?matching[0]:key,t);
+  }));
   return groups;
 }
 
@@ -56,7 +88,7 @@ function addrNavTitle(){
 }
 
 function addrProfileSummaryButtonHtml(list, addrLabel, dataAttrs){
-  const named = list.filter(t=>t.clientName || t.phone);
+  const named = list.filter(t=>!globalThis.MTTicketIncident?.is(t)&&(t.clientName || t.phone));
   const primary = named[0] || null;
   const name = primary && primary.clientName ? primary.clientName : 'Ім’я невідоме';
   const phone = primary && primary.phone ? primary.phone : '';
@@ -71,11 +103,12 @@ function addrProfileSummaryButtonHtml(list, addrLabel, dataAttrs){
     </button>`;
 }
 
-function addrAbonentProfileHtml(list, keySuffix=''){
+function addrAbonentProfileHtml(history, keySuffix='', ticketCardsHtml='', address={}){
+  const list=history.filter(t=>!globalThis.MTTicketIncident?.is(t));
   // NEW: шапка тепер завжди показується (адреса й кількість заявок відомі
   // завжди) — раніше вона повністю зникала, якщо жодна заявка ще не мала
   // заповненого ПІБ/телефону, що і виглядало як "профіль десь загубився".
-  const named = list.filter(t=>t.clientName || t.phone); // list вже відсортовано від новіших до старіших
+  const named = list.filter(t=>!globalThis.MTTicketIncident?.is(t)&&(t.clientName || t.phone)); // list вже відсортовано від новіших до старіших
   const primary = named[0] || null;
   const seen = primary ? new Set([`${primary.clientName||''}|${primary.phone||''}`]) : new Set();
   const others = [];
@@ -85,7 +118,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
   });
   // NEW: повна адреса — першим рядком у профілі, крупніше за ПІБ (адреса тут
   // головний орієнтир, ПІБ — другорядний підпис)
-  const first = list[0] || {};
+  const first = list[0] || address;
   const addrLine = [first.city, first.street, first.house ? `${first.house}` : '', first.apartment ? `кв. ${first.apartment}` : ''].filter(Boolean).join(', ');
   // NEW: фото абонента — не зберігаємо його додатково на телефоні "про
   // всяк випадок": кнопка підвантажує знімки лише за запитом (з локального
@@ -122,9 +155,10 @@ function addrAbonentProfileHtml(list, keySuffix=''){
   // NEW: додаткові телефони абонента (окрім основного) — рівня профілю, як
   // і решта полів; беремо з найсвіжішої заявки, де вони вказані.
   const extraPhonesTicket = list.find(t=>t.extraPhones && t.extraPhones.length);
-  const extraPhonesHtml = (extraPhonesTicket && extraPhonesTicket.extraPhones.length)
-    ? `<div style="margin-bottom:4px;">${extraPhonesTicket.extraPhones.map(p=>`<a href="tel:${escapeHtml(p)}" style="display:inline-block; margin-right:12px; color:var(--accent); text-decoration:none;">📞 ${escapeHtml(p)}</a>`).join('')}</div>`
-    : '';
+  const phones = [primary?.phone, ...(extraPhonesTicket?.extraPhones || [])].filter(Boolean);
+  const phonesHtml = phones.length
+    ? `<div class="abonent-phones">${phones.map(p=>`<a href="tel:${escapeHtml(p)}" class="abonent-phone">📞 ${escapeHtml(p)}</a>`).join('')}</div>`
+    : '<div class="abonent-name">📞 телефон не вказано</div>';
   // NEW: примітка про абонента (не про конкретний візит — та примітка
   // (masterNote) лишається в кожній заявці окремо) — теж рівня профілю.
   // Тепер має власну кнопку редагування — не треба заходити в повне
@@ -160,7 +194,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
       ${geoEditBtnHtml}
       ${mapPointBtnHtml}
     </div>`;
-  const diagnosticsHtml = typeof toolsProfileDiagnosticsHtml==='function' ? toolsProfileDiagnosticsHtml(list) : '';
+  const diagnosticsHtml = list.length&&typeof toolsProfileDiagnosticsHtml==='function' ? toolsProfileDiagnosticsHtml(list) : '';
   // NEW: редагування ПІБ/телефону/адреси/логіна/пароля/договору просто в
   // профілі — застосовується одразу до ВСІХ заявок за цією адресою (додає,
   // де не було, виправляє, де було). Дані пакуємо в один data-атрибут, щоб
@@ -182,27 +216,34 @@ function addrAbonentProfileHtml(list, keySuffix=''){
     clientName: editData.clientName, phone: editData.phone,
     login: editData.login, accountTicketKey: editData.accountTicketKey, contractNumber: editData.contractNumber
   };
+  const tabId = name=>`abonentTab-${name}${keySuffix}`;
+  const panelId = name=>`abonentPanel-${name}${keySuffix}`;
+  const tabs = [['tickets',`Заявки ${history.length}`],['data','Дані'],['diagnostics','Діагностика'],['photos',`Фото${photoEntries.length?' '+photoEntries.length:''}`]];
+  const tabHtml = tabs.map(([name,label])=>`<button type="button" class="btn abonent-tab${name==='tickets'?' active':''}" role="tab" id="${tabId(name)}" aria-selected="${name==='tickets'}" aria-controls="${panelId(name)}" data-abonent-tab="${name}">${escapeHtml(label)}</button>`).join('');
+  const panel = (name,html)=>`<section role="tabpanel" id="${panelId(name)}" aria-labelledby="${tabId(name)}" data-abonent-panel="${name}"${name==='tickets'?'':' hidden'}>${html}</section>`;
+  const extraWarning = others.length ? `<div class="abonent-warning">⚠️ Раніше тут також траплялось: ${others.map(o=>escapeHtml([o.clientName,o.phone].filter(Boolean).join(' · '))).join('; ')} — можливо, інший абонент</div>` : '';
   return `
     ${typeof toolsMapReturnButtonHtml==='function'?toolsMapReturnButtonHtml():''}
-    <div class="card abonent-profile-card" style="margin-bottom:12px; padding:14px;">
-      <div class="row between" style="align-items:flex-start; gap:8px;">
-        <div style="font-size:17px; font-weight:700; margin-bottom:4px;">📍 ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
-        <div style="display:flex; gap:6px; flex-shrink:0;">
-          <button type="button" class="btn btn-sm abonent-new-ticket-btn" data-prefill="${escapeHtml(JSON.stringify(newTicketPrefill))}" title="Створити заявку на цю адресу">➕</button>
-          <button type="button" class="btn btn-sm abonent-edit-btn" data-profile="${escapeHtml(JSON.stringify(editData))}" title="Редагувати дані абонента">✏️</button>
+    <div class="abonent-profile">
+      <div class="card abonent-profile-card">
+        <div class="abonent-heading">
+          <div class="abonent-address">📍 ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
+          ${list.length?`<button type="button" class="btn btn-sm abonent-edit-btn" data-profile="${escapeHtml(JSON.stringify(editData))}" title="Редагувати дані абонента" aria-label="Редагувати дані абонента">✏️</button>`:''}
         </div>
+        <div class="abonent-name">👤 ${escapeHtml(primary && primary.clientName ? primary.clientName : 'Ім’я невідоме')}</div>
+        ${phonesHtml}
+        ${extraWarning}
       </div>
-      <div style="font-size:13.5px; font-weight:600; color:var(--text-dim); margin-bottom:4px;">👤 ${escapeHtml(primary && primary.clientName ? primary.clientName : 'Ім’я невідоме')}</div>
-      ${primary && primary.phone ? `<a href="tel:${escapeHtml(primary.phone)}" style="display:inline-block; margin-bottom:4px; color:var(--accent); text-decoration:none;">📞 ${escapeHtml(primary.phone)}</a>` : `<div style="font-size:12.5px; color:var(--text-faint); margin-bottom:4px;">📞 телефон не вказано</div>`}
-      ${extraPhonesHtml}
-      ${acctHtml}
-      ${noteHtml}
-      ${actionBtnsHtml}
-      ${diagnosticsHtml}
-      ${photoBtnHtml}
-      <div style="font-size:12.5px; color:var(--text-dim); margin-top:8px;">🗓️ Заявок за цією адресою: ${list.length}</div>
-      ${others.length ? `<div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-2); border:1px dashed var(--text-dim); font-size:12.5px; color:var(--text-dim);">⚠️ Раніше тут також траплялось: ${others.map(o=>escapeHtml([o.clientName,o.phone].filter(Boolean).join(' · '))).join('; ')} — можливо, інший абонент</div>` : ''}
+      <div class="abonent-tabs" role="tablist" aria-label="Кабінет абонента">${tabHtml}</div>
+      <div class="abonent-panels">
+        ${panel('tickets',`<div class="ticket-list">${ticketCardsHtml}</div>`)}
+        ${panel('data',`<div class="card abonent-extra">${list.length?acctHtml+noteHtml+actionBtnsHtml:'Дані абонента ще не додані. Створіть звичайну заявку для цієї адреси.'}</div>`)}
+        ${panel('diagnostics',`<div class="card abonent-extra">${diagnosticsHtml||'<div class="empty-state">Діагностика недоступна</div>'}</div>`)}
+        ${panel('photos',`<div class="card abonent-extra">${photoBtnHtml}</div>`)}
+      </div>
+      <div class="abonent-footer"><button type="button" class="btn btn-accent btn-block abonent-new-ticket-btn" data-prefill="${escapeHtml(JSON.stringify(newTicketPrefill))}">＋ Нова заявка</button></div>
     </div>`;
+
 }
 
 function addrNavResultsAreaHtml(){
@@ -212,7 +253,7 @@ function addrNavResultsAreaHtml(){
   const latest=new Map();
   const tree=buildAddressTree({...addrNavState,latest});
   const byNewest=(a,b)=>latest.get(b)-latest.get(a);
-  let bodyHtml = addrNavBreadcrumbHtml();
+  let bodyHtml = addrNavState.level==='tickets' ? '' : addrNavBreadcrumbHtml();
 
   if(addrNavState.level==='city'){
     const cities = [...tree.keys()].filter(matches).sort(byNewest);
@@ -239,7 +280,7 @@ function addrNavResultsAreaHtml(){
     // профілів (не одразу картки), тап на профіль веде всередину до нього.
     const groups = getApartmentGroupsForHouse(addrNavState.city, addrNavState.street, addrNavState.house);
     const position=new Map(tickets.map((t,i)=>[t,i]));
-    const newest=list=>position.get(list[list.length-1]);
+    const newest=list=>Math.max(-1,...list.map(t=>position.get(t)??-1));
     const entries = [...groups.entries()].filter(([apartment])=>matches(apartment)).sort((a,b)=>{
       return newest(b[1])-newest(a[1]);
     });
@@ -252,14 +293,10 @@ function addrNavResultsAreaHtml(){
     // згори, а картки під ним — уже без дублювання цих даних, лише що робили.
     // Фільтруємо і за квартирою теж — інакше різні абоненти в одному будинку
     // змішувались би в один профіль.
-    const list = tickets.filter(t=>
-      (t.city||'').trim()===addrNavState.city &&
-      (t.street||'').trim()===addrNavState.street &&
-      ((t.house||'').trim() || '(без номера)')===addrNavState.house &&
-      ticketApartmentKey(t)===addrNavState.apartment
-    ).sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
+    const list = (getApartmentGroupsForHouse(addrNavState.city,addrNavState.street,addrNavState.house).get(addrNavState.apartment)||[])
+      .sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
     bodyHtml += list.length
-      ? addrAbonentProfileHtml(list) + `<div class="ticket-list">${list.map(t=>renderTicketCard(t, {workOnly:true})).join('')}</div>`
+      ? addrAbonentProfileHtml(list,'',list.map(t=>renderTicketCard(t,{workOnly:true})).join(''),{city:addrNavState.city,street:addrNavState.street,house:addrNavState.house==='(без номера)'?'':addrNavState.house,apartment:addrNavState.apartment==='(без кв.)'?'':addrNavState.apartment})
       : `<div class="empty-state" style="padding:24px 10px;">Заявок не знайдено</div>`;
   }
 

@@ -551,7 +551,8 @@ function openAddressNavigator(){
 
 
 function renderAddressNav(){
-  const title = addrNavTitle();
+  const isProfile = addrNavState.level==='tickets';
+  const title = isProfile ? 'Абонент' : addrNavTitle();
   const searchLabel = {
     city:'Пошук населеного пункту',
     street:'Пошук вулиці',
@@ -565,10 +566,10 @@ function renderAddressNav(){
       <input type="search" role="searchbox" name="mt-internal-profile-search" inputmode="search" id="addrNavSearchInput" placeholder="${searchLabel}" aria-label="${searchLabel}" value="${escapeHtml(addrNavSearchQuery)}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
       <button type="button" class="btn btn-icon" id="addrNavClearSearchBtn" title="Очистити пошук">✕</button>
     </div>
-    <div class="row address-nav-actions">${backButton}${checkerButton}</div>` : `${backButton}<div style="margin-bottom:12px;">${checkerButton}</div>`}
+    <div class="row address-nav-actions">${backButton}${checkerButton}</div>` : isProfile ? `<div class="row abonent-nav-actions">${backButton}${checkerButton}</div>` : `${backButton}<div style="margin-bottom:12px;">${checkerButton}</div>`}
     <div id="addrNavResultsArea">${addrNavResultsAreaHtml()}</div>`;
   openModal(title, topHtml, {
-    overlayClass:searchLabel?'address-nav-search-overlay':'',
+    overlayClass:searchLabel?'address-nav-search-overlay':isProfile?'abonent-profile-overlay':'',
     onClose:()=>{appNavigationDropPrefix('address-');appNavigationDrop('map-profile');if(typeof toolsClearMapReturnContext==='function')toolsClearMapReturnContext();closeModal();},
     onOpen:rootEl=>{if(searchLabel)positionFieldSheet();attachAddressNavHandlers(rootEl);}
   });
@@ -603,7 +604,27 @@ function attachAddressNavHandlers(rootEl){
   const naryadBtn = document.getElementById('openNaryadCheckerBtn');
   if(naryadBtn) naryadBtn.addEventListener('click', showNaryadChecker);
 
+  rootEl.addEventListener('keydown',e=>{
+    const tab=e.target.closest('[data-abonent-tab]');
+    if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    const tabs=[...tab.closest('[role="tablist"]').querySelectorAll('[data-abonent-tab]')];
+    const index=tabs.indexOf(tab), next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;
+    e.preventDefault();tabs[next].focus();tabs[next].click();
+  });
   rootEl.addEventListener('click', e=>{
+    const tab=e.target.closest('[data-abonent-tab]');
+    if(tab){
+      const profile=tab.closest('.abonent-profile');
+      if(!profile)return;
+      const target=tab.dataset.abonentTab;
+      profile.querySelectorAll('[data-abonent-tab]').forEach(btn=>{
+        const active=btn===tab;
+        btn.classList.toggle('active',active);
+        btn.setAttribute('aria-selected',String(active));
+      });
+      profile.querySelectorAll('[data-abonent-panel]').forEach(panel=>{panel.hidden=panel.dataset.abonentPanel!==target;});
+      return;
+    }
     const backToMapBtn=e.target.closest('.abonent-back-map-btn');
     if(backToMapBtn&&typeof toolsReturnFromProfileToMap==='function'){toolsReturnFromProfileToMap();return;}
     const crumb = e.target.closest('.addr-nav-crumb');
@@ -793,7 +814,10 @@ function attachAddressNavHandlers(rootEl){
       const contentEl = rootEl.querySelector('[id="tcc-'+id+'"]');
       if(!contentEl) return;
       const collapsed = contentEl.classList.toggle('tc-collapsed');
-      expBtn.textContent = collapsed ? '▼ Розгорнути' : '▲ Згорнути';
+      if(expBtn.classList.contains('abonent-ticket-summary')){
+        expBtn.setAttribute('aria-expanded',String(!collapsed));
+        expBtn.setAttribute('aria-label',collapsed?'Розгорнути заявку':'Згорнути заявку');
+      }else expBtn.textContent = collapsed ? '▼ Розгорнути' : '▲ Згорнути';
     }
   });
 }

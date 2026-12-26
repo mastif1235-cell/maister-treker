@@ -707,3 +707,42 @@ body.mt-background{background:var(--bg)}
 
 /* A daily export reminder must never cover the editor save button. It returns on leaving the editor. */
 body:has(#screen-calculator.active) #externalDailyBackupRoot{display:none}
+
+/* Абонент: окремі вкладки, компактна історія й дії лише розгорнутої заявки. */
+.abonent-profile-overlay .modal{height:min(94dvh,940px);max-height:94dvh;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));}
+.abonent-profile-overlay .modal-head{margin-bottom:4px}
+.abonent-profile-overlay #modalBody{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;padding:0;}
+.abonent-nav-actions{flex:none;gap:6px;margin:0 0 6px;}
+.abonent-nav-actions>.btn,.abonent-nav-actions>.app-back-btn{min-height:38px;margin:0;font-size:12px;}
+.abonent-nav-actions>#openNaryadCheckerBtn{flex:1;min-width:0;}
+.abonent-profile-overlay #addrNavResultsArea{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;}
+.abonent-profile{flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;}
+.abonent-profile .abonent-profile-card{flex:none;margin:0;padding:10px 12px;border:1px solid var(--border);}
+.abonent-heading{display:flex;align-items:flex-start;gap:8px;justify-content:space-between;}
+.abonent-address{font-size:16px;font-weight:750;line-height:1.35;min-width:0;overflow-wrap:anywhere;}
+.abonent-heading .btn{flex:0 0 44px;min-height:44px;padding:0;}
+.abonent-name{font-size:13px;color:var(--text-dim);overflow-wrap:anywhere;}
+.abonent-phones{display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;min-width:0;}
+.abonent-phone{display:inline-flex;min-width:0;max-width:100%;align-items:center;min-height:44px;color:var(--accent);font-size:16px;font-weight:700;text-decoration:none;overflow-wrap:anywhere;}
+.abonent-warning{font-size:12px;overflow-wrap:anywhere;color:var(--text-dim);padding:6px;border:1px dashed var(--border);border-radius:7px;margin:4px 0 0;max-height:64px;overflow:auto;}
+.abonent-tabs{flex:none;display:grid;grid-template-columns:1.15fr .78fr 1.2fr .82fr;gap:5px;}
+.abonent-tabs .btn{min-height:44px;height:auto;padding:5px 3px;min-width:0;white-space:normal;line-height:1.2;font-size:12px;overflow-wrap:anywhere;}
+.abonent-tabs .active{border-color:var(--accent);color:var(--accent);background:var(--surface-2);}
+.abonent-panels{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 1px;}
+.abonent-panels [hidden]{display:none!important;}
+.abonent-panels .ticket-list{gap:7px}
+.abonent-extra{margin:0;padding:10px 12px;min-width:0;overflow-wrap:anywhere;}
+.abonent-footer{flex:none;background:var(--surface);padding-top:2px;}
+.abonent-footer .btn{min-height:46px;font-size:15px;}
+.abonent-profile .ticket-card{padding:9px 11px;}
+.abonent-profile .ticket-card .abonent-ticket-summary{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;color:var(--text);margin:0;padding:0;}
+.abonent-ticket-main{display:flex;min-width:0;flex-direction:column;gap:3px;}
+.abonent-ticket-main .tc-type{overflow-wrap:anywhere;font-size:14px;}
+.abonent-ticket-right{display:flex;align-items:center;gap:10px;flex-shrink:0;}
+.abonent-ticket-right .tc-sum{font-size:15px;}
+.abonent-ticket-chevron{width:8px;height:8px;flex:none;border:solid var(--text-dim);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:2px;}
+.abonent-ticket-summary[aria-expanded="true"] .abonent-ticket-chevron{transform:rotate(225deg);}
+.abonent-profile .ticket-card .tc-status-row{gap:4px;margin-top:4px;}
+.abonent-profile .ticket-card .tc-sync-badge{font-size:11px;padding:2px 6px;}
+.abonent-profile .ticket-card .tc-details.tc-collapsed ~ .tc-actions{display:none;}
+@media(max-width:360px){.abonent-tabs .btn{font-size:11px;}.abonent-profile-overlay .modal{padding-inline:8px;}.abonent-profile .ticket-card .tc-sum{font-size:13px;}}

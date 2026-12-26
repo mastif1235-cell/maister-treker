@@ -9,4 +9,5 @@ for(const [level,field,first,second] of [['city','city','A','B'],['street','stre
  const html=c.addrNavResultsAreaHtml(),at=v=>html.indexOf('data-'+field+'="'+v+'"');
  assert.ok(at(first)>=0&&at(first)<at(second),level);
 }
+assert.equal(c.getApartmentGroupsForHouse('A','X','1').get('1').length,2);
 console.log('PASS latest insertion order across city, street, house and apartment');
