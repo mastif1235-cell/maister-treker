@@ -165,13 +165,14 @@ function mtCardUrl(value){
 
 function loadSettings(){
   const s = loadJSON('settings', null);
-  const base = {hourlyRate:150, tags:[...DEFAULT_TAGS], coworkers:[...DEFAULT_COWORKERS], cities:[], streets:{}, theme:'dark', scriptUrl:DEFAULT_SCRIPT_URL, shiftsScriptUrl:'', materials: DEFAULT_MATERIALS.map(m=>({...m})), workTypes: DEFAULT_WORK_TYPES.map(m=>({...m})), cableTypes: DEFAULT_CABLE_TYPES.map(c=>({...c})), defaultConnectFee:500, defaultRepairCallFee:300, freeRepairCallThreshold:800, defaultTariff:250, syncHmacSecret:'', dispatcherHmacSecret:'', syncResponseMode:'opaque', vizitkaUrl:mtCardUrl(), dogovorUrl:'', masters: DEFAULT_MASTERS.map(m=>({...m})), tgBotToken:'', tgBackupChatId:'', tgDispatcherChatId:'', tgDispatchers:[{name:'',chatId:''},{name:'',chatId:''}], tgMyChatId:'', quickDialContacts:[],
+  const base = {hourlyRate:150, tags:[...DEFAULT_TAGS], coworkers:[...DEFAULT_COWORKERS], cities:[], streets:{}, theme:'dark', winterThemeEnabled:false, scriptUrl:DEFAULT_SCRIPT_URL, shiftsScriptUrl:'', materials: DEFAULT_MATERIALS.map(m=>({...m})), workTypes: DEFAULT_WORK_TYPES.map(m=>({...m})), cableTypes: DEFAULT_CABLE_TYPES.map(c=>({...c})), defaultConnectFee:500, defaultRepairCallFee:300, freeRepairCallThreshold:800, defaultTariff:250, syncHmacSecret:'', dispatcherHmacSecret:'', syncResponseMode:'opaque', vizitkaUrl:mtCardUrl(), dogovorUrl:'', masters: DEFAULT_MASTERS.map(m=>({...m})), tgBotToken:'', tgBackupChatId:'', tgDispatcherChatId:'', tgDispatchers:[{name:'',chatId:''},{name:'',chatId:''}], tgMyChatId:'', quickDialContacts:[],
     // NEW: захист входу — пароль зберігається як SHA-256 хеш (не відкритим
     // текстом), відбиток пальця — через WebAuthn (credential id, сам ключ
     // керується браузером/ОС, у нас лежить лише посилання на нього)
     appLockEnabled:false, appLockPasswordHash:'', appLockBiometricEnabled:false, appLockCredentialId:'', mapMarkerPreset:'classic',mapMarkerPreferences:null,cableMeterHistory:[],cableMeterVoiceLanguage:'ru-RU'};
   const merged = migrateSyncSettingsV66(s, s ? Object.assign(base, s) : base);
   merged.vizitkaUrl=mtCardUrl(merged.vizitkaUrl);
+  merged.winterThemeEnabled=merged.winterThemeEnabled===true;
   if(!['ru-RU','uk-UA'].includes(merged.cableMeterVoiceLanguage))merged.cableMeterVoiceLanguage='ru-RU';
   if(!Object.prototype.hasOwnProperty.call(merged,'addressBook'))merged.addressBook=null;
   if(typeof merged.dispatcherReportEndpoint!=='string')merged.dispatcherReportEndpoint='';

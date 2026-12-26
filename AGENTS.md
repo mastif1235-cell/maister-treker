@@ -15,6 +15,7 @@
 - Бекапи: `js/backup-storage.js`, реєстр у `docs/STORAGE.md`; секрети: `js/settings-secrets-vault.js`.
 - Карти: `js/map-marker-renderer.js`, `js/offline-map-storage.js`, `js/offline-map-download-core.js`, `docs/OFFLINE_MAP_DOWNLOAD.md`; зберігай MapLibre та Leaflet fallback.
 - AI: `mcp/`, `docs/AI-PROVIDERS.md`; зовнішні інтеграції — опційні, звичайна робота не залежить від AI чи мережі.
+- Тема інтерфейсу: `js/settings-render.js`, `js/settings-domain.js`, `styles.css`. Новорічна тема опціональна (settings.winterThemeEnabled); не змінює попередню світлу/темну тему; декор не перехоплює дотики.
 - PWA: `sw.js`, `manifest.json`, `runtime-proof.json`; зміни runtime повинні узгоджувати shell, кеш, хеші й версію. `tests/`, `package.json`, `scripts/run-unit-tests.cjs` — локальні перевірки.
 
 ## Обмеження та перевірки

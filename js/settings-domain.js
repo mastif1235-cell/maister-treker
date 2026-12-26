@@ -60,6 +60,17 @@ function bindSettingsScreen(){
     settings.theme = e.target.checked ? 'dark' : 'light';
     saveSettings(); applyTheme();
   });
+  document.getElementById('winterThemeSwitch')?.addEventListener('change',e=>{
+    const prior=settings.winterThemeEnabled;
+    settings.winterThemeEnabled=e.target.checked===true;
+    try{
+      if(saveSettings()===false)throw Error('storage');
+    }catch(_error){
+      settings.winterThemeEnabled=prior;
+      showToast('Не вдалося зберегти тему.');
+    }
+    applyTheme();
+  });
   // NEW: захист входу
   document.getElementById('appLockToggle').addEventListener('change', async e=>{
     if(e.target.checked){

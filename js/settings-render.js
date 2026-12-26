@@ -31,7 +31,7 @@ function renderSettingsScreen(){
   document.getElementById('appVersionLabel').textContent = `Версія застосунку: ${APP_VERSION}`;
   document.getElementById('hourlyRateInput').value = settings.hourlyRate;
   renderDeletedTicketsList();
-  document.getElementById('themeSwitch').checked = settings.theme==='dark';
+  renderThemeSettings();
   // NEW: стан захисту входу
   document.getElementById('appLockToggle').checked = !!settings.appLockEnabled;
   document.getElementById('appLockStatusDesc').textContent = settings.appLockEnabled ? 'Увімкнено' : 'Вимкнено';
@@ -213,10 +213,22 @@ function renderCableMgmtList(){
     </div>`).join('');
 }
 
+function renderThemeSettings(){
+  const normal=document.getElementById('themeSwitch');
+  const winter=document.getElementById('winterThemeSwitch');
+  if(normal){normal.checked=settings.theme==='dark';normal.disabled=settings.winterThemeEnabled===true;}
+  if(winter)winter.checked=settings.winterThemeEnabled===true;
+}
+
 function applyTheme(){
-  document.documentElement.setAttribute('data-theme', settings.theme);
+  const winter=settings.winterThemeEnabled===true;
+  const root=document.documentElement;
+  root.setAttribute('data-theme', winter?'dark':settings.theme);
+  if(winter)root.setAttribute('data-holiday','winter');
+  else root.removeAttribute('data-holiday');
   const meta = document.querySelector('meta[name="theme-color"]');
-  if(meta) meta.setAttribute('content', settings.theme==='dark' ? '#14181C' : '#EEF1F3');
+  if(meta) meta.setAttribute('content', winter?'#102A41':settings.theme==='dark'?'#14181C':'#EEF1F3');
+  renderThemeSettings();
 }
 
 /* ---- Навігаційний центр налаштувань ----
