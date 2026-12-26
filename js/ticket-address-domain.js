@@ -1,6 +1,101 @@
 'use strict';
 
 // Ticket address navigation and naryad workflows. Loaded after app.js.
+// Dispatcher orders are free-form. Never borrow subscriber data from an old
+// ticket, invent a street, or use the first of several different numbers.
+// Only the pasted note and independently unambiguous fields are prefills.
+function naryadPrefill(rawText, directorySettings={}){
+  const masterNote=String(rawText??'');
+  const result=masterNote?{masterNote}:{};
+  const original=masterNote.normalize('NFC').replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/[\u00a0\u202f]/g,' ');
+  // Ordinary, +380, +38 (0XX), legacy 80, spaces/dots/dashes. Do not
+  // combine numbers across lines; mask matched spans before reading addresses.
+  const phones=new Set();
+  const phoneRe=/(?<![\d+])(?:(?:\+?3[ \t.-]*8|8)[ \t.-]*)?\(?[ \t]*0[ \t.-]*\d{2}[ \t]*\)?[ \t.-]*\d{3}[ \t.-]*\d{2}[ \t.-]*\d{2}(?!\d)/gu;
+  const addressText=original.replace(phoneRe,(value,offset)=>{
+    const preceding=original.slice(Math.max(0,offset-70),offset);
+    const accountLabel=/(?:^|[^\p{L}])(?:л\.?[ \t]*с\.?|о\.?[ \t]*р\.?|(?:лицевой|особовий)[ \t]+(?:сч[её]т|рахунок)|(?:номер[ \t]+)?догов[оі]р(?:а|у)?|id|акаунт|лог[іи]н)[ \t:№#=.-]*$/iu;
+    if(!accountLabel.test(preceding)) phones.add(phoneDigitsToMask(value));
+    return '#'.repeat(value.length);
+  });
+  if(phones.size===1)result.phone=[...phones][0];
+  // Use only active directory labels and explicit aliases. When an older
+  // installation has no identity book, use its local city/street lists.
+  const fold=s=>String(s??'').normalize('NFC').trim().toLocaleLowerCase('uk').replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+  const escapeReg=s=>s.replace(/[.*+?^\${}()|[\]\\]/g,'\\$&');
+  let cities,streetsFor;
+  let book=null;
+  if(directorySettings.addressBook&&typeof MTAddressBook!=='undefined'){
+    try{book=MTAddressBook.validate(directorySettings.addressBook);}catch(_){}
+  }
+  if(book){
+    cities=book.cities.filter(c=>c.active);
+    streetsFor=city=>book.streets.filter(s=>s.active&&s.cityId===city.id);
+  }else{
+    const labels=[...(Array.isArray(directorySettings.cities)?directorySettings.cities:[]),...Object.keys(directorySettings.streets||{})];
+    const rows=values=>[...new Map(values.filter(v=>typeof v==='string'&&v.trim()).map(v=>[fold(v),{id:fold(v),name:v.trim(),aliases:[]}])).values()];
+    cities=rows(labels);
+    streetsFor=city=>rows(Object.entries(directorySettings.streets||{}).filter(([name])=>fold(name)===city.id).flatMap(([,values])=>Array.isArray(values)?values:[]));
+  }
+  const streetName=s=>fold(s).replace(/^(?:(?:вул(?:иця)?|ул(?:ица)?|просп(?:ект)?|пр[-.]?т|пров(?:улок)?|пер(?:еулок)?|бульв(?:ар)?|бул|шосе|шоссе|пл(?:оща|ощадь)?)[.\s]+)+/u,'');
+  // Find full labels, not fuzzy/surname-only matches. A contained shorter
+  // label (e.g. «Миколаївка» inside «Миколаївка 1») loses to its full label;
+  // distinct matches or aliases of different identities are ambiguous.
+  const choose=(rows,label)=>{
+    const hits=[];
+    for(const row of rows){
+      for(const name of new Set([row.name,...(row.aliases||[])].map(label))){
+        if(!name)continue;
+        const expr=new RegExp('(?<![\\p{L}\\p{N}])'+escapeReg(name).replace(/ +/g,'[ \\t]+')+'(?![\\p{L}\\p{N}])','giu');
+        for(const m of addressText.matchAll(expr))hits.push({row,start:m.index,end:m.index+m[0].length});
+      }
+    }
+    const longest=hits.filter(h=>!hits.some(x=>x.start<=h.start&&x.end>=h.end&&(x.start<h.start||x.end>h.end)));
+    const ids=new Set(longest.map(h=>h.row.id));
+    return ids.size===1?{row:longest[0].row,hits:longest}:null;
+  };
+  const city=choose(cities,fold);
+  if(city){
+    result.city=city.row.name;
+    const street=choose(streetsFor(city.row),streetName);
+    if(street){
+      result.street=street.row.name;
+      // A house next to the whole street label, or an explicit house field.
+      // Keep slash numbers (2/14), suffix letters and separately marked flats.
+      const housePattern='(\\d{1,4}(?:[\\p{L}]|[ \\t]+[А-ЯІЇЄҐA-Z](?![\\p{L}\\p{N}]))?(?:[/-]\\d{1,4}[\\p{L}]?)?)(?![\\p{L}\\p{N}/-])';
+      const houses=new Set();
+      const normalizeHouse=s=>s.replace(/[ \t]/g,'').toLocaleUpperCase('uk');
+      function addHouse(match,tail){
+        // A separated lowercase letter may be a conjunction («12 а не 13»),
+        // and an adjacent amount/unit is not a reliable house number.
+        if(!match||/[ \t]\p{Ll}$/u.test(match[1])||/^[ \t]*(?:грн|метр(?:ів|ы|ов)?|м\b|uah)(?!\p{L})/iu.test(tail))return;
+        houses.add(normalizeHouse(match[1]));
+      }
+      for(const hit of street.hits){
+        const after=addressText.slice(hit.end);
+        const match=after.match(new RegExp('^[ \\t,]*(?:(?:буд(?:инок)?|дом|д)\\.?[ \\t]*[:№]?[ \\t]*|№[ \\t]*)?'+housePattern,'iu'));
+        addHouse(match,match?after.slice(match[0].length):'');
+      }
+      const explicitHouse=new RegExp('(?<![\\p{L}\\p{N}])(?:буд(?:инок)?|дом|д)\\.?[ \\t]*[:№]?[ \\t]*'+housePattern,'giu');
+      for(const m of addressText.matchAll(explicitHouse))addHouse(m,addressText.slice(m.index+m[0].length));
+      if(houses.size===1){
+        result.house=[...houses][0];
+        const flats=new Set();
+        for(const m of addressText.matchAll(/(?<![\p{L}\p{N}])(?:кв(?:артира)?|апартаменти)\.?[ \t]*[:№]?[ \t]*(\d{1,4}[\p{L}]?)(?![\p{L}\p{N}\/-])/giu))flats.add(m[1].toLocaleUpperCase('uk'));
+        if(flats.size===1)result.apartment=[...flats][0];
+      }
+    }
+  }
+  // A name is safe only when explicitly marked and bounded (not a fault
+  // description or a surname that also happens to be a street).
+  const names=new Set();
+  for(const m of original.matchAll(/(?<![\p{L}])(?:ПІБ|ФИО|Ф\.І\.О\.?|ПІП|абонент|кл[іи]єнт|клиент)[ \t]*[:=][ \t]*([\p{L}][\p{L}'-]+(?:[ \t]+[\p{L}][\p{L}'-]+){1,2})(?=[ \t]*(?:$|[\n\r,;()]))/gimu)){
+    names.add(m[1].replace(/[ \t]+/g,' ').trim());
+  }
+  if(names.size===1)result.clientName=[...names][0];
+  return result;
+}
+
 function findNaryadMatches(rawText){
   const phoneKeys = extractPhoneCandidatesFromText(rawText);
   const naryadTokens = new Set(extractAddressTokens(rawText));
@@ -230,9 +325,7 @@ function showNaryadQueue(date,all=false){
         if(!n) return;
         // Позначку "виконано" ставимо після збереження заявки, а не тут:
         // форму можна закрити без збереження, і тоді наряд має лишитися в черзі.
-        const prefill = {masterNote: n.text};
-        const phoneMatch = extractPhoneFromText(n.text);
-        if(phoneMatch) prefill.phone = phoneDigitsToMask(phoneMatch);
+        const prefill = naryadPrefill(n.text, settings);
         showTicketTypePicker(type=> startNewTicketFlow(type, prefill, null, n.id), ()=> showNaryadQueue(viewDate));
       }
     });
@@ -425,22 +518,11 @@ function showNaryadChecker(){
       const btn = e.target.closest('.open-address-btn');
       if(btn){ openAddressForTicket(btn.dataset.id); }
     });
-    // NEW: створити заявку прямо звідси, не виходячи в загальний список —
-    // вставлений текст наряду переносимо в зміст заявки, а якщо в тексті
-    // знайшовся номер телефону — підставляємо і його. Тип обирається кнопкою,
-    // окремий пікер тут не потрібен, бо диспетчер завжди каже, підключення це
-    // чи ремонт.
+    // Same conservative offline prefill as the queue. The entire pasted order
+    // is private masterNote, never a public dispatcher note.
     const startFromNaryad = type=>{
       const rawText = document.getElementById('naryadInput').value.trim();
-      const prefill = {};
-      // NEW: те саме виправлення, що й вище — текст наряду в masterNote
-      // (приватна примітка "🔒 Тільки для вас", ніколи не летить диспетчеру),
-      // а не в note (яке потрапляє в текст заявки для диспетчера) чи в
-      // content (перезаписувався і губився).
-      if(rawText) prefill.masterNote = rawText;
-      const phoneMatch = extractPhoneFromText(rawText);
-      if(phoneMatch) prefill.phone = phoneDigitsToMask(phoneMatch);
-      startNewTicketFlow(type, prefill, {...addrNavState});
+      startNewTicketFlow(type,naryadPrefill(rawText,settings),{...addrNavState});
     };
     document.getElementById('naryadNewConnectBtn').addEventListener('click', ()=> startFromNaryad('Підключення'));
     document.getElementById('naryadNewRepairBtn').addEventListener('click', ()=> startFromNaryad('Ремонт'));
@@ -527,7 +609,7 @@ function showTicketTypePicker(onPick, onCancel, {voice=false}={}){
 // заявка, а не редагування наявної.
 function startNewTicketFlow(type, prefill, returnState, naryadIdToComplete){
   closeModal(); // на випадок, якщо запуск стався з модалки пошуку/профілю
-  resetCalcForm(formatDate(new Date()), type==='Масова аварія'?{type:'Інше',massIncident:MTTicketIncident.empty()}:Object.assign({type}, prefill||{}));
+  resetCalcForm(formatDate(new Date()), type==='Масова аварія'?{type:'Інше',massIncident:MTTicketIncident.empty(),masterNote:prefill?.masterNote||''}:Object.assign({type}, prefill||{}));
   naryadPendingCompletionId = naryadIdToComplete || null;
   if(returnState){
     editReturnAddrState = {...returnState};

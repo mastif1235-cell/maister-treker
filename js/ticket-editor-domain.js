@@ -555,6 +555,7 @@ function fillFormFromState(){
   renderGeoBadge();
   if(typeof toolsRenderTicketNetworkLinks==='function')toolsRenderTicketNetworkLinks();
   computeTotal();
+  mtRefreshIncidentTypeLock();
 }
 
 function updateOnuSignalCustomVisibility(focusCustom=false){
@@ -1371,6 +1372,50 @@ async function saveTicketFromForm(e){
 }
 
 /* UI for the opt-in incident editor. Existing tickets are read-only links. */
+// An incident can be discarded by changing type only when it is a new,
+// genuinely empty draft. Read the live controls too: the draft autosave is
+// debounced, so a just-entered address or cause might not be in calcState yet.
+function mtCanSwitchEmptyIncident(){
+  if(!globalThis.MTTicketIncident?.is(calcState)||mtHasEditingId()||(calcState.id!=null&&calcState.id!=='')||calcState.cloudImported||naryadPendingCompletionId)return false;
+  if(calcState.massIncident.rows.length||calcState.photo||calcState.photos?.length||calcState.tgPhotoFileId||calcState.tgPhotoFileIds?.length)return false;
+  const fields=['incidentCity','incidentCause','incidentWork','incidentStreet','incidentHouse','incidentFlat',
+    'f_city','f_street','f_house','f_apartment','f_client','f_phone','f_mac','f_signalPreset','f_signalCustom','f_credRaw','f_contractManual','f_note','f_masterNote','f_payment'];
+  if(fields.some(id=>String(document.getElementById(id)?.value||'').trim()))return false;
+  // Hidden fields can contain a prefilled/recovered draft, rather than a
+  // brand-new incident. Protect that information as well.
+  if(calcState.geoLink||calcState.geoLat!=null||calcState.geoLng!=null||calcState.networkPointIds?.length||calcState.diagnosticHistory?.length||
+    calcState.abonentNote||calcState.extraPhones?.length||calcState.content||calcState.sum||calcState.masterNote||calcState.note||
+    calcState.equipment?.some(e=>e.checked)||calcState.presetWorks?.some(w=>w.checked)||
+    calcState.cables?.some(c=>Number(c.meters)>0)||calcState.additionalWork?.some(w=>w.desc||w.sum)||
+    globalThis.MTCableMeter?.records(calcState).length||globalThis.MTCableMeter?.pendingRecords(calcState).length)return false;
+  const note=String(document.getElementById('f_otherNote')?.value||'').trim();
+  return !note||note===MTTicketIncident.note(MTTicketIncident.empty());
+}
+function mtRefreshIncidentTypeLock(){
+  if(!globalThis.MTTicketIncident?.is(calcState))return;
+  const field=document.getElementById('f_type');
+  if(field)field.disabled=!mtCanSwitchEmptyIncident();
+}
+function mtHandleIncidentTypeChange(){
+  if(!globalThis.MTTicketIncident?.is(calcState))return true;
+  const field=document.getElementById('f_type'),next=field.value;
+  if(next==='Масова аварія')return false;
+  if(!['Підключення','Ремонт','Інше'].includes(next)||!mtCanSwitchEmptyIncident()){
+    field.value='Масова аварія';
+    mtRefreshIncidentTypeLock();
+    showToast('Змінити тип можна лише в новій порожній аварії.');
+    return false;
+  }
+  delete calcState.massIncident;
+  delete calcState._incidentPending;
+  calcState.otherNote='';
+  document.getElementById('f_otherNote').value='';
+  mtCloseIncidentAddressMenus();
+  const option=field.querySelector('[value="Масова аварія"]');
+  if(option){option.hidden=true;option.disabled=true;}
+  field.disabled=false;
+  return true;
+}
 function mtSyncIncidentEditor(){
   const a=MTTicketIncident.normalize(calcState.massIncident);
   const v=id=>document.getElementById(id)?.value||'';
@@ -1381,6 +1426,7 @@ function mtSyncIncidentEditor(){
   // No primary subscriber address: avoid populating an unrelated abonent profile.
   calcState.city='';calcState.address='';calcState.street='';calcState.house='';calcState.apartment='';
   delete calcState.cityId;delete calcState.streetId;
+  mtRefreshIncidentTypeLock();
 }
 function mtRenderIncidentRows(){
   const a=calcState.massIncident,root=document.getElementById('incidentRows');
@@ -1401,6 +1447,7 @@ function mtRenderIncidentRows(){
     line.append(text,status,remove);root.append(line);
   });
   if(!total){const hint=document.createElement('div');hint.className='ticket-voice-hint';hint.textContent='Адрес поки немає.';root.append(hint);}
+  mtRefreshIncidentTypeLock();
 }
 function mtIncidentAdd(raw,id){
   if(!mtIncidentChooseCity()){showToast('Оберіть населений пункт з довідника.');return false;}
@@ -1429,7 +1476,7 @@ function mtFillIncidentEditor(){
   $('incidentAdd').classList.toggle('hidden',!Object.values(pending).some(Boolean));
   $('incidentLinkSearch').value='';
   $('incidentShowAdd').onclick=()=>{if(!mtIncidentChooseCity()){showToast('Спочатку оберіть місто з довідника.');$('incidentCity').focus();mtRenderIncidentAddressMenu('city');return;}$('incidentAdd').classList.remove('hidden');$('incidentStreet').focus();};
-  $('incidentCancelAdd').onclick=()=>{mtCloseIncidentAddressMenus();for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;};
+  $('incidentCancelAdd').onclick=()=>{mtCloseIncidentAddressMenus();for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;mtRefreshIncidentTypeLock();};
   $('incidentAddManual').onclick=async()=>{
     if(!mtIncidentChooseCity()){showToast('Оберіть населений пункт з довідника.');return;}
     const street=$('incidentStreet').value.trim(),house=$('incidentHouse').value.trim(),apartment=$('incidentFlat').value.trim();

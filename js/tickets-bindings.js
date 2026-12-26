@@ -206,8 +206,8 @@ function bindCalculatorScreen(){
   // NEW: будь-яка реальна взаємодія з полями форми (а не автопідстановка з
   // наряду/профілю) позначає форму як "торкнуту руками" — від цього залежить,
   // чи вважати її чернеткою (див. formTouchedByUser і saveDraftToLocalStorage)
-  document.getElementById('calcForm').addEventListener('input', ()=>{ formTouchedByUser = true; });
-  document.getElementById('calcForm').addEventListener('change', ()=>{ formTouchedByUser = true; });
+  document.getElementById('calcForm').addEventListener('input', ()=>{ formTouchedByUser = true; mtRefreshIncidentTypeLock(); });
+  document.getElementById('calcForm').addEventListener('change', ()=>{ formTouchedByUser = true; mtRefreshIncidentTypeLock(); });
   document.getElementById('calcForm').addEventListener('click', event=>{
     if(event.target.closest('.mixed-item-toggle,.photo-remove,.aw-remove,[data-calctag],[data-master-letter],[data-address-suggestion]')) formTouchedByUser = true;
   });
@@ -232,7 +232,7 @@ function bindCalculatorScreen(){
     renderMixedPaymentItems();
   });
   document.getElementById('f_phone').addEventListener('input', formatPhoneInput);
-  document.getElementById('f_type').addEventListener('change', ()=>{ applyDefaultTypeTag(); toggleTypeOtherField(); updateCallFeeLabel(); applyDefaultCallFee(); applyDefaultTariff(); });
+  document.getElementById('f_type').addEventListener('change', ()=>{ if(!mtHandleIncidentTypeChange())return; applyDefaultTypeTag(); toggleTypeOtherField(); updateCallFeeLabel(); applyDefaultCallFee(); applyDefaultTariff(); });
   document.getElementById('f_signalPreset').addEventListener('change', ()=> updateOnuSignalCustomVisibility(true));
   // NEW: при зміні міста — одразу підвантажуємо підказки вулиць саме для цього міста
   // NEW: підказка клієнта за адресою — якщо на цю ж адресу вже була заявка,
@@ -471,14 +471,14 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     const file = e.target.files && e.target.files[0];
     if(file){
       if((calcState.photos||[]).length >= 3) showToast('Максимум 3 фото на заявку');
-      else handlePhotoFile(file);
+      else handlePhotoFile(file,mtRefreshIncidentTypeLock);
     }
     e.target.value = '';
   });
   if(f_photoInputEl) f_photoInputEl.addEventListener('change', e=>{
     const files = Array.from(e.target.files || []);
     const remaining = 3 - (calcState.photos||[]).length;
-    files.slice(0, remaining).forEach(handlePhotoFile);
+    files.slice(0, remaining).forEach(file=>handlePhotoFile(file,mtRefreshIncidentTypeLock));
     if(files.length > remaining && remaining>0) showToast(`Додано лише ${remaining} з ${files.length} — максимум 3 фото на заявку`);
     else if(remaining<=0 && files.length) showToast('Максимум 3 фото на заявку');
     e.target.value = '';
@@ -506,6 +506,7 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     calcState.photos.splice(idx, 1);
     calcState.photo = calcState.photos[0] || null; // NEW: перше фото — і далі дублюється у старе поле photo
     renderPhotoPreview();
+    mtRefreshIncidentTypeLock();
   });
   document.getElementById('macScanBtn').addEventListener('click', startMacScan);
   document.getElementById('macScanCloseBtn').addEventListener('click', stopMacScan);

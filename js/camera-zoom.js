@@ -260,6 +260,7 @@
           const id = session.track.getSettings().deviceId;
           const remember = id && id === session.userSelectedId;
           handlePhotoFile(new File([blob], 'camera.jpg', {type: 'image/jpeg'}), () => {
+            if(typeof mtRefreshIncidentTypeLock==='function')mtRefreshIncidentTypeLock();
             if (remember) {
               try { localStorage.setItem(preferenceKey, id); }
               catch (_error) { /* The photo is already attached. */ }

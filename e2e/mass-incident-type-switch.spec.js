@@ -1,0 +1,88 @@
+'use strict';
+const {test,expect,gotoApp}=require('./app-test');
+async function start(page,appEnv){
+  await page.addInitScript(()=>{if(!localStorage.getItem('settings'))localStorage.setItem('settings',JSON.stringify({cities:['Тестове місто'],streets:{'Тестове місто':['Тестова']}}));});
+  const errors=await gotoApp(page,appEnv.url);
+  await page.locator('#addTicketFab').click();
+  await page.locator('[data-type="Масова аварія"]').click();
+  await expect(page.locator('#f_type')).toBeEnabled();
+  await expect(page.locator('#incidentWrap')).toBeVisible();
+  return errors;
+}
+test('empty mass draft can become repair without closing editor',async({page,appEnv,context})=>{
+  const errors=await start(page,appEnv);
+  const [date,time]=await Promise.all(['#f_date','#f_time'].map(id=>page.locator(id).inputValue()));
+  await context.setOffline(true);
+  await page.locator('#f_type').selectOption('Ремонт');
+  await expect(page.locator('#incidentWrap')).toBeHidden();
+  await expect(page.locator('#f_city')).toBeVisible();
+  await expect(page.locator('#f_date')).toHaveValue(date);
+  await expect(page.locator('#f_time')).toHaveValue(time);
+  expect(await page.evaluate(()=>({type:calcState.type,hasMass:Object.hasOwn(calcState,'massIncident'),hasPending:Object.hasOwn(calcState,'_incidentPending')}))).toEqual({type:'Ремонт',hasMass:false,hasPending:false});
+  await page.locator('#f_city').fill('Тестове місто');
+  await page.locator('#f_street').fill('Тестова');
+  await page.locator('#f_house').fill('77');
+  await page.locator('#f_payment').selectOption('Безкоштовно');
+  await page.locator('#saveTicketBtn').click();
+  await expect(page.locator('#screen-tickets')).toBeVisible({timeout:20000});
+  const t=await page.evaluate(()=>tickets.find(t=>t.house==='77'));
+  expect(t.type).toBe('Ремонт');expect(t.massIncident).toBeUndefined();expect(errors).toEqual([]);
+});
+test('empty mass draft can become ordinary Other, no residual incident note',async({page,appEnv})=>{
+  await start(page,appEnv);
+  await page.evaluate(()=>{formTouchedByUser=true;saveDraftToLocalStorage();});
+  await page.locator('#f_type').selectOption('Інше');
+  await expect(page.locator('#otherNoteWrap')).toBeVisible();
+  await expect(page.locator('#f_otherNote')).toHaveValue('');
+  await expect(page.locator('#incidentWrap')).toBeHidden();
+  await page.locator('#f_otherNote').fill('Тестова звичайна примітка після аварії');
+  await page.locator('#saveTicketBtn').click();
+  await expect(page.locator('#screen-tickets')).toBeVisible({timeout:20000});
+  const t=await page.evaluate(()=>tickets.find(t=>t.otherNote==='Тестова звичайна примітка після аварії'));
+  expect(t.type).toBe('Інше');expect(t.massIncident).toBeUndefined();
+});
+test('current inputs, linked addresses, photo and saved incident prevent conversion',async({page,appEnv})=>{
+  await start(page,appEnv);
+  const type=page.locator('#f_type');
+  await page.locator('#incidentCause').fill('Тестова причина');
+  await expect(type).toBeDisabled();
+  // Even if a synthetic change bypasses the disabled control, state is protected.
+  await page.evaluate(()=>{const f=document.getElementById('f_type');f.value='Ремонт';f.dispatchEvent(new Event('change',{bubbles:true}));});
+  await expect(type).toHaveValue('Масова аварія');
+  await expect(page.locator('#incidentCause')).toHaveValue('Тестова причина');
+  await page.locator('#incidentCause').fill('');
+  await expect(type).toBeEnabled();
+  await page.locator('#incidentWork').fill('Тестові роботи');
+  await expect(type).toBeDisabled();
+  await page.locator('#incidentWork').fill('');
+  await expect(type).toBeEnabled();
+  await page.locator('#incidentCity').fill('Тестове місто');
+  await expect(type).toBeDisabled();
+  await page.locator('#incidentShowAdd').click();
+  await page.locator('#incidentStreet').fill('Тестова');
+  await page.locator('#incidentHouse').fill('78');
+  await page.locator('#incidentCity').fill('');
+  await expect(type).toBeDisabled(); // uncommitted street/house also protect the draft
+  await page.locator('#incidentCancelAdd').click();
+  await expect(type).toBeEnabled();
+  await page.locator('#f_photoInput').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X4QAAAAASUVORK5CYII=','base64')});
+  await expect(page.locator('#ticketPhotoCount')).toHaveText('1/3');
+  await expect(type).toBeDisabled();
+  await page.locator('.photo-remove').click();
+  await expect(page.locator('#ticketPhotoCount')).toHaveText('0/3');
+  await expect(type).toBeEnabled();
+  await page.locator('#incidentCity').fill('Тестове місто');
+  await page.locator('#incidentShowAdd').click();
+  await page.locator('#incidentStreet').fill('Тестова');
+  await page.locator('#incidentHouse').fill('78');
+  await page.locator('#incidentAddManual').click();
+  await expect(page.locator('#incidentProgress')).toHaveText('0 / 1 відновлено');
+  await expect(type).toBeDisabled();
+  await page.locator('#saveTicketBtn').click();
+  await expect(page.locator('#screen-tickets')).toBeVisible({timeout:20000});
+  await page.locator('#ticketList .ticket-card').filter({hasText:'Масова аварія'}).locator('.edit-ticket-btn').click();
+  await expect(type).toBeDisabled();
+  await page.evaluate(()=>{const f=document.getElementById('f_type');f.value='Інше';f.dispatchEvent(new Event('change',{bubbles:true}));});
+  await expect(type).toHaveValue('Масова аварія');
+  await expect(page.locator('#incidentProgress')).toHaveText('0 / 1 відновлено');
+});

@@ -1,6 +1,6 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9259';
+globalThis.MTTicketRendererRevision='runtime-9260';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
