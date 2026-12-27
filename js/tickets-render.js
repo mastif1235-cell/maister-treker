@@ -1,6 +1,6 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9263';
+globalThis.MTTicketRendererRevision='runtime-9276';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
@@ -93,10 +93,10 @@ function renderTicketCard(t, opts={}){
   const isOther = t.type === 'Інше';
   const incidentInProfile=opts.workOnly&&!!globalThis.MTTicketIncident?.is(t);
   const tagsHtml = (t.tags||[]).map(tag=>`<span class="chip">${escapeHtml(tag)}</span>`).join('');
-  const sub = isOther || opts.workOnly ? '' : [t.city, t.address].filter(Boolean).join(', '); // NEW: у шапці лишили тільки адресу — ім'я/телефон і так є в повному тексті нижче (Розгорнути)
+  const sub = t.nodeWorkPointId?('📡 '+(t.nodeWorkLabel||'Вузол')):isOther || opts.workOnly ? '' : [t.city, t.address].filter(Boolean).join(', '); // NEW: у шапці лишили тільки адресу — ім'я/телефон і так є в повному тексті нижче (Розгорнути)
   const signalText = isOther ? '' : formatOnuSignal(t.signal);
   const hasTechnicalDetails=!isOther&&!!(t.macAddress || signalText);
-  const linkedPoints=isOther?[]:(typeof toolsNetworkPoints!=='undefined'?toolsNetworkPoints:[]).filter(point=>(Array.isArray(t.networkPointIds)?t.networkPointIds:[]).map(String).includes(String(point.id)));
+  const linkedPoints=isOther&&!t.nodeWorkPointId?[]:(typeof toolsNetworkPoints!=='undefined'?toolsNetworkPoints:[]).filter(point=>(Array.isArray(t.networkPointIds)?t.networkPointIds:[]).map(String).includes(String(point.id)));
   const dayNum = getDailyTicketNumber(t); // NEW: № заявки за день
   const mapsUrl=isOther?'':typeof MTToolsCore!=='undefined'?MTToolsCore.googleMapsUrl(t):t.geoLink;
   const geoBtn = mapsUrl ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">🗺️ Відкрити в Google Maps</a>` : '';
@@ -159,7 +159,7 @@ function renderTicketCard(t, opts={}){
       ${((t.login || t.password) && !isOther && !opts.workOnly) ? `<div class="tc-creds" style="margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-2); border:1px solid var(--accent); font-size:14px; line-height:1.5;">
         ${t.login ? `👤 <strong>Логін:</strong> <span style="font-family:var(--mono);">${escapeHtml(t.login)}</span>` : ''}${t.login && t.password ? '<br>' : ''}${t.password ? `🔑 <strong>Пароль:</strong> <button type="button" class="btn btn-sm mt-reveal" data-ticket-key="${escapeHtml(String(t.id))}" aria-label="Показати пароль на 10 секунд">Показати</button>` : ''}
       </div>` : ''}
-      ${(!opts.workOnly&&linkedPoints.length)?`<div class="tc-network-links"><strong>📡 Об’єкти мережі</strong>${linkedPoints.map(point=>`<div class="row between"><button type="button" class="btn btn-sm ticket-network-open" data-point-id="${escapeHtml(point.id)}">${escapeHtml(point.type)} · ${escapeHtml((typeof MTToolsCore!=='undefined'&&MTToolsCore.networkPointAddress(point))||point.name||point.id)}</button><button type="button" class="btn btn-sm btn-danger ticket-network-unlink" data-ticket-id="${escapeHtml(t.id)}" data-point-id="${escapeHtml(point.id)}">Відв’язати</button></div>`).join('')}</div>`:''}
+      ${(!opts.workOnly&&linkedPoints.length)?`<div class="tc-network-links"><strong>📡 Об’єкти мережі</strong>${linkedPoints.map(point=>`<div class="row between"><button type="button" class="btn btn-sm ticket-network-open" data-point-id="${escapeHtml(point.id)}">${escapeHtml(point.type)} · ${escapeHtml((typeof MTToolsCore!=='undefined'&&MTToolsCore.networkPointAddress(point))||point.name||point.id)}</button>${t.nodeWorkPointId===point.id?'':`<button type="button" class="btn btn-sm btn-danger ticket-network-unlink" data-ticket-id="${escapeHtml(t.id)}" data-point-id="${escapeHtml(point.id)}">Відв’язати</button>`}</div>`).join('')}</div>`:''}
       ${detailContent.after ? `<div class="tc-content">${escapeHtml(detailContent.after)}</div>` : ''}
       ${materialPresentation.html}
       ${workContent.closing ? `<div class="tc-content">${escapeHtml(workContent.closing)}</div>` : ''}

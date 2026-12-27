@@ -495,7 +495,7 @@ if(typeof window!=='undefined'){
       !Array.isArray(tools.networkPoints)||!Array.isArray(tools.diagnostics)||!settings||
       typeof securityStripSystemSecrets!=='function'))throw new Error('RECOVERY_PENDING');
     const owners=payload.networkPoints.map(p=>({photos:p.photoKeys?.length?p.photoKeys:(p.photoKey?[p.photoKey]:[])}));
-    const photos=await collectLocalPhotoData(payload.tickets.concat(owners));
+    const photos=await collectLocalPhotoData(payload.tickets.concat(owners,typeof mtHomePhotoOwnerRecords==='function'?mtHomePhotoOwnerRecords(payload.settings.homePassports):[]));
     if(strict&&photos.missingPhotos)throw new Error('MISSING_PHOTOS');
     payload.photoData=photos.photoData;
     if(!MTBackupSystem.validatePayload(payload,'export'))throw new Error('ARCHIVE_INVALID');

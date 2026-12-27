@@ -22,7 +22,7 @@
   }
   function isExpanded(id){ return expanded.has(String(id)); }
   function addressLabel(ticket){
-    if(ticket.type==='Інше') return String(ticket.otherNote||ticket.note||'').trim();
+    if(ticket.type==='Інше') return [ticket.nodeWorkPointId?'📡 '+(ticket.nodeWorkLabel||'Вузол'):'',String(ticket.otherNote||ticket.note||'').trim()].filter(Boolean).join(' · ');
     if(ticket.street || ticket.house || ticket.apartment){
       const structured=root.MTToolsCore?.addressLabel(ticket);
       if(structured) return structured;
@@ -56,5 +56,5 @@
     button.setAttribute('aria-pressed',String(compact));
     button.classList.toggle('btn-accent',compact);
   }
-  root.MTTicketCompactView=Object.freeze({runtimeRevision:'runtime-9263',mode:()=>mode,setMode,toggleMode,toggleExpanded,isExpanded,addressLabel,renderCard,renderItem,updateModeButton});
+  root.MTTicketCompactView=Object.freeze({runtimeRevision:'runtime-9276',mode:()=>mode,setMode,toggleMode,toggleExpanded,isExpanded,addressLabel,renderCard,renderItem,updateModeButton});
 })(typeof window!=='undefined'?window:globalThis);

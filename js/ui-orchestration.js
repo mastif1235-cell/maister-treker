@@ -51,14 +51,16 @@ function openModal(title, bodyHtml, opts={}){
   root.innerHTML = `
     <div class="modal-overlay ${overlayClass}" id="modalOverlay">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
-        <div class="modal-head"><h3 id="${titleId}">${escapeHtml(title)}</h3><button type="button" class="modal-close" id="modalCloseBtn" aria-label="Закрити">✕</button></div>
+        <div class="modal-head">${opts.onBack?'<button type="button" class="btn btn-sm btn-ghost modal-back-btn" id="modalBackBtn" aria-label="Назад">← Назад</button>':''}<h3 id="${titleId}">${escapeHtml(title)}</h3><button type="button" class="modal-close" id="modalCloseBtn" aria-label="Закрити">✕</button></div>
         <div id="modalBody">${bodyHtml}</div>
       </div>
     </div>`;
   const previousFocus=document.activeElement;
   let closed=false;
   const cleanup=(restoreFocus=true)=>{document.removeEventListener('keydown',onKeyDown,true);if(mtModalCleanup===cleanup)mtModalCleanup=null;if(restoreFocus&&previousFocus?.isConnected)previousFocus.focus?.();};
-  const doClose=()=>{if(closed)return;closed=true;cleanup();(opts.onClose||closeModal)();};
+  const overlay=root.querySelector('#modalOverlay');
+  const transition=callback=>{if(closed)return;closed=true;try{callback();}finally{if(overlay?.isConnected)closed=false;}};
+  const doClose=()=>transition(opts.onClose||closeModal);
   const onKeyDown=event=>{
     if(event.key==='Escape'){event.preventDefault();doClose();return;}
     if(event.key!=='Tab')return;
@@ -69,6 +71,7 @@ function openModal(title, bodyHtml, opts={}){
   };
   mtModalCleanup=cleanup;document.addEventListener('keydown',onKeyDown,true);
   document.getElementById('modalCloseBtn').onclick = doClose;
+  if(opts.onBack)document.getElementById('modalBackBtn').onclick=()=>transition(opts.onBack);
   document.getElementById('modalOverlay').addEventListener('click', e=>{ if(e.target.id==='modalOverlay') doClose(); });
   if(opts.onOpen) opts.onOpen(document.getElementById('modalBody'));
   const initialFocus=opts.initialFocus&&root.querySelector(opts.initialFocus);

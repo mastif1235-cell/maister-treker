@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8').replace(/\r\n/g,'\n');
 const source=read('js/ticket-profile-editor.js'),html=read('index.html');
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('// NEW: редагування')).trim()).digest('hex'),
-  '2d00cf8dc63deaabe1720492a0365d639c1a2cbe9b9cb1d30e8fa2f6f756de65');
+  'b807239b03820c611689b8a27f5eb024cc9efe59ea337321036f73ebfb9ecb6b');
 assert.doesNotMatch(read('js/ticket-address-domain.js'),/function showEditAbonentProfile\(/);
 assert.ok(html.indexOf('src="js/ticket-profile-editor.js"')>html.indexOf('src="js/ticket-address-domain.js"'));
 assert.equal((read('sw.js').match(/'\.\/js\/ticket-profile-editor\.js'/g)||[]).length,1);
@@ -15,7 +15,7 @@ const context={tickets:[{id:'a',city:'City',street:'Street',sum:10},{id:'b',city
   document:{getElementById:id=>elements[id]||(elements[id]={value:'',innerHTML:'',events:{},addEventListener(type,fn){assert.equal(this.events[type],undefined,'one listener per modal element');this.events[type]=fn;}}),querySelectorAll:()=>[]},
   openModal(title,body,options){opens++;elements={};for(const [suffix,key] of Object.entries(fields))context.document.getElementById('abonentEdit'+suffix).value=data[key];options.onOpen();}
 };
-vm.createContext(context);vm.runInContext(read('js/ticket-editor-domain.js'),context);vm.runInContext('let addrNavState = {};',context);vm.runInContext(source,context);
+vm.createContext(context);vm.runInContext(read('js/ticket-editor-domain.js'),context);vm.runInContext("let addrNavState = {level:'tickets',city:'City',street:'Street',house:'1',apartment:'2'};",context);vm.runInContext(source,context);
 ;(async()=>{
 const before=JSON.stringify(context.tickets);
 assert.equal(opens,0,'loading script does not open modal');

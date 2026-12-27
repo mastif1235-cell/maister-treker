@@ -5,7 +5,7 @@ test('subscriber opens tickets first, each tab preserves its functions and cards
   const errors=await gotoApp(page,appEnv.url);
   await waitServiceWorkerCacheReady(page);
   await page.evaluate(async()=>{
-    const base={city:'Дніпро',street:'вул. Тестова довга назва',house:'12',apartment:'',address:'вул. Тестова довга назва 12',clientName:'Тестовий абонент',phone:'(050)000-00-00',extraPhones:['(097)000-00-00'],contractNumber:'DEMO123',login:'DEMO',password:'test-only',abonentNote:'Тестова примітка',sum:300,date:currentTicketDate,type:'Ремонт',content:'Тестовий ремонт'};
+    const base={city:'Дніпро',street:'вул. Тестова довга назва',house:'12',apartment:'',address:'вул. Тестова довга назва 12',clientName:'Тестовий абонент',phone:'(050)000-00-00',extraPhones:['(097)000-00-00'],contractNumber:'DEMO123',login:'DEMO',password:'test-only',abonentNote:'Тестова примітка',geoLat:48.14,geoLng:35.12,sum:300,date:currentTicketDate,type:'Ремонт',content:'Тестовий ремонт'};
     tickets=Array.from({length:6},(_,i)=>Object.assign(blankTicketObject(),base,{id:'subscriber-demo-'+i,time:'10:0'+i,type:i===0?'Інше':'Ремонт',otherNote:i===0?'Тестове інше':'',sum:300+i}));
     await saveTicketsLocalOnly();renderTicketsScreen();
     addrNavState={level:'tickets',city:base.city,street:base.street,house:base.house,apartment:'(без кв.)'};renderAddressNav();
@@ -37,6 +37,15 @@ test('subscriber opens tickets first, each tab preserves its functions and cards
   await expect(profile.locator('[data-abonent-panel="data"]')).toBeVisible();
   await expect(profile.locator('[data-abonent-panel="tickets"]')).toBeHidden();
   for(const name of ['.mt-reveal','.abonent-note-edit-btn','.contract-ticket-btn','.abonent-geo-edit-btn','.abonent-map-point-btn'])await expect(profile.locator(name)).toBeVisible();
+  for(const width of [320,360,412]){
+    await page.setViewportSize({width,height:740});
+    const buttons=profile.locator('.abonent-action-grid>.btn');
+    await expect(buttons).toHaveCount(4);
+    expect(await buttons.evaluateAll(els=>{
+      const r=els.map(e=>e.getBoundingClientRect()),w=r[0].width,h=r[0].height;
+      return r.every(x=>Math.abs(x.width-w)<1&&Math.abs(x.height-h)<1&&x.height>=48)&&Math.abs(r[0].top-r[1].top)<1&&Math.abs(r[2].top-r[3].top)<1&&els.every(e=>e.scrollWidth<=e.clientWidth+1);
+    })).toBe(true);
+  }
   await expect(profile.locator('[data-abonent-panel="data"]')).toContainText('DEMO123');
   await expect(profile.locator('[data-abonent-panel="data"] a[href^="tel:"]')).toHaveCount(0);
   await expect(profile.locator('.abonent-profile-card .abonent-phone')).toHaveCount(2);

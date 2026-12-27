@@ -150,6 +150,7 @@
   function categoryFor(item){return CATEGORY_META[item?.category]?item.category:'Інше';}
   function markerLabel(item){
     if(item?.kind==='network')return item.name||item.type||'Точка мережі';
+    if(item?.passport)return item.name||'Будинок';
     const profile=item?.profiles?.[0];
     return profile?.address||[item?.city,item?.street,item?.house].filter(Boolean).join(', ')||'Будинок';
   }
@@ -423,6 +424,7 @@
     if(!container)return null;
     destroyMap();
     const statusNode=options.statusNode||null;
+    if(categories.includes(options.initialView?.focusCategory))selected.add(options.initialView.focusCategory);
     if(requestedEngine(options)==='maplibre'){
       if(root.MTToolsMapLibreAdapter?.mount){
         const mounted=root.MTToolsMapLibreAdapter.mount(container,objects,{...options,selectedCategories:selected});
@@ -460,7 +462,8 @@
     });
     bindFilters(options.filterRoot);
     applyFilters(options.filterRoot);
-    if(savedView)map.setView([savedView.lat,savedView.lng],savedView.zoom);
+    if(options.initialView)map.setView([options.initialView.lat,options.initialView.lng],options.initialView.zoom||17);
+    else if(savedView)map.setView([savedView.lat,savedView.lng],savedView.zoom);
     else if(bounds.length===1)map.setView(bounds[0],16);
     else if(bounds.length>1)map.fitBounds(bounds,{padding:[24,24],maxZoom:17});
     else map.setView(DEFAULT_CENTER,6);

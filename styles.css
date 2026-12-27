@@ -794,3 +794,108 @@ content:"";position:absolute;z-index:1;top:-4px;left:1px;right:1px;height:11px;b
 :root[data-holiday="winter"] #screen-tickets .search-row,:root[data-holiday="winter"] .datenav{position:relative;}
 
 :root[data-holiday="winter"] :is(#screen-tickets .search-row .btn,#screen-tickets .datenav .btn,#naryadQueueBtn,.ticket-view-actions>.btn){position:relative;}
+
+
+/* Паспорт будинку: одна компактна дія в шапці; дані у власному модалі. */
+.home-passport-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:6px 0 0;padding:7px 10px;text-align:left;min-width:0;}
+.home-passport-btn small{margin-left:auto;color:var(--text-dim);font-size:12px;font-weight:400;}
+.home-passport-address{display:grid;gap:4px;margin-bottom:12px;overflow-wrap:anywhere;}
+.home-passport-address small,.home-passport-hint,.home-passport-summary small{color:var(--text-dim);font-size:12px;line-height:1.4;}
+.home-passport-overlay .field{margin-bottom:9px;min-width:0;}
+.home-passport-overlay textarea{width:100%;min-height:55px;resize:vertical;}
+.home-passport-overlay select{min-height:44px;}
+.home-passport-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;}
+.home-passport-actions .btn{min-height:44px;height:auto;white-space:normal;min-width:0;}
+.home-passport-summary{display:grid;gap:8px;}
+.home-passport-summary>div{display:grid;gap:3px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;overflow-wrap:anywhere;}
+.home-passport-summary span{white-space:pre-wrap;line-height:1.4;}
+
+.home-passport-single-action{grid-template-columns:1fr;}
+.home-passport-apartments{margin-top:18px;border-top:1px solid var(--border);padding-top:12px;}
+.home-directory-row{display:flex;align-items:center;justify-content:space-between;min-height:48px;height:auto;gap:8px;text-align:left;margin:6px 0;padding:9px 12px;min-width:0;}
+.home-directory-row span:first-child{min-width:0;overflow-wrap:anywhere;}
+.home-directory-row small{display:block;font-weight:400;color:var(--text-dim);font-size:12px;}
+
+.abonent-node-row{display:flex;gap:6px;min-width:0;margin-top:4px}
+.abonent-node-row>.btn:first-child{flex:1;min-width:0;min-height:44px;height:auto;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start;text-align:left;padding:6px 10px}
+.abonent-node-row>.btn:last-child:not(:first-child){flex:0 0 44px;min-height:44px;padding:3px}
+.address-node-choice{min-height:48px;height:auto;margin-bottom:6px;text-align:left;justify-content:space-between}
+.address-node-choice span{min-width:0;overflow-wrap:anywhere;white-space:normal}.address-node-choice small{display:block;color:var(--text-dim)}
+
+.compass-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 8px}.compass-tabs .btn{min-height:44px;min-width:0;padding:6px 3px;font-size:13px}.compass-node-row{margin-top:8px}
+
+/* The Compass occupies the same 88% of the display at every address level.
+   Only result lists scroll; header and search remain stable, including with the keyboard. */
+.compass-directory-overlay{align-items:flex-start;padding-top:max(8px,env(safe-area-inset-top,0px));box-sizing:border-box;top:var(--field-sheet-top,0px);bottom:auto;height:var(--field-sheet-height,100dvh)}
+.compass-directory-overlay .modal{height:100%;max-height:100%;box-sizing:border-box;border-radius:18px}
+.compass-directory-overlay #modalBody{display:flex;flex:1;flex-direction:column;overflow:hidden;gap:6px;min-height:0}
+.compass-directory-overlay #modalBody>*{flex:none}
+.compass-directory-overlay #addrNavResultsArea,.compass-directory-overlay #homeDirectoryRows,.compass-directory-overlay #compassNodeRows{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.compass-directory-overlay .compass-tabs{margin:0}
+.compass-search{gap:6px;min-width:0}
+.compass-search input{flex:1;min-width:0}
+.home-directory-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere;font-size:12px}
+.home-directory-crumbs .btn{min-height:34px;max-width:100%;white-space:normal}
+.compass-directory-overlay.field-sheet-short{align-items:flex-start}
+.compass-directory-overlay.field-sheet-short .modal{height:100%;max-height:100%;padding-block:4px}
+.compass-directory-overlay.field-sheet-short .modal-head{margin-bottom:4px}
+.compass-directory-overlay.field-sheet-short .compass-tabs .btn{min-height:34px;padding-block:2px}
+.compass-directory-overlay.field-sheet-short #compassNewNode{min-height:34px;padding-block:2px}
+
+/* Accessible point editor: map actions remain above the touch surface. */
+.tools-point-editor-modal{top:var(--field-sheet-top,0px);bottom:auto;height:var(--field-sheet-height,100dvh);align-items:flex-start;padding-top:max(8px,env(safe-area-inset-top,0px));box-sizing:border-box}
+.tools-point-editor-modal .modal{height:100%;max-height:100%;box-sizing:border-box;border-radius:18px}
+.tools-point-editor-modal #modalBody{flex:1;min-height:0;overscroll-behavior:contain}
+.tools-point-editor-modal .tools-point-editor-footer{position:static;padding-bottom:8px}
+.tools-point-coordinate-hint,.tools-point-map-help{font-size:12px;color:var(--text-dim);line-height:1.4;margin:0 0 10px}
+.tools-point-coordinate-hint.is-error{color:var(--text);border:1px solid #f87171;border-radius:8px;padding:8px}
+.tools-point-map-actions{gap:6px;margin-bottom:10px}.tools-point-map-actions .btn{white-space:normal;min-height:44px}
+.tools-point-editor-modal .tools-map-picker-panel{padding:10px 12px}.tools-point-editor-modal .tools-map-picker{height:clamp(140px,30dvh,245px);min-height:0}
+
+/* Compass detail sheets use one viewport, with a pinned title and actions. */
+.modal-head:has(.modal-back-btn){gap:8px}
+.modal-head:has(.modal-back-btn) h3{flex:1;min-width:0;overflow-wrap:anywhere}
+.modal-back-btn{min-height:44px;min-width:0;flex:none;padding-inline:8px;white-space:nowrap}
+.home-passport-overlay,.node-detail-overlay,.node-move-overlay{align-items:flex-start;padding-top:max(8px,env(safe-area-inset-top,0px));box-sizing:border-box;top:var(--field-sheet-top,0px);bottom:auto;height:var(--field-sheet-height,100dvh)}
+.home-passport-overlay .modal,.node-detail-overlay .modal,.node-move-overlay .modal{height:100%;max-height:100%;box-sizing:border-box;border-radius:18px}
+.home-passport-overlay .modal #modalBody,.node-move-overlay .modal #modalBody{flex:1;min-height:0;overscroll-behavior:contain}
+.node-detail-overlay #modalBody{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;gap:8px}
+.node-detail-heading{display:grid;gap:4px;overflow-wrap:anywhere;flex:none}
+.node-detail-heading small{color:var(--text-dim);font-size:12px}
+.node-detail-overlay #toolsNodeTicketBtn{flex:none;min-height:44px}
+.node-detail-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;flex:none}
+.node-detail-tabs .btn{min-height:44px;min-width:0}
+.node-detail-panels{flex:1;min-height:0;overflow:hidden}
+.node-detail-panels>section{height:100%;overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:2px;box-sizing:border-box}
+.node-detail-panels>section[hidden]{display:none}
+.node-detail-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.node-detail-actions .btn{min-width:0;min-height:44px;height:auto;white-space:normal;overflow-wrap:anywhere}
+.node-detail-note{white-space:pre-wrap;overflow-wrap:anywhere;margin-block:8px}
+.node-detail-extra{display:grid;gap:8px;margin-top:10px}
+.node-detail-panels .tools-linked-ticket{display:flex;text-align:left;justify-content:space-between;gap:8px;min-height:56px;height:auto;min-width:0;margin:5px 0;padding:8px 12px}
+.node-detail-panels .tools-linked-ticket span:first-child{min-width:0;overflow-wrap:anywhere}
+.node-detail-panels .tools-linked-ticket small{display:block;color:var(--text-dim);font-size:12px;font-weight:400}
+.node-move-overlay .tools-map-picker{height:clamp(160px,55dvh,450px)}
+.abonent-extra .abonent-node-row{margin-top:10px}
+.home-passport-overlay #modalBody:has(.home-passport-tabs){display:flex;flex-direction:column;overflow:hidden;gap:8px}
+.home-passport-overlay .home-passport-address,.home-passport-tabs{flex:none}
+.home-passport-panels{flex:1;min-height:0}
+.home-passport-panels .home-passport-apartments{border:0;margin:0;padding:0}
+
+.home-passport-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.home-passport-tabs .btn{min-width:0;padding:8px 4px}
+.home-passport-top-actions{margin:0 0 10px}
+.home-passport-overlay .tools-map-picker{height:clamp(180px,48dvh,420px)}
+.home-passport-photo-grid{margin-top:12px}
+.home-passport-photo-grid button{padding:4px;min-width:0}
+.home-passport-photo-grid img,.home-passport-overlay .tools-point-existing-photo img{max-width:100%;max-height:150px;object-fit:contain;border-radius:6px}
+
+.node-three-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.node-three-tabs .btn{padding-inline:4px;min-width:0}
+
+/* Subscriber data: equal tap areas, no split words or four cramped columns. */
+.abonent-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(48px,1fr);gap:8px;margin-top:10px;align-items:stretch}
+.abonent-action-grid>.btn{display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;height:100%;width:100%;min-width:0;box-sizing:border-box;padding:7px 5px;font-size:13px;line-height:1.25;white-space:normal;overflow-wrap:normal;word-break:normal;text-decoration:none}
+.abonent-action-grid>.btn:last-child:nth-child(odd){grid-column:1/-1}
+.abonent-extra .abonent-note-add{display:flex;width:100%;min-height:48px;justify-content:center;align-items:center;margin-top:10px}
+.abonent-extra .abonent-node-row .btn{min-height:48px;align-items:center}
+.abonent-extra .abonent-node-row .btn-block{min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal}

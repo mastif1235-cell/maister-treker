@@ -22,7 +22,7 @@ assert.deepEqual(legacy.telegramMediaRefs,[]);
 
 // J-N: close/cancel/save restore the same address profile; unchanged marker does not save.
 const picker=domain.slice(domain.indexOf('function openAbonentMapPointPicker'),domain.indexOf('function toolsNetworkHtml'));
-assert.match(picker,/closeModal\(\);renderAddressNav\(\)/);assert.match(picker,/if\(!picker\?\.hasChanged\(\)\)/);
+assert.match(picker,/closeModal\(\);returnTo\(\)/);assert.match(picker,/if\(!picker\?\.hasChanged\(\)\)/);
 assert.match(picker,/if\(!await mtCommitProfile\([\s\S]*?\}\)\)return;[\s\S]*?closePicker\(\);showToast\('✅ Точку збережено'\)/);
 assert.match(read('js/ticket-editor-domain.js'),/if\(!await saveTickets\(\)\)throw Error\('PROFILE_NOT_SAVED'\)/);
 

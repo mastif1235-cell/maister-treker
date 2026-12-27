@@ -296,6 +296,21 @@ function maybeSuggestClientFromAddress(){
     document.getElementById('skipAddrClientBtn').addEventListener('click', closeModal);
   }});
 }
+function mtApplyHouseGeoFromFields(){
+  if(editingTicketId||calcState.nodeWorkPointId||globalThis.MTTicketIncident?.is(calcState)||calcState.geoLink||calcState.geoLat!=null)return;
+  const address=Object.fromEntries(['city','street','house','apartment'].map(k=>[k,document.getElementById('f_'+k).value.trim()]));
+  const geo=mtHomeGeoPrefill(address);if(geo){Object.assign(calcState,geo);renderGeoBadge();}
+}
+for(const key of ['city','street','house','apartment']){
+  const field=document.getElementById('f_'+key);
+  field.addEventListener('input',()=>{
+    if(!editingTicketId&&calcState.geoSource==='house'){
+      Object.assign(calcState,{geoLink:'',geoLat:null,geoLng:null,geoSource:null,geoRecordedAt:null,geoAccuracy:null});
+      renderGeoBadge();
+    }
+  });
+  field.addEventListener('blur',mtApplyHouseGeoFromFields);
+}
 document.getElementById('f_house').addEventListener('blur', maybeSuggestClientFromAddress);
 document.getElementById('f_apartment').addEventListener('blur', maybeSuggestClientFromAddress); // NEW: якщо адресу вже вбито, а квартиру дописали останньою
 

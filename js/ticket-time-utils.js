@@ -1,7 +1,7 @@
 /* Ticket identity is never a clock: shared safe ordering/dedup helpers. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;root.MTTicketTime=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const MIN_TIME=Date.UTC(2000,0,1),IMPORTANT=['photos','photo','masterNote','diagnosticHistory','geoLat','geoLng','geoLink','signal','equipment','cables','presetWorks','additionalWork','macAddress','login','password','clientName','phone','abonentNote','extraPhones','note','otherNote','networkPointIds'];
+  const MIN_TIME=Date.UTC(2000,0,1),IMPORTANT=['photos','photo','masterNote','diagnosticHistory','geoLat','geoLng','geoLink','signal','equipment','cables','presetWorks','additionalWork','macAddress','login','password','clientName','phone','abonentNote','extraPhones','note','otherNote','networkPointIds','nodeWorkPointId','nodeWorkLabel'];
   const validTime=(value,now)=>Number.isFinite(value)&&value>=MIN_TIME&&value<=now+86400000;
   function ticketCreatedAtMs(ticket,now=Date.now()){
     const explicit=Number(ticket?.createdAtMs);if(validTime(explicit,now))return explicit;

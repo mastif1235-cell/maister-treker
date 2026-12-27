@@ -8,7 +8,7 @@
 // цьому НЕ запускаємо (щоб не заспамити Telegram повідомленнями за кожну
 // заявку одразу) — вони підхоплять зміну при наступному звичайному
 // збереженні.
-function showEditAbonentProfile(profileJson){
+function showEditAbonentProfile(profileJson,returnTo=renderAddressNav){
   let data;
   try{ data = JSON.parse(profileJson); }catch(e){ return; }
   const ids = data.ids || [];
@@ -35,7 +35,7 @@ function showEditAbonentProfile(profileJson){
     <div style="font-size:11.5px; color:var(--text-faint); margin-top:8px;">Застосується до всіх заявок за цією адресою (${ids.length} шт.) — де вже було заповнено, зміниться; де не було — додасться.</div>
     <label><input type="checkbox" id="abonentResetGeo"> При зміні адреси прибрати стару точку</label>
     <button type="button" class="btn btn-block" id="abonentEditSaveBtn" style="margin-top:12px;">Зберегти</button>`;
-  openModal('Редагувати абонента', bodyHtml, {onClose: renderAddressNav, onOpen: ()=>{
+  openModal('Редагувати абонента', bodyHtml, {onClose:returnTo,onBack:returnTo,onOpen: ()=>{
     // NEW: та сама маска телефону (050)555-55-55, що й у калькуляторі, плюс
     // одразу приводимо вже наявне значення до маски (могло бути внесене
     // раніше у "сирому" вигляді, з таблиці тощо)
@@ -89,10 +89,10 @@ function showEditAbonentProfile(profileJson){
       // якщо її справді змінили (а не просто ПІБ/телефон/тощо), попереджаємо,
       // скільки заявок "переїде" на нову адресу, щоб не зробити це випадково
       const addressChanged = vals.city!==(data.city||'') || vals.street!==(data.street||'') || vals.house!==(data.house||'') || vals.apartment!==(data.apartment||'');
-      if(addressChanged&&!await openConfirmModal({title:'Оновити адресу профілю?',message:`Нова адреса буде застосована до ${ids.length} заявок(и) цього профілю. Якщо це інший абонент, скасуйте дію та створіть нову заявку.`,confirmLabel:'Оновити адресу',danger:true}))return;
+      if(addressChanged&&!confirm(`Нова адреса буде застосована до ${ids.length} заявок(и) цього профілю. Якщо це інший абонент, скасуйте дію та створіть нову заявку.`))return;
       const hasGeo=addressChanged&&tickets.some(t=>ids.some(id=>String(id)===String(t.id))&&(t.geoLink||t.geoLat!=null));
       const keepGeo=!hasGeo||!document.getElementById('abonentResetGeo').checked;
-      if(hasGeo&&!await openConfirmModal({title:'Координати профілю',message:keepGeo?'Залишити попередню точку для нової адреси?':'Прибрати геолокацію для всього профілю?',confirmLabel:keepGeo?'Залишити':'Прибрати',danger:!keepGeo}))return;
+      if(hasGeo&&!confirm(keepGeo?'Залишити попередню точку для нової адреси?':'Прибрати геолокацію для всього профілю?'))return;
       if(vals.city&&typeof mtAddressBookRemember==='function') mtAddressBookRemember(vals.city,vals.street);
       if(!await mtCommitProfile(ids,t=>{
           if(!keepGeo){t.geoLink='';t.geoLat=null;t.geoLng=null;Object.assign(t,MTToolsCore.geoStamp(null));}
@@ -116,6 +116,7 @@ function showEditAbonentProfile(profileJson){
       showToast('Дані абонента оновлено');
       // NEW: якщо адресу виправили — навігатор слідує за заявками на їхню
       // нову адресу, а не лишається дивитись на порожнє місце
+      if(!addressChanged){returnTo();return;}
       addrNavState = {level:'tickets', city: vals.city, street: vals.street, house: vals.house || '(без номера)', apartment: vals.apartment || '(без кв.)'};
       renderAddressNav();
     });

@@ -1,0 +1,88 @@
+'use strict';
+const {test,expect,gotoApp,waitServiceWorkerCacheReady}=require('./app-test');
+test('node directory, apartment link, node work draft and saved history',async({page,appEnv,context})=>{
+ const errors=await gotoApp(page,appEnv.url);await waitServiceWorkerCacheReady(page);
+ await page.evaluate(async()=>{
+  const base={city:'Тест',street:'Тестова',house:'12',apartment:'1',date:currentTicketDate,type:'Ремонт',content:'Тест',time:'09:00',sum:100};
+  tickets=[Object.assign(blankTicketObject(),base,{id:'node-demo-a'}),Object.assign(blankTicketObject(),base,{id:'node-demo-b',apartment:'2'})];
+  toolsNetworkPoints=[{id:'node-demo-point',type:'Вузол',name:'Вузол Демо',city:'Тест',street:'Тестова',house:'12',lat:49,lng:30,note:'Тільки тест'},{id:'fob-demo',type:'FOB',name:'FOB Демо',lat:49,lng:31}].map(p=>MTToolsCore.normalizeNetworkPoint(p));
+  toolsSaveNetworkPoints();await saveTicketsLocalOnly();renderTicketsScreen();
+ });
+ await page.locator('.tab-btn[data-tab="tools"]').click();
+ await page.locator('[data-tools-view="nodes"]').click();
+ await expect(page.locator('.tools-network-open')).toHaveCount(1);
+ await page.waitForTimeout(230);await page.screenshot({path:'/tmp/mt-nodes-list.png'});
+ await page.locator('#toolsNetworkSearch').fill('FOB');await expect(page.locator('.tools-network-open')).toHaveCount(0);
+ await page.locator('#toolsNetworkSearch').fill('Демо');await expect(page.locator('.tools-network-open')).toHaveCount(1);
+ await page.locator('[data-tools-action="new-network-point"]').click();
+ await expect(page.locator('#toolsPointType')).toHaveValue('Вузол');
+ await page.locator('#toolsPointCancelBtn').click();
+ await page.locator('.tools-network-open').click();
+ await expect(page.locator('#toolsNodeTicketBtn')).toBeVisible();
+ await page.locator('#toolsNodeTicketBtn').click();
+ await expect(page.locator('#f_type')).toHaveValue('Інше');
+ await expect(page.locator('#nodeWorkEditorHint')).toContainText('Вузол Демо');
+ await page.waitForTimeout(230);await page.screenshot({path:'/tmp/mt-node-work.png'});
+ await expect(page.locator('#f_otherNote')).toBeVisible();
+ expect(await page.evaluate(()=>({id:calcState.nodeWorkPointId,links:calcState.networkPointIds,photos:calcState.photos}))).toEqual({id:'node-demo-point',links:['node-demo-point'],photos:[]});
+ await page.locator('#cancelEditBtn').click();await expect(page.locator('#toolsNodeTicketBtn')).toBeVisible();
+ await page.locator('#toolsNodeTicketBtn').click();await page.locator('#f_otherNote').fill('Тестова робота на вузлі');
+ await page.locator('#saveTicketBtn').click();
+ await expect(page.locator('.tools-linked-ticket')).toHaveCount(1);
+ await page.waitForTimeout(230);await page.screenshot({path:'/tmp/mt-node-detail.png'});
+ expect(await page.evaluate(()=>tickets.filter(t=>t.nodeWorkPointId==='node-demo-point').map(t=>({type:t.type,sum:t.sum,city:t.city,street:t.street,house:t.house,links:t.networkPointIds})))).toEqual([{type:'Інше',sum:0,city:'Тест',street:'Тестова',house:'12',links:['node-demo-point']}]);
+ await page.locator('#modalCloseBtn').click();
+ await page.evaluate(()=>goToTicketProfile('node-demo-a'));
+ await page.locator('[data-abonent-tab="data"]').click();await page.locator('[data-address-node]').click();await expect(page.locator('.address-node-choice')).toHaveCount(1);
+ await page.locator('.address-node-choice').click();await expect(page.locator('[data-address-node]')).toContainText('Вузол Демо');
+ await page.locator('[data-address-node]').click();await expect(page.locator('#modalBody')).toContainText('49.000000, 30.000000');
+ await page.locator('#modalBackBtn').click();
+ await expect(page.locator('.abonent-profile')).toBeVisible();
+ expect(await page.evaluate(()=>({rows:settings.addressNodeLinks,backup:securitySanitizeSettingsForBackup(settings).addressNodeLinks,a:tickets.find(t=>t.id==='node-demo-a').networkPointIds,b:MTToolsCore.nodeLinkFor(settings.addressNodeLinks,{city:'Тест',street:'Тестова',house:'12',apartment:'2'})}))).toEqual({rows:[{city:'Тест',street:'Тестова',house:'12',apartment:'1',pointId:'node-demo-point'}],backup:[{city:'Тест',street:'Тестова',house:'12',apartment:'1',pointId:'node-demo-point'}],a:[],b:null});
+ await page.locator('[data-address-node-edit]').click();await page.locator('[data-modal-cancel]').click();await expect(page.locator('[data-address-node]')).toContainText('Вузол Демо');
+ await context.setOffline(true);await page.reload();await page.waitForFunction(()=>window.__mtAppInitDone);
+ await page.evaluate(()=>goToTicketProfile('node-demo-a'));await page.locator('[data-abonent-tab="data"]').click();await expect(page.locator('[data-address-node]')).toContainText('Вузол Демо');
+ await page.locator('[data-address-node-edit]').click();await page.locator('#addressNodeUnlink').click();await expect(page.locator('[data-address-node]')).toContainText('Прив’язати вузол');
+ expect(errors).toEqual([]);
+});
+
+test('Compass node creation: coordinate validation, picker controls, scroll and save',async({page,appEnv})=>{
+ await page.setViewportSize({width:360,height:640});
+ const errors=await gotoApp(page,appEnv.url);
+ await page.evaluate(()=>{switchTab('tickets');openAddressNavigator();});
+ await page.locator('[data-compass-tab="nodes"]').click();
+ await page.locator('#compassNewNode').click();
+ await expect(page.locator('#toolsPointType')).toHaveValue('Вузол');
+ await page.locator('#toolsPointLabel').fill('Тест новий');
+ await page.locator('#toolsPointSaveBtn').click();
+ await expect(page.locator('#toolsPointCoordinatesHint')).toHaveClass(/is-error/);
+ await page.evaluate(()=>{MTToolsMap.mountPicker=(_el)=>({getPoint:()=>({lat:48.1,lng:35.2}),setPoint(){}});MTToolsMap.destroyPicker=()=>{};});
+ await page.locator('#toolsPointPickBtn').click();
+ await expect(page.locator('#toolsPointUseMapBtn')).toBeVisible();
+ await page.locator('#toolsPointUseMapBtn').click();
+ await expect(page.locator('#toolsPointLat')).toHaveValue('48.100000');
+ await expect(page.locator('#toolsPointPickerPanel')).toBeHidden();
+ await page.locator('#toolsPointNote').fill('Після карти');
+ await page.locator('#toolsPointSaveBtn').click();
+ await expect(page.locator('#compassNodeRows')).toContainText('Вузол Тест новий');
+ expect(await page.evaluate(()=>toolsNetworkPoints.some(p=>p.label==='Тест новий'&&p.lat===48.1&&p.note==='Після карти'))).toBe(true);
+ expect(errors).toEqual([]);
+});
+
+test('long node history keeps create action and tabs pinned and existing job returns to node',async({page,appEnv})=>{
+ await page.setViewportSize({width:360,height:640});await gotoApp(page,appEnv.url);
+ await page.evaluate(async()=>{
+  toolsNetworkPoints=[MTToolsCore.normalizeNetworkPoint({id:'long-node',type:'Вузол',name:'Тест довгий',lat:48,lng:35})];toolsSaveNetworkPoints();
+  tickets=Array.from({length:30},(_,i)=>Object.assign(blankTicketObject(),{id:'job'+i,type:'Інше',date:currentTicketDate,time:'10:00',otherNote:'Робота '+i,nodeWorkPointId:'long-node',nodeWorkLabel:'Тест довгий',networkPointIds:['long-node']}));await saveTicketsLocalOnly();renderTicketsScreen();
+  openAddressNavigator();
+ });
+ await page.locator('[data-compass-tab="nodes"]').click();await page.locator('#compassNodesSearch').fill('довгий');
+ await page.locator('.compass-node-row').click();await expect(page.locator('#toolsNodeTicketBtn')).toBeVisible();
+ await page.locator('[data-node-tab="tickets"]').click();await expect(page.locator('.tools-linked-ticket')).toHaveCount(30);
+ const top=await page.locator('#toolsNodeTicketBtn').evaluate(el=>el.getBoundingClientRect().top);
+ await page.locator('[data-node-panel="tickets"]').evaluate(el=>el.scrollTop=el.scrollHeight);
+ expect(await page.locator('#toolsNodeTicketBtn').evaluate(el=>el.getBoundingClientRect().top)).toBe(top);
+ await page.locator('.tools-linked-ticket').last().click();await expect(page.locator('#cancelEditBtn')).toBeVisible();
+ await page.locator('#cancelEditBtn').click();await expect(page.locator('[data-node-tab="tickets"]')).toHaveAttribute('aria-selected','true');
+ await page.locator('#modalBackBtn').click();await expect(page.locator('#compassNodesSearch')).toHaveValue('довгий');
+});

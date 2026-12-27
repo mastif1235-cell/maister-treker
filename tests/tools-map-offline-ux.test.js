@@ -9,7 +9,7 @@ const ctx={MTToolsCore:core,loadJSON:(_key,value)=>value,settings:{},tickets:[],
   MTToolsMap:{CATEGORY_META:Object.fromEntries(core.MAP_CATEGORIES.map(c=>[c,{icon:'',label:c}])),captureView(){}},requestAnimationFrame(){},
   document:{getElementById:id=>id==='toolsScreenRoot'?root:id==='toolsOfflineDownloadCard'?manager:null},
   toolsOfflineDownloadHtml:()=>'<section id="toolsOfflineDownloadCard"></section>',toolsInitOfflineDownloadUi:()=>{initialized++;}};
-loadRuntime(ctx);ctx.toolsNetworkGroupsHtml=()=>'';ctx.toolsOfflineHtml=()=>'<div>offline settings</div>';
+loadRuntime(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/address-render.js'),'utf8'),ctx);ctx.toolsNetworkGroupsHtml=()=>'';ctx.toolsOfflineHtml=()=>'<div>offline settings</div>';
 let html=ctx.toolsMapHtml();assert(!html.includes('toolsOfflineMapCompactStatus'));assert(!html.includes('toolsOfflineDownloadCard'));
 installed={size:114207260,version:'2026-09-30'};html=ctx.toolsMapHtml();
 assert(!html.includes('✅ Офлайн-карта встановлена'));assert(!html.includes('toolsOfflineMapCompactStatus'));assert(!html.includes('toolsOfflineDownloadCard'));

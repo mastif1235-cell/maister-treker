@@ -13,7 +13,7 @@ const toggle=domain.match(/root\.addEventListener\('toggle',[^;]+;/s)?.[0]||'';a
 assert.match(domain,/toolsOpenNetworkPhotoViewer/);assert.match(styles,/tools-photo-viewer/);
 assert.match(domain,/toolsMoveNetworkPoint/);assert.match(domain,/if\(!picker\?\.hasChanged\(\)\)/);assert.match(map,/hasChanged:\(\)=>changed/);
 assert.match(map,/if\(initial\)setPoint\(initial,false,false\)/);assert.match(domain,/requestAnimationFrame\(\(\)=>requestAnimationFrame/);
-assert.match(domain,/const closePicker=\(\)=>\{MTToolsMap\.destroyPicker\(\);closeModal\(\);renderAddressNav\(\);\}/);
+assert.match(domain,/const closePicker=\(\)=>\{MTToolsMap\.destroyPicker\(\);closeModal\(\);returnTo\(\);\}/);
 
 // D-K: local-first Telegram single send/update, durable ref, no silent duplicate.
 assert.doesNotMatch(domain,/await toolsSendNetworkPointTelegram\(normalized/);
@@ -26,7 +26,7 @@ assert.match(domain,/NETWORK_POINT_JSON/);assert.match(domain,/master-tracker-ne
 // N-S: many-to-many stable links, reverse history, unlink and safe delete cleanup.
 assert.deepEqual(core.linkNetworkPoint(['p1'],'p2'),['p1','p2']);assert.deepEqual(core.linkNetworkPoint(['p1'],'p1'),['p1']);assert.deepEqual(core.unlinkNetworkPoint(['p1','p2'],'p1'),['p2']);
 const tickets=[{id:'t1',networkPointIds:['p1','p2']},{id:'t2'}];assert.equal(core.ticketsForNetworkPoint(tickets,'p1').length,1);core.removeNetworkPointLinks(tickets,'p1');assert.deepEqual(tickets[0].networkPointIds,['p2']);
-assert.match(html,/calcNetworkPointAddBtn/);assert.match(domain,/toolsOpenTicketNetworkPointPicker/);assert.match(render,/ticket-network-unlink/);assert.match(domain,/Пов’язані заявки/);
+assert.match(html,/calcNetworkPointAddBtn/);assert.match(domain,/toolsOpenTicketNetworkPointPicker/);assert.match(render,/ticket-network-unlink/);assert.match(domain,/data-node-tab="tickets">Заявки/);assert.match(domain,/tools-linked-ticket/);
 assert.match(app,/networkPointIds/);assert.match(backup,/tickets/);
 
 // T-V: free call threshold uses selected-equipment sum only and is reversible.

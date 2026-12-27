@@ -86,7 +86,11 @@ function securityMergeImportedSettings(imported, current){
 
     const value = imported[key];
     if(SECURITY_URL_SETTING_KEYS.has(key) && !securityIsSafeHttpsUrl(value)) return;
-    base[key] = value;
+    if(key==='addressNodeLinks'){
+      if(typeof MTToolsCore!=='undefined')base[key]=MTToolsCore.nodeLinks(value);
+      return;
+    }
+    base[key] = key==='homePassports'&&typeof mtHomePassportRows==='function'?mtHomePassportRows(value):value;
   });
   if(typeof MTAddressBook!=='undefined')Object.assign(base,MTAddressBook.importSettings(imported,current));
   return base;

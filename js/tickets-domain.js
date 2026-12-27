@@ -339,8 +339,8 @@ function toggleTicketCardPhoto(btn, scopeEl){
 }
 // NEW: тап по мініатюрі в розгорнутому списку фото заявки — показує це фото
 // на весь екран (просте модальне вікно, без зайвих кнопок)
-function openTicketPhotoFullscreen(src){
-  openModal('Фото', `<img src="${src}" style="width:100%; border-radius:10px;">`, {});
+function openTicketPhotoFullscreen(src,returnTo=null){
+  openModal('Фото', `<img src="${src}" style="width:100%; border-radius:10px;">`, returnTo?{onClose:returnTo,onBack:returnTo}:{});
 }
 async function deleteTicket(id){
   if(!await openConfirmModal({title:'Видалити цю заявку?',message:'Заявку буде прибрано зі списку та з Google-таблиці. Відновити її можна буде з кошика (Налаштування → Кошик).',confirmLabel:'Видалити',danger:true})) return false;
@@ -406,7 +406,7 @@ function referencedTicketPhotoKeys(records){
 async function deleteUnreferencedTicketPhotos(expiredTickets,retainedTrash){
   // A photo key can be shared by legacy records. Keep it while any live ticket
   // or retained trash item still refers to it.
-  const liveRecords=(typeof tickets!=='undefined'&&Array.isArray(tickets)?tickets:[]).concat(retainedTrash||[]);
+  const liveRecords=(typeof tickets!=='undefined'&&Array.isArray(tickets)?tickets:[]).concat(retainedTrash||[],typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]);
   const retainedKeys=referencedTicketPhotoKeys(liveRecords);
   const candidates=[...new Set((expiredTickets||[]).flatMap(ticketPhotoKeys))].filter(key=>!retainedKeys.has(key));
   const results=await Promise.all(candidates.map(async key=>{
@@ -597,6 +597,7 @@ function openTicketEditorFromList(id){
   editReturnAddrState=null;editTicket(id);
 }
 function editTicket(id){
+  editReturnNodeState=null;
   const t = tickets.find(x=>String(x.id)===String(id)); // NEW
   if(!t) return;
   loadTicketIntoForm(t);

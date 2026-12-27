@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://api.maptiler.com; connect-src 'self' https://maister-tracker-backup.mastif1235.workers.dev https://tile.openstreetmap.org https://api.maptiler.com https://api.telegram.org https://script.google.com https://script.googleusercontent.com https://api.ipify.org https://api6.ipify.org https://api64.ipify.org https://speed.cloudflare.com https://api.globalping.org https://1.1.1.1 https://1.0.0.1 https://8.8.8.8 https://8.8.4.4 https://google.com https://dns.google https://maister-tracker-mcp.mastif1235.workers.dev https://maister-tracker-mcp-dev.mastif1235.workers.dev https://a1e94c2f68447a4f7874830c42a513e8.r2.cloudflarestorage.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon-winter-2027-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Майстер-Трекер</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -346,8 +346,7 @@
           </div>
           <div class="field">
             <label for="f_masterNote">📝 Примітка майстра <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(лише на пристрої)</span></label>
-            <div class="qr-hint">Логін і приватна примітка не надсилаються до Google Таблиці. Для перенесення збережіть зашифровану резервну копію.</div>
-            <textarea id="f_masterNote" maxlength="4000" placeholder="Нотатки для себе — пароль Wi-Fi, схема розкладки кабелю тощо" style="min-height:56px;"></textarea>
+            <textarea id="f_masterNote" maxlength="4000" placeholder="Нотатки для себе" style="min-height:56px;"></textarea>
           </div>
           <div class="field">
             <label for="f_note">Примітка (відображається в заявці)</label>
@@ -935,34 +934,34 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-jkqrRqBNGqNmZA38Vi8l3SjveiUEIa6UmXmOnDgk0I0="></script>
-<script src="js/boot-2c694dd83ccf3a61.js" integrity="sha256-LGlN2DzPOmFag9a/uhcAT2q0gobTlrMJL0DNfEuHh3g="></script>
-<script src="js/boot-2d163ed0488aa919.js" integrity="sha256-LRY+0EiKqRlIHlnp8OQcteGs3I5rkMpJnoJHCbr103A="></script>
-<script src="js/tickets-render.js" integrity="sha256-v5gMCyQn0JgS6NEeqi3GXGSK+bOyKMcE+VPZSbtqfT4="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-U0g3WFvm0e/r2irub4iFP4GjS7K+0w6h+levtHv8wxQ="></script>
-<script src="js/boot-13e9e1655445bb87.js" integrity="sha256-E+nhZVRFu4eDcm2rEdhARyWpV5NZArQXBxb6z0zlBCM="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-MeeyPT4yEhMJguRwZjFkf9mBNVAWOFb+owipdBe7m+Q="></script>
+<script src="js/boot-01ba680ba8f7c91f.js" integrity="sha256-AbpoC6j3yR+Z9R/rIOfMLtQH8exhX0RZl6Ce40FCGB0="></script>
+<script src="js/boot-514af2719d0da5f7.js" integrity="sha256-UUrycZ0NpffSgKlhwSoTVUYbXnvrY42fCKBImSQiLEA="></script>
+<script src="js/tickets-render.js" integrity="sha256-EaMKOVnWf8BmCGbP9nhNQcVBh88ZRq1ffAZYHJKOIoY="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-WUuNZhph/1K0pyFSryYMEs5n2BOT1Qtv2FOPbqPT6ws="></script>
+<script src="js/boot-6f97f937b4e87a4f.js" integrity="sha256-b5f5N7Toek8etmFRWP2rn50t8NcFx2AQhqJA1Ejl1us="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-rYQUKGr3YGHeQQz2cbdXoSojJ/g66zTTdvitDi7xZZU="></script>
-<script src="js/runtime-guard.js" integrity="sha256-6V7dhl7kh3IiXeyORP+u2YgrlHVV35IoZvImg7n9KqU="></script>
-<script src="js/ui-orchestration.js" integrity="sha256-PTCALYKMIBxVQjpPxUqLquWi88r3MOlxK2UeUxtM/tA="></script>
+<script src="app.js" integrity="sha256-Z6PuAPUlyJeTmVyQf5NhtNGVNRcgfiU/cqIq8mo7eQE="></script>
+<script src="js/runtime-guard.js" integrity="sha256-jjgxadZ28N3qsGOLnw3mLqGo6qvia7UFlG6OoShQzqw="></script>
+<script src="js/ui-orchestration.js" integrity="sha256-+62RWbHbr7Ji+OVKoY7S07j0JJJmnSc9Jy5oHC4a77c="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-0C21pqM3R4yO3C/D6otkHmDTowxCwuF/XuTkb875nJ0="></script>
 <script src="js/boot-fd453147ffac51fc.js" integrity="sha256-/UUxR/+sUfzsA1CQXNRWp8muqNTA+V6/cDFna8qoPbU="></script>
 <script src="js/share-domain.js" integrity="sha256-/lNrxk+URMUqhMeApjKSpPyRERGnEPADBPOk5H/CZP4="></script>
-<script src="js/boot-61d51a1600ea1c7a.js" integrity="sha256-YdUaFgDqHHq6X0CQOfeUobcerq9Z93+YlklJpCEzmj8="></script>
-<script src="js/ticket-address-domain.js" integrity="sha256-/EReOv+gl0IfWefEfroib1UYZKm8HAi81pQJeDbv7S8="></script>
-<script src="js/ticket-profile-editor.js" integrity="sha256-A/2u0s1/1eOJEO0JfHpC57JPnKSAXvRmm1pau8ttP6Q="></script>
-<script src="js/boot-13a0376531caee2f.js" integrity="sha256-E6A3ZTHK7i918Hl1e77ZZDRhkezMrqb6AWRJBFLlVAw="></script>
-<script src="js/security-hardening.js" integrity="sha256-KrtLhaewiu2ZWf2KH8hQL2RzOIi6L/wb521i8ViIuOI="></script>
+<script src="js/boot-d7013fac3592ecbd.js" integrity="sha256-1wE/rDWS7L21NMOIixYvMy+zPlVeKBgbpxPZKn/g8u8="></script>
+<script src="js/ticket-address-domain.js" integrity="sha256-UQUgseBvx5DSa58PuTNkRwtPxaS7OCaGYq5C0d6W3sk="></script>
+<script src="js/ticket-profile-editor.js" integrity="sha256-UKzja6fzU5NVA/idIuT2JhLwsSrfTg90NIcSkzj8FlA="></script>
+<script src="js/boot-8e723a82bc10f7d1.js" integrity="sha256-jnI6grwQ99GyOV1z4+LJ2c5MfKHvaHOT2I/ni/TQNU0="></script>
+<script src="js/security-hardening.js" integrity="sha256-Z0F5fsJsHWd0w/uiiLHbRpNDPUeZI33Ug2cfrI1hCyg="></script>
 <script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
 <script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>
 <script src="js/security-telegram.js" integrity="sha256-g6e0GWkii6Updw8wad7sJfxBkIHahFW6PHgehdaas/s="></script>
-<script src="js/security-runtime-v65-9.js" integrity="sha256-tVTY7TdZS1eh/pC7X+hVN8Ux8pD4f21nLMMRm2hXbbE="></script>
+<script src="js/security-runtime-v65-9.js" integrity="sha256-W/H9mV5QDTQcSPt3yw41Px4Y2ble+cw39Kv7cE3j6uY="></script>
 <script src="js/telegram-backup-reliability-v65-13.js" integrity="sha256-fjnn0P64tUA3cjEwTC+/8USHCIsCpMvRsU31XqTOzfU="></script>
 <script src="js/security-dom-final-v65-18.js" integrity="sha256-D6AwhjknxMEVf4VCOPvL+JzlpfIAK8u+7K8AlPOAkz4="></script>
 <script src="js/offline-map-sha256.js" integrity="sha256-/9KAW3T2BaL05hSRLh2Q3uav8+mFuypMFKcuqbgsAC0="></script>
 <script src="js/backup-blocks.js" integrity="sha256-I7+oN6PQK8FIp530gsQSTbkd+ts6snsLGvSNCFQtk9k="></script>
-<script src="js/backup-system.js" integrity="sha256-mGuRHEfUffktDhWHxx3wN6iPE7VKmDHQWdvR7AhBixI="></script>
+<script src="js/backup-system.js" integrity="sha256-mdwggayu2EI1Au3tmPUnQdndmPsFj9uUGgjjMJKFl5o="></script>
 <script src="js/monthly-drive-backup.js" integrity="sha256-ik4/7c/FziJInuyv7PxPIdLgnYqFsEYJJbWsBrPPKmY="></script>
 <script src="js/restore-from-sheets.js" integrity="sha256-xFSMwHhWokiJIst6lJYo+DS1xkVxKQ4syo1vhNIwF2Q="></script>
 <script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>

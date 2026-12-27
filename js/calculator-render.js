@@ -125,9 +125,10 @@ function renderGeoBadge(){
   const mapsUrl=typeof MTToolsCore!=='undefined'?MTToolsCore.googleMapsUrl(calcState):calcState.geoLink;
   if(mapsUrl){
     coordsEl.textContent=coords?`${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`:'Збережене посилання Google Maps';
-    if(coords&&Number.isSafeInteger(calcState.geoRecordedAt)&&calcState.geoRecordedAt>0&&calcState.geoRecordedAt<=8640000000000000){
+    if(coords&&calcState.geoSource==='house')coordsEl.textContent+=' · З адреси';
+    if(coords&&calcState.geoSource!=='house'&&Number.isSafeInteger(calcState.geoRecordedAt)&&calcState.geoRecordedAt>0&&calcState.geoRecordedAt<=8640000000000000){
       const gps=calcState.geoSource==='gps',accuracy=Number(calcState.geoAccuracy);
-      const origin=gps?(Number.isFinite(accuracy)&&accuracy>0?'GPS ±'+Math.ceil(accuracy)+' м':'GPS без точності'):calcState.geoSource==='manual'?'Мапа':'Вставлено';
+      const origin=gps?(Number.isFinite(accuracy)&&accuracy>0?'GPS ±'+Math.ceil(accuracy)+' м':'GPS без точності'):calcState.geoSource==='manual'?'Мапа':calcState.geoSource==='house'?'З адреси':'Вставлено';
       coordsEl.textContent+=' · '+origin+' · '+new Date(calcState.geoRecordedAt).toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'});
     }
     linkEl.href=mapsUrl;

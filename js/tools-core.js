@@ -20,6 +20,35 @@
     const p=profileParts(source);
     return JSON.stringify([p.city,p.street,p.house,p.apartment]);
   }
+  // Separate address links do not alter ticket history. No proximity or alias inference.
+  function nodeAddress(source={}){
+    const p=profileParts(source);
+    if(!p.city||!p.street||!p.house||p.house==='(без номера)')return null;
+    if(p.apartment==='(без кв.)')p.apartment='';
+    return Object.values(p).every(v=>v.length<=240)?p:null;
+  }
+  function nodeLinks(value){
+    if(value===undefined)return [];
+    if(!Array.isArray(value)||value.length>5000)throw Error('INVALID_ADDRESS_NODE_LINKS');
+    const result=[],seen=new Set();
+    value.forEach(row=>{
+      if(!row||typeof row!=='object'||Array.isArray(row)||!['city','street','house','apartment','pointId'].every(k=>typeof row[k]==='string'))throw Error('INVALID_NODE_LINK');
+      const address=nodeAddress(row),pointId=text(row.pointId);
+      if(!address||!pointId||pointId.length>240)throw Error('INVALID_NODE_LINK');
+      const key=profileId(address);
+      if(seen.has(key))throw Error('DUPLICATE_NODE_LINK');
+      seen.add(key);result.push({...address,pointId});
+    });return result;
+  }
+  function nodeLinkFor(value,address){
+    const p=nodeAddress(address);
+    return p?nodeLinks(value).find(row=>profileId(row)===profileId(p))||null:null;
+  }
+  function setNodeLink(value,address,pointId=''){
+    const p=nodeAddress(address);if(!p)throw Error('INVALID_NODE_ADDRESS');
+    const rows=nodeLinks(value).filter(row=>profileId(row)!==profileId(p));if(pointId)rows.push({...p,pointId:String(pointId)});
+    return nodeLinks(rows);
+  }
   function houseId(source){
     const p=profileParts(source);
     return JSON.stringify([p.city,p.street,p.house]);
@@ -78,7 +107,7 @@
   function listProfiles(tickets=[]){
     const groups=new Map();
     tickets.forEach((ticket,index)=>{
-      if(!ticket||!text(ticket.city)||!text(ticket.street))return;
+      if(!ticket||ticket.nodeWorkPointId||!text(ticket.city)||!text(ticket.street))return;
       const id=profileId(ticket);
       if(!groups.has(id))groups.set(id,{id,...profileParts(ticket),address:addressLabel(ticket),tickets:[],newestIndex:index});
       const group=groups.get(id);group.tickets.push(ticket);group.newestIndex=Math.max(group.newestIndex,index);
@@ -357,5 +386,5 @@
     return value.flatMap((item,index)=>{const known=Date.parse(text(item?.createdAt)||text(item?.updatedAt)),fallback=new Date(Number.isFinite(known)?known:index);const point=normalizeNetworkPoint(item,fallback);return point?[point]:[];});
   }
 
-  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
+  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,nodeAddress,nodeLinks,nodeLinkFor,setNodeLink,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
 });

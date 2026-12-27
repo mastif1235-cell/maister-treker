@@ -45,8 +45,8 @@ const restoredPoint=core.sanitizeNetworkPoints([{...points[0],telegramChatId:'-1
 assert.equal(restoredPoint.telegramMessageId,44);assert.equal(restoredPoint.telegramSendPending,true);assert.deepEqual(restoredPoint.photoKeys,['idb:p1']);
 
 // Point photo removal is scoped and shared references are protected.
-assert.match(domain,/Видалити це фото\?/);assert.match(domain,/toolsRemoveNetworkPointPhoto/);
-assert.match(domain,/toolsPhotoKeyStillUsed\(key,pointId\)/);assert.match(domain,/await deletePhotoKey\(key\)/);
+assert.match(domain,/Прибрати фото після збереження змін\?/);assert.match(domain,/removedPhotos\.add\(button\.dataset\.photoKey\)/);assert.match(domain,/filter\(key=>key&&!removedPhotos\.has\(key\)\)/);assert.match(domain,/committed=true;[\s\S]*?for\(const key of removedPhotos\)/);
+assert.match(domain,/toolsPhotoKeyStillUsed\(key,normalized\.id\)/);assert.match(domain,/await deletePhotoKey\(key\)/);
 assert.match(domain,/inTicket=tickets\.some/);
 
 // Naryad Android modal stays inside its sheet.

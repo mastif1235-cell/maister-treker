@@ -31,6 +31,6 @@ assert.equal(sourcePoints.length,2);assert.equal(tickets.length,1);assert.equal(
 assert.match(domain,/Видалити цей об’єкт\?/);assert.match(domain,/>Видалити<\/button>/);assert.match(domain,/>Скасувати<\/button>/,'delete requires explicit confirmation or cancellation');
 assert.match(domain,/toolsPointDeleteCancelBtn'\)\.onclick=\(\)=>toolsShowNetworkPoint/,'cancel returns to the point card without deleting');
 assert.match(domain,/toolsSaveNetworkPoints\(\)[\s\S]*deletePhotoKey\(key\)/,'point storage is updated before related local photos are deleted');
-assert.match(domain,/closeModal\(\);renderToolsScreen\(toolsView\)/,'active list or map rerenders immediately after deletion');
+assert.match(domain,/closeModal\(\);if\(returnTo\)returnTo\(\);else renderToolsScreen\(toolsView\)/,'active list or map rerenders immediately after deletion');
 assert.match(domain,/toolsPhotoKeyStillUsed/);assert.match(domain,/inTicket=tickets\.some/,'shared ticket photos are not deleted');
 console.log('PASS field map placement, return navigation, Telegram, diagnostics and honest offline UX');

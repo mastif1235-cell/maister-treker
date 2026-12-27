@@ -20,7 +20,7 @@ const other=context.prepareGeoInput('https://example.com/location');assert.equal
 assert.doesNotMatch(editor,/fetch\s*\([^)]*maps\.app\.goo\.gl/,'geo fallback never resolves short links over the network');
 assert.match(editor,/Посилання збережено, але координати не визначено/);
 assert.match(editor,/geoPasteRefineBtn[\s\S]*openTicketGeoPointPicker/,'draft fallback opens the existing map-picker flow directly');
-assert.match(editor,/abonentGeoRefineBtn[\s\S]*openAbonentMapPointPicker\(ids\)/,'profile fallback opens its existing picker without address search');
+assert.match(editor,/abonentGeoRefineBtn[\s\S]*openAbonentMapPointPicker\(ids,returnTo\)/,'profile fallback opens its existing picker without address search');
 assert.match(editor,/setGeoLink\(result\.link,result\.coords\)/,'ordinary coordinates keep the immediate local path');
 assert.match(editor,/else\{calcState\.geoLat=null;calcState\.geoLng=null;/,'opaque replacement link clears stale coordinates');
 assert.match(tools,/function openTicketGeoPointPicker\(\)[\s\S]*MTToolsMap\.mountPicker/);

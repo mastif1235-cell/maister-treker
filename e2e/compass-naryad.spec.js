@@ -196,3 +196,12 @@ test('order entry keeps actions reachable from one to two and in a long queue',a
   await page.locator('[data-modal-cancel]').click();
   expect(await page.evaluate(()=>naryadQueue.length)).toBe(15);
 });
+
+test('short lists keep Compass sheet near top at each address level',async({page,appEnv})=>{
+ await openApp(page,appEnv,360,640);await seedAddresses(page);await page.locator('#addrNavToggleBtn').click();
+ for(const selector of ['.addr-nav-city-btn[data-city="Таромське"]','.addr-nav-street-btn[data-street="Калинова"]','.addr-nav-house-btn[data-house="12"]']){
+   await page.waitForTimeout(230);expect((await page.locator('#modalOverlay .modal').boundingBox()).y).toBeLessThan(20);
+   await page.locator(selector).click();
+ }
+ await page.waitForTimeout(230);expect((await page.locator('#modalOverlay .modal').boundingBox()).y).toBeLessThan(20);
+});

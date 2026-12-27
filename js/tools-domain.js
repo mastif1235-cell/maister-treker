@@ -55,15 +55,17 @@ function toolsRestoreData(data={}){
   renderToolsScreen();
   return true;
 }
-function toolsPhotoOwnerRecords(){return toolsNetworkPoints.filter(point=>(point.photoKeys||[]).length||point.photoKey).map(point=>({photos:(point.photoKeys||[point.photoKey]).filter(Boolean)}));}
+function toolsPhotoOwnerRecords(){return toolsNetworkPoints.filter(point=>(point.photoKeys||[]).length||point.photoKey).map(point=>({photos:(point.photoKeys||[point.photoKey]).filter(Boolean)})).concat(typeof mtHomePhotoOwnerRecords==='function'?mtHomePhotoOwnerRecords(settings.homePassports):[]);}
 
 function toolsHomeHtml(){
   return `<div class="tools-grid">
+    <button type="button" class="btn" data-tools-view="nodes"><span class="tools-icon">📡</span>Вузли</button>
     <button type="button" class="btn" data-tools-view="map"><span class="tools-icon">🗺️</span>Карта</button>
     <button type="button" class="btn" data-tools-action="quick-diagnostics"><span class="tools-icon">🛠</span>Діагностика</button>
     <button type="button" class="btn" data-tools-view="ping"><span class="tools-icon">📡</span>Пінг</button>
     <button type="button" class="btn" data-tools-view="speedtest"><span class="tools-icon">⚡</span>Speedtest</button>
     <button type="button" class="btn" data-tools-action="cable-meter"><span class="tools-icon">📏</span>Лічильник кабелю</button>
+    <button type="button" class="btn" data-tools-action="houses"><span class="tools-icon">🏢</span>Будинки</button>
     ${(settings&&settings.ai&&settings.ai.enabled&&settings.ai.showInTools)?'<button type="button" class="btn" data-tools-action="ai-assistant"><span class="tools-icon">🤖</span>AI Асистент</button>':''}
   </div>`;
 }
@@ -126,7 +128,7 @@ function openToolsDiagnosticsFromProfile(ids=[]){
   toolsOpenDiagnostics({...MTToolsCore.profileFromTickets(list),ticketId:String(list[0].id)},'tickets');
 }
 
-function toolsMapHtml(objects=MTToolsCore.mapObjects(tickets,toolsNetworkPoints)){
+function toolsMapHtml(objects=mtCompassMapObjects(tickets,toolsNetworkPoints,settings.homePassports,settings.addressBook)){
   const filters=MTToolsCore.MAP_CATEGORIES.map(category=>{
     const meta=MTToolsMap.CATEGORY_META[category];
     return `<button type="button" class="tools-map-filter active" data-map-filter="${escapeHtml(category)}" aria-pressed="true">${meta.icon} ${escapeHtml(meta.label)}</button>`;
@@ -206,17 +208,18 @@ function toolsReturnFromProfileToMap(){if(!appNavigationBack()){closeModal();too
 function toolsOpenMapObject(item){
   if(!item)return;
   if(item.kind==='network'){toolsSelectedNetworkPointId=String(item.id);toolsHighlightNetworkPointInList(item.id);appNavigationPush('map-network-point',()=>{closeModal();toolsView='map';switchTab('tools');renderToolsScreen('map');});toolsShowNetworkPoint(item.id);return;}
+  if(item.passport){openHomePassport(item,false,()=>{closeModal();toolsView='map';switchTab('tools');},'apartments');return;}
   if(item.profiles.length===1){toolsOpenProfileById(item.profiles[0].id);return;}
   openModal('Відомі квартири',item.profiles.map(profile=>`<button type="button" class="btn btn-block tools-map-profile" data-profile-id="${escapeHtml(profile.id)}" style="margin-bottom:8px;">${escapeHtml(profile.apartment?`кв. ${profile.apartment}`:profile.address)}</button>`).join(''),{onOpen:root=>root.addEventListener('click',event=>{const button=event.target.closest('.tools-map-profile');if(button){closeModal();toolsOpenProfileById(button.dataset.profileId);}})});
 }
-function openAbonentMapPointPicker(ids=[]){
+function openAbonentMapPointPicker(ids=[],returnTo=renderAddressNav){
   const list=tickets.filter(ticket=>ids.some(id=>String(id)===String(ticket.id)));
   if(!list.length){showToast('Профіль не знайдено');return;}
   const source=MTToolsCore.latestPosition(list);
   const initial=source&&(MTToolsCore.parseCoordinates(`${source.geoLat??''},${source.geoLng??''}`)||MTToolsCore.parseCoordinates(source.geoLink));
   let picker=null,lastGps=null;
-  const closePicker=()=>{MTToolsMap.destroyPicker();closeModal();renderAddressNav();};
-  openModal(initial?'📍 Уточнити точку':'📍 Додати на карту',`<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">Поставте маркер або перетягніть його. Google Maps посилання залишиться без змін.</div><div id="abonentMapPointStatus" class="tools-map-status hidden"></div><div id="abonentMapPointPicker" class="tools-map tools-map-picker"></div><div class="row wrap" style="margin-top:8px;"><button type="button" class="btn" id="abonentMapPointGps" style="flex:1;">🎯 Моє місце</button><button type="button" class="btn btn-accent" id="abonentMapPointSave" style="flex:1;">Зберегти точку</button><button type="button" class="btn" id="abonentMapPointCancel">Скасувати</button></div>`,{onClose:closePicker,onOpen:()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  const closePicker=()=>{MTToolsMap.destroyPicker();closeModal();returnTo();};
+  openModal(initial?'📍 Уточнити точку':'📍 Додати на карту',`<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">Поставте маркер або перетягніть його. Google Maps посилання залишиться без змін.</div><div id="abonentMapPointStatus" class="tools-map-status hidden"></div><div id="abonentMapPointPicker" class="tools-map tools-map-picker"></div><div class="row wrap" style="margin-top:8px;"><button type="button" class="btn" id="abonentMapPointGps" style="flex:1;">🎯 Моє місце</button><button type="button" class="btn btn-accent" id="abonentMapPointSave" style="flex:1;">Зберегти точку</button><button type="button" class="btn" id="abonentMapPointCancel">Скасувати</button></div>`,{onClose:closePicker,onBack:closePicker,onOpen:()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
     picker=MTToolsMap.mountPicker(document.getElementById('abonentMapPointPicker'),{initial,statusNode:document.getElementById('abonentMapPointStatus')});
     document.getElementById('abonentMapPointCancel').onclick=closePicker;
     document.getElementById('abonentMapPointGps').onclick=async()=>{try{lastGps=await MTToolsCore.requestCurrentPosition(navigator.geolocation);picker?.setPoint(lastGps);showToast(lastGps.accuracy?'Точність GPS ≈ '+Math.round(lastGps.accuracy)+' м':'Точність GPS невідома');}catch(_error){showToast('Не вдалося отримати геолокацію');}};
@@ -254,13 +257,13 @@ function openTicketGeoPointPicker(){
   }))});
 }
 
-function toolsNetworkHtml(){
-  const query=String(toolsNetworkSearch||''),list=MTToolsCore.searchNetworkPoints(toolsNetworkPoints,query).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  return `${toolsBackButton()}<button type="button" class="btn btn-accent btn-block" data-tools-action="new-network-point">＋ Додати точку</button>
+function toolsNetworkHtml(nodesOnly=false){
+  const query=String(nodesOnly?toolsNodeSearch:toolsNetworkSearch||''),list=MTToolsCore.searchNetworkPoints(nodesOnly?toolsNetworkPoints.filter(point=>point.type==='Вузол'):toolsNetworkPoints,query).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  return `${nodesOnly?'':toolsBackButton()}<button type="button" class="btn btn-accent btn-block" data-tools-action="new-network-point">＋ Додати ${nodesOnly?'вузол':'точку'}</button>
     <div class="field" style="margin-top:10px;"><input type="search" role="searchbox" name="mt-internal-network-list-search" inputmode="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" id="toolsNetworkSearch" value="${escapeHtml(query)}" placeholder="Пошук: тип, місто, вулиця, примітка"></div>
     <div style="margin-top:8px;">${list.length?list.map(point=>`<button type="button" class="btn btn-block tools-network-open" data-point-id="${escapeHtml(point.id)}" style="height:auto;min-height:58px;margin-bottom:8px;text-align:left;justify-content:space-between;"><span>📡 <strong>${escapeHtml(point.name||point.type||'Без назви')}</strong><small style="display:block;color:var(--text-dim);">${escapeHtml(MTToolsCore.networkPointAddress(point)||`${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`)}${point.note?` · ${escapeHtml(point.note.slice(0,50))}`:''}</small></span><span>›</span></button>`).join(''):'<div class="card">Нічого не знайдено.</div>'}</div>`;
 }
-let toolsNetworkSearch='';
+let toolsNetworkSearch='',toolsNodeSearch='';
 function toolsRenderTicketNetworkLinks(){
   const root=document.getElementById('calcNetworkPointLinks');if(!root)return;calcState.networkPointIds=MTToolsCore.networkPointIds(calcState.networkPointIds);
   const points=calcState.networkPointIds.map(id=>toolsNetworkPoints.find(point=>String(point.id)===id)).filter(Boolean);
@@ -281,15 +284,83 @@ function toolsTicketNetworkPointPreviewHtml(point){
   const view=MTToolsCore.networkPointPreviewData(point),rows=[['Тип об’єкта',view.type],['Назва',view.name],['Ідентифікатор',view.id],['Коротка позначка',view.label],['Повна адреса',view.address],['Місто',view.city],['Вулиця',view.street],['Будинок / орієнтир',view.house],['Координати',view.coordinates]];
   return `<div class="tools-network-preview">${appBackButtonHtml('Назад до списку')}<div class="card">${rows.filter(row=>row[1]).map(row=>`<div class="tools-result-row"><span>${escapeHtml(row[0])}</span><strong>${escapeHtml(row[1])}</strong></div>`).join('')}${view.note?`<div class="tools-network-preview-note"><span>Примітка</span><div>${escapeHtml(view.note)}</div></div>`:''}</div><div id="ticketNetworkPointPreviewPhotos" class="tools-point-photo-grid"><span class="tools-network-preview-photo-empty">Фото недоступне</span></div><div class="row wrap tools-network-preview-actions"><button type="button" class="btn" id="ticketNetworkPointPreviewMapBtn">Показати на карті</button><button type="button" class="btn btn-accent" id="ticketNetworkPointPreviewLinkBtn">Прив’язати до заявки</button><button type="button" class="btn" id="ticketNetworkPointPreviewCloseBtn">Закрити</button></div></div>`;
 }
-async function toolsPopulateTicketNetworkPointPreviewPhotos(point){
+async function toolsPopulateTicketNetworkPointPreviewPhotos(point,returnTo=null){
   const root=document.getElementById('ticketNetworkPointPreviewPhotos'),keys=MTToolsCore.networkPointPreviewData(point).photoKeys;if(!root||!keys.length)return;
   let rendered=0;
   for(let index=0;index<keys.length;index++){
-    const data=await resolvePhotoAsync(keys[index],null);if(!root||!data)continue;
+    const data=await resolvePhotoAsync(keys[index],null);if(!root.isConnected||!data)continue;
     const button=document.createElement('button'),image=document.createElement('img');button.type='button';button.className='tools-point-photo-view';button.dataset.photoIndex=String(index);button.setAttribute('aria-label',`Відкрити фото ${index+1}`);image.src=data;image.alt=`Фото об’єкта ${index+1}`;button.appendChild(image);root.appendChild(button);rendered++;
   }
   if(rendered)root.querySelector('.tools-network-preview-photo-empty')?.remove();
-  root.querySelectorAll('.tools-point-photo-view').forEach(button=>button.onclick=()=>toolsOpenNetworkPhotoViewer(point.id,button.dataset.photoIndex));
+  root.querySelectorAll('.tools-point-photo-view').forEach(button=>button.onclick=()=>toolsOpenNetworkPhotoViewer(point.id,button.dataset.photoIndex,returnTo));
+}
+// Local address-to-node link; never reassign or mutate historical tickets.
+function toolsAddressNodeHtml(address){
+  const valid=MTToolsCore.nodeAddress(address);if(!valid)return '';
+  let link;
+  try{link=MTToolsCore.nodeLinkFor(settings.addressNodeLinks,valid);}catch(_e){return '<small>Зв’язок з вузлом недоступний</small>';}
+  const point=link&&toolsNetworkPoints.find(p=>p.id===link.pointId&&p.type==='Вузол');
+  const encoded=escapeHtml(JSON.stringify(valid));
+  return `<div class="row abonent-node-row"><button type="button" class="btn btn-block" data-address-node="${encoded}">${point?'📡 '+escapeHtml(point.name||'Вузол'):link?'⚠️ Вузол недоступний':'📡 Прив’язати вузол'}</button>${point?`<button class="btn btn-sm" type="button" aria-label="Змінити вузол" data-address-node-edit="${encoded}">✏️</button>`:''}</div>`;
+}
+function toolsSetAddressNode(address,pointId){
+  const valid=MTToolsCore.nodeAddress(address);if(!valid)return false;
+  if(pointId&&!toolsNetworkPoints.some(point=>point.id===pointId&&point.type==='Вузол'))return false;
+  const before=settings.addressNodeLinks;
+  try{
+    settings.addressNodeLinks=MTToolsCore.setNodeLink(before,valid,pointId);
+    if(saveSettings()===false)throw Error('SETTINGS_WRITE_FAILED');
+    return true;
+  }catch(_error){settings.addressNodeLinks=before;showToast('Не вдалося зберегти зв’язок з вузлом');return false;}
+}
+function toolsOpenAddressNodePicker(address,returnTo=renderAddressNav){
+  const valid=MTToolsCore.nodeAddress(address);if(!valid)return false;
+  let link;
+  try{link=MTToolsCore.nodeLinkFor(settings.addressNodeLinks,valid);}catch(_e){showToast('Збережені зв’язки пошкоджено');return false;}
+  const close=()=>{appNavigationDrop('address-node-picker');returnTo();};
+  appNavigationPush('address-node-picker',returnTo);
+  openModal('Прив’язати вузол',`<div class="card">${escapeHtml(MTToolsCore.addressLabel(valid))}<div class="field"><input type="search" id="addressNodeSearch" placeholder="Пошук вузла" aria-label="Пошук вузла" autocomplete="off"></div></div><div id="addressNodeChoices" class="tools-network-point-choices"></div><div class="row wrap">${link?'<button type="button" class="btn btn-danger" id="addressNodeUnlink">Відв’язати</button>':''}<button type="button" class="btn" data-modal-cancel>Скасувати</button></div>`,{onClose:close,onBack:close,onOpen:body=>{
+    const input=body.querySelector('#addressNodeSearch'),root=body.querySelector('#addressNodeChoices');
+    const save=id=>{if(toolsSetAddressNode(valid,id)){showToast(id?'Вузол прив’язано':'Вузол відв’язано');close();}};
+    const render=()=>{const list=MTToolsCore.sortNewestFirst(MTToolsCore.searchNetworkPoints(toolsNetworkPoints.filter(point=>point.type==='Вузол'),input.value));root.innerHTML=list.map(point=>`<button type="button" class="btn btn-block address-node-choice" data-point-id="${escapeHtml(point.id)}"><span><strong>${escapeHtml(point.name||'Вузол')}</strong><small>${escapeHtml(MTToolsCore.networkPointAddress(point))}</small></span>${link?.pointId===point.id?'✓':'›'}</button>`).join('')||'<div class="card">Вузлів не знайдено. Створіть вузол у розділі «Інструменти → Вузли».</div>';root.querySelectorAll('.address-node-choice').forEach(button=>button.onclick=()=>save(button.dataset.pointId));};
+    input.oninput=render;body.querySelector('[data-modal-cancel]').onclick=close;const unlink=body.querySelector('#addressNodeUnlink');if(unlink)unlink.onclick=()=>save('');render();
+  }});return true;
+}
+function toolsOpenAddressNode(address,returnTo=renderAddressNav){
+  const valid=MTToolsCore.nodeAddress(address);if(!valid)return false;
+  let link;
+  try{link=MTToolsCore.nodeLinkFor(settings.addressNodeLinks,valid);}catch(_e){showToast('Збережені зв’язки пошкоджено');return false;}
+  const point=link&&toolsNetworkPoints.find(p=>p.id===link.pointId&&p.type==='Вузол');
+  if(!point)return toolsOpenAddressNodePicker(valid,returnTo);
+  toolsShowNetworkPoint(point.id,returnTo);return true;
+}
+
+// Node work stays an ordinary «Інше» note for totals/reports, with a stable local object reference.
+function toolsTicketEditorReserved(){return document.getElementById('screen-calculator')?.classList.contains('active')||!!toolsTicketLinkContext||!!toolsLinkCreationContext;}
+function toolsStartNodeWork(point,returnTo){
+  if(toolsTicketEditorReserved()){showToast('Спочатку збережіть або закрийте поточну заявку.');return false;}
+  if(!point||point.type!=='Вузол'||!toolsNetworkPoints.some(p=>p.id===point.id&&p.type==='Вузол'))return false;
+  const currentTab=document.querySelector('.tab-btn.active')?.dataset.tab||'tools',currentView=toolsView;
+  const back=()=>{editReturnNodeState=null;toolsView=currentView;switchTab(currentTab);if(returnTo)returnTo();else toolsShowNetworkPoint(point.id);};
+  const prefill={city:point.city||'',street:point.street||'',house:point.house||'',nodeWorkPointId:point.id,nodeWorkLabel:point.name||'Вузол',networkPointIds:[point.id]};
+  startNewTicketFlow('Інше',prefill,null);
+  editReturnNodeState=back;
+  appNavigationPush('ticket-editor',back,{},leaveTicketEditorGuard);
+  const cancel=document.getElementById('cancelEditBtn');cancel.textContent='⬅ Назад до вузла';cancel.classList.remove('hidden');
+  return true;
+}
+function toolsNodeWorkEditorHint(){
+  const other=document.getElementById('otherNoteWrap'),choice=document.getElementById('f_type');if(!other||!choice)return;
+  let hint=document.getElementById('nodeWorkEditorHint');
+  if(!hint){hint=document.createElement('div');hint.id='nodeWorkEditorHint';hint.className='card';other.before(hint);}
+  hint.classList.toggle('hidden',!calcState.nodeWorkPointId);
+  choice.disabled=!!calcState.nodeWorkPointId;
+  if(!calcState.nodeWorkPointId){hint.textContent='';return;}
+  const point=toolsNetworkPoints.find(p=>p.id===calcState.nodeWorkPointId&&p.type==='Вузол');
+  hint.replaceChildren();
+  const name=document.createElement('strong');name.textContent='📡 '+(point?.name||calcState.nodeWorkLabel||'Вузол');hint.appendChild(name);
+  const address=MTToolsCore.networkPointAddress(point||calcState);
+  if(address){const location=document.createElement('div');location.textContent=address;hint.appendChild(location);}
 }
 function toolsOpenTicketNetworkPointPreview(id){
   const point=toolsNetworkPoints.find(item=>String(item.id)===String(id));if(!point)return false;
@@ -319,7 +390,7 @@ function toolsReturnToTicketLinking(newPointId=''){
   const context=appNavigationState(toolsLinkCreationContext||toolsTicketLinkContext||{});context.newPointId=String(newPointId||'');toolsLinkCreationContext=null;appNavigationDrop('ticket-network-create');switchTab('calculator');toolsOpenTicketNetworkPointPicker(context);
 }
 
-function renderToolsScreen(view){
+function renderToolsScreen(view,initialView=null){
   const nextView=view||toolsView;toolsView=nextView;
   const root=document.getElementById('toolsScreenRoot');if(!root)return;
   MTToolsMap?.captureView?.();
@@ -327,14 +398,14 @@ function renderToolsScreen(view){
   else if(toolsView==='ping')root.innerHTML=toolsPingHtml();
   else if(toolsView==='speedtest')root.innerHTML=toolsSpeedtestHtml();
   else if(toolsView==='map'){
-    const objects=MTToolsCore.mapObjects(tickets,toolsNetworkPoints);
+    const objects=mtCompassMapObjects(tickets,toolsNetworkPoints,settings.homePassports,settings.addressBook);
     root.innerHTML=toolsMapHtml(objects);
     const container=document.getElementById('toolsLeafletMap');
     requestAnimationFrame(()=>container&&container.isConnected!==false&&MTToolsMap.mount(container,objects,{
-      filterRoot:document.getElementById('toolsMapFilters'),statusNode:document.getElementById('toolsMapStatus'),emptyStateNode:document.getElementById('toolsMapEmptyState'),markerPreset:settings.mapMarkerPreset,markerPreferences:settings.mapMarkerPreferences,onSelect:toolsOpenMapObject,onAddHere:point=>toolsStartMapAddMode(point)
+      filterRoot:document.getElementById('toolsMapFilters'),statusNode:document.getElementById('toolsMapStatus'),emptyStateNode:document.getElementById('toolsMapEmptyState'),markerPreset:settings.mapMarkerPreset,markerPreferences:settings.mapMarkerPreferences,initialView,onSelect:toolsOpenMapObject,onAddHere:point=>toolsStartMapAddMode(point)
     }));
   }
-  else if(toolsView==='network')root.innerHTML=toolsNetworkHtml();
+  else if(toolsView==='network'||toolsView==='nodes')root.innerHTML=toolsNetworkHtml(toolsView==='nodes');
   else if(toolsView==='offline'){
     root.innerHTML=(typeof toolsOfflineDownloadHtml==='function'?toolsOfflineDownloadHtml():'')+toolsOfflineHtml();requestAnimationFrame(()=>{MTToolsMap.mount(document.getElementById('toolsOfflineSelectMap'),[],{statusNode:document.getElementById('toolsOfflineSelectStatus')});if(toolsOfflinePendingBounds)setTimeout(()=>MTToolsMap.drawBounds(toolsOfflinePendingBounds),0);});
   }
@@ -352,6 +423,7 @@ function bindToolsScreen(){
     if(action?.startsWith('offline-download-')){void toolsOfflineDownloadAction(action);return;}
     if(action==='quick-diagnostics')toolsOpenDiagnostics(null,'tools');
     else if(action==='cable-meter')mtOpenCableMeter(false);
+    else if(action==='houses')openHomeDirectory();
     else if(action==='ai-assistant'){ if(window.MTAI&&MTAI.ui)MTAI.ui.open(); }
     else if(action==='run-diagnostics')runToolsDiagnostics();
     else if(action==='copy-diagnostics')toolsCopyDiagnostic();
@@ -366,7 +438,7 @@ function bindToolsScreen(){
     else if(action==='speed-stop')toolsSpeedtestStop();
     else if(action==='cancel-speed-test')toolsCancelSpeedTest();
     else if(action==='return-to-ticket')toolsReturnToTicket();
-    else if(action==='new-network-point')toolsOpenNetworkPointEditor();
+    else if(action==='new-network-point')toolsOpenNetworkPointEditor('',toolsView==='nodes'?{type:'Вузол'}:{},{returnView:toolsView});
     else if(action==='map-add-object')toolsStartMapAddMode();
     else if(action==='map-my-location')toolsLocateOnMap();
     else if(action==='map-toggle-fullscreen')toolsToggleMapFullscreen();
@@ -391,7 +463,7 @@ function bindToolsScreen(){
     if(event.target.id==='toolsMapBaseMode'){event.target.value==='offline'?MTOfflineMap.setViewMode('offline'):MTOfflineMap.setMode(event.target.value);renderToolsScreen(toolsView);}
   });
   root.addEventListener('toggle',event=>{const street=event.target.closest?.('[data-network-street]');if(street){street.open?toolsNetworkOpenStreets.add(street.dataset.networkStreet):toolsNetworkOpenStreets.delete(street.dataset.networkStreet);return;}const city=event.target.closest?.('[data-network-city]');if(city)city.open?toolsNetworkOpenCities.add(city.dataset.networkCity):toolsNetworkOpenCities.delete(city.dataset.networkCity);},true);
-  root.addEventListener('input',event=>{if(event.target.id==='toolsNetworkSearch'){toolsNetworkSearch=event.target.value;renderToolsScreen('map');const input=document.getElementById('toolsNetworkSearch');input?.focus();input?.setSelectionRange(input.value.length,input.value.length);}});
+  root.addEventListener('input',event=>{if(event.target.id==='toolsNetworkSearch'){if(toolsView==='nodes')toolsNodeSearch=event.target.value;else toolsNetworkSearch=event.target.value;renderToolsScreen(toolsView);const input=document.getElementById('toolsNetworkSearch');input?.focus();input?.setSelectionRange(input.value.length,input.value.length);}});
   window.addEventListener('online',()=>{if(toolsView==='map'&&MTOfflineMap.getMode()==='auto'&&!MTToolsMap.handleConnectivityChange?.())renderToolsScreen('map');});
   window.addEventListener('offline',()=>{if(toolsView==='map'&&MTOfflineMap.getMode()==='auto'&&!MTToolsMap.handleConnectivityChange?.())renderToolsScreen('map');});
   document.getElementById('calcDiagnosticsBtn').addEventListener('click',openToolsDiagnosticsFromCalculator);

@@ -6,6 +6,187 @@ function addrHistoryKey(value){
   return String(value??'').normalize('NFC').trim().toLocaleLowerCase('uk')
     .replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
 }
+// A passport belongs to a house, never to an individual subscriber/ticket.
+const MT_HOME_PASSPORT_FIELDS=[
+  ['entrances','Під’їзди','Наприклад, 1-й під’їзд з двору, 2-й з вулиці',500],
+  ['access','Ключі та доступ','У кого ключі від підвалу, горища, технічного поверху; по під’їздах',500],
+  ['point','Розташування обладнання','Муфта, бокс, вузол, поверх або під’їзд',500],
+  ['entry','Ввід та маршрут кабелю','Де заходить оптика, шахта, стояк, маршрут',500],
+  ['note','Примітки майстра','Що важливо знати при наступному виїзді',1000]
+];
+const mtHomePassportAddress=value=>{
+  const fields=['city','street','house'];
+  if(!value||!fields.every(k=>typeof value[k]==='string'&&value[k].trim()&&value[k].length<=240))return null;
+  const address=Object.fromEntries(fields.map(k=>[k,value[k].trim()]));
+  return address.house==='(без номера)'?null:address;
+};
+const mtHomePassportKey=address=>JSON.stringify(['city','street','house'].map(k=>addrHistoryKey(address[k])));
+function mtHomePassportRows(value){
+  if(value===undefined)return [];
+  if(!Array.isArray(value)||value.length>5000)throw Error('INVALID_HOME_PASSPORTS');
+  const keys=new Set();
+  return value.map(row=>{
+    const address=mtHomePassportAddress(row);
+    if(!address||typeof row.updatedAt!=='string')throw Error('INVALID_HOME_PASSPORT');
+    const key=mtHomePassportKey(address);
+    if(keys.has(key))throw Error('DUPLICATE_HOME_PASSPORT');
+    keys.add(key);
+    const clean={...address,updatedAt:row.updatedAt};
+    if(row.geoLat!=null||row.geoLng!=null){
+      if(typeof row.geoLat!=='number'||typeof row.geoLng!=='number'||!Number.isFinite(row.geoLat)||!Number.isFinite(row.geoLng)||Math.abs(row.geoLat)>90||Math.abs(row.geoLng)>180)throw Error('INVALID_HOME_GEO');
+      clean.geoLat=row.geoLat;clean.geoLng=row.geoLng;
+    }
+    if(row.photoKeys!==undefined){
+      if(!Array.isArray(row.photoKeys)||row.photoKeys.length>6||new Set(row.photoKeys).size!==row.photoKeys.length||row.photoKeys.some(key=>typeof key!=='string'||!/^idb:[a-zA-Z0-9_-]{1,120}$/.test(key)))throw Error('INVALID_HOME_PHOTOS');
+      clean.photoKeys=row.photoKeys.slice();
+    }
+    for(const [id,,,max] of MT_HOME_PASSPORT_FIELDS){
+      if(typeof row[id]!=='string'||row[id].length>max)throw Error('INVALID_HOME_PASSPORT_FIELD');
+      clean[id]=row[id];
+    }
+    return clean;
+  });
+}
+function mtHomePassportLookup(address,rows,book){
+  const valid=mtHomePassportAddress(address);
+  if(!valid)return {row:null,index:-1};
+  const exact=rows.findIndex(row=>mtHomePassportKey(row)===mtHomePassportKey(valid));
+  const fallback=()=>exact>=0?{row:rows[exact],index:exact}:{row:null,index:-1};
+  // Only explicit, uniquely resolved directory aliases may share a passport.
+  const resolve=a=>globalThis.MTTicketAddressLink?.linkResolution(book,a.city,a.street);
+  try{
+    const target=resolve(valid);
+    if(!target?.cityId||!target.streetId)return fallback();
+    const candidates=rows.map((row,index)=>({row,index})).filter(({row})=>{
+      const match=resolve(row);
+      return match?.cityId===target.cityId&&match?.streetId===target.streetId&&addrHistoryKey(row.house)===addrHistoryKey(valid.house);
+    });
+    if(candidates.length>1)return {row:null,index:-1,ambiguous:true};
+    return candidates[0]||fallback();
+  }catch(_e){return fallback();}
+}
+// Derive houses from at least one explicitly recorded apartment; deduplicate repeated tickets.
+function mtHomeIdentity(address,book){
+  const valid=mtHomePassportAddress(address);
+  if(!valid)return null;
+  const link=globalThis.MTTicketAddressLink?.linkResolution(book,valid.city,valid.street);
+  return link?.cityId&&link?.streetId?JSON.stringify([link.cityId,link.streetId,addrHistoryKey(valid.house)]):mtHomePassportKey(valid);
+}
+function mtHomeDirectoryRows(source,passports,book){
+  const grouped=new Map(),identities=new Map();
+  const ensure=address=>{
+    const valid=mtHomePassportAddress(address);
+    if(!valid)return null;
+    const folded=mtHomePassportKey(valid);
+    if(!identities.has(folded))identities.set(folded,mtHomeIdentity(valid,book));
+    const key=identities.get(folded);
+    if(!key)return null;
+    if(!grouped.has(key))grouped.set(key,{address:valid,apartments:new Map(),saved:false});
+    return grouped.get(key);
+  };
+  function add(address,ticket,ordinary){
+    const apt=String(address.apartment||'').trim();
+    if(!apt||apt==='(без кв.)')return;
+    const group=ensure(address);if(!group)return;
+    const key=addrHistoryKey(apt);
+    if(!group.apartments.has(key))group.apartments.set(key,{address:{...mtHomePassportAddress(address),apartment:apt},name:'',connected:false,latest:null,ordinary:false});
+    const value=group.apartments.get(key);
+    if(ordinary&&(!value.ordinary||ticketSortKey(ticket)>ticketSortKey(value.latest))){
+      value.address={...mtHomePassportAddress(address),apartment:apt};value.latest=ticket;value.name=ticket.clientName||'';value.ordinary=true;
+    }
+    if(ordinary&&ticket.type==='Підключення')value.connected=true;
+  }
+  for(const ticket of source||[]){
+    if(ticket.nodeWorkPointId)continue;
+    if(globalThis.MTTicketIncident?.is(ticket))addrIncidentRows(ticket).forEach(row=>add(row,ticket,false));
+    else add(ticket,ticket,true);
+  }
+  for(const row of passports||[]){const group=ensure(row);if(group)group.saved=true;}
+  return [...grouped.values()].filter(group=>group.saved||group.apartments.size>=1).map(group=>({...group,apartments:[...group.apartments.values()].sort((a,b)=>a.address.apartment.localeCompare(b.address.apartment,'uk',{numeric:true}))}));
+}
+// The map is a view of the directory: one building, independent of ticket count.
+function mtCompassMapObjects(source,networkPoints,passports,book){
+  const core=globalThis.MTToolsCore,raw=core.mapObjects(source,networkPoints);
+  let saved=[];try{saved=mtHomePassportRows(passports);}catch(_error){}
+  const houses=mtHomeDirectoryRows(source,saved,book),byId=new Map(houses.map(h=>[mtHomeIdentity(h.address,book),h]));
+  const positions=new Map(),identities=new Map();
+  for(const ticket of source||[]){
+    if(ticket.nodeWorkPointId||globalThis.MTTicketIncident?.is(ticket))continue;
+    const valid=mtHomePassportAddress(ticket);if(!valid)continue;
+    const folded=mtHomePassportKey(valid);
+    if(!identities.has(folded))identities.set(folded,mtHomeIdentity(valid,book));
+    const id=identities.get(folded);if(!byId.has(id))continue;
+    if(!positions.has(id))positions.set(id,[]);positions.get(id).push(ticket);
+  }
+  const result=raw.filter(item=>item.kind!=='home'||!byId.has(mtHomeIdentity(item,book)));
+  for(const [id,house] of byId){
+    const match=mtHomePassportLookup(house.address,saved,book);
+    const explicit=!match.ambiguous&&match.row?core.explicitCoordinates(match.row):null;
+    const newest=core.latestPosition(positions.get(id)||[]);
+    const point=explicit||(newest&&(core.explicitCoordinates(newest)||core.parseCoordinates(newest.geoLink)));
+    if(!point)continue;
+    result.push({kind:'home',id,category:'apartment',...house.address,...point,name:core.addressLabel(house.address),passport:true,profiles:house.apartments.map(a=>({id:core.profileId(a.address),address:core.addressLabel(a.address),apartment:a.address.apartment}))});
+  }
+  return result;
+}
+function mtHomePhotoOwnerRecords(value){
+  try{return mtHomePassportRows(value).filter(row=>row.photoKeys?.length).map(row=>({photos:row.photoKeys}));}catch(_error){return [];}
+}
+function mtHomeDirectory(){
+  try{return mtHomeDirectoryRows(tickets,mtHomePassportRows(settings.homePassports),settings.addressBook);}
+  catch(_e){return mtHomeDirectoryRows(tickets,[],settings.addressBook);}
+}
+// Canonical labels only for uniquely resolved address-book entries. Never create or rewrite cities/streets.
+function mtHomeDirectoryNavRows(rows,book){
+  return rows.map(item=>{
+    const {address}=item,link=globalThis.MTTicketAddressLink?.linkResolution(book,address.city,address.street);
+    const city=link?.cityId&&book?.cities?.find(c=>c.id===link.cityId);
+    const street=link?.streetId&&book?.streets?.find(x=>x.id===link.streetId);
+    return {...item,cityKey:city?'id:'+city.id:'text:'+addrHistoryKey(address.city),
+      streetKey:street?'id:'+street.id:'text:'+addrHistoryKey(address.street),
+      cityLabel:city?.name||address.city,streetLabel:street?.name||address.street};
+  }).sort((a,b)=>[a.cityLabel,a.streetLabel,a.address.house].join(' ').localeCompare([b.cityLabel,b.streetLabel,b.address.house].join(' '),'uk',{numeric:true}));
+}
+function mtHomeDirectoryEntry(address){
+  const valid=mtHomePassportAddress(address);
+  if(!valid)return null;
+  const key=mtHomeIdentity(valid,settings.addressBook);
+  return mtHomeDirectory().find(row=>mtHomeIdentity(row.address,settings.addressBook)===key)||null;
+}
+function mtHomePassportEligible(address){
+  if(!mtHomePassportAddress(address))return false;
+  try{return !!mtHomeDirectoryEntry(address);}catch(_e){return false;}
+}
+// Never guess between conflicting positions or copy coordinates across different houses.
+function mtHomeGeoPrefill(address,source=tickets,passports=settings.homePassports,book=settings.addressBook){
+  const apt=addrHistoryKey(address?.apartment);
+  const key=mtHomeIdentity(address,book);
+  if(!key||!apt||apt==='(без кв.)'||!globalThis.MTToolsCore)return null;
+  const core=globalThis.MTToolsCore,coords=t=>core.explicitCoordinates(t)||core.parseCoordinates(t?.geoLink);
+  const related=(source||[]).filter(t=>!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t)&&mtHomeIdentity(t,book)===key);
+  const own=core.latestPosition(related.filter(t=>addrHistoryKey(t.apartment)===apt&&t.geoSource!=='house'));
+  const make=(point,origin)=>({geoLat:point.lat,geoLng:point.lng,geoLink:core.googleMapsUrl(point),geoSource:origin,geoRecordedAt:null,geoAccuracy:null});
+  if(own)return make(coords(own),'house');
+  try{
+    const row=mtHomePassportLookup(address,mtHomePassportRows(passports),book).row;
+    if(row&&coords(row))return make(coords(row),'house');
+  }catch(_e){return null;}
+  const unique=new Map();
+  for(const t of related){
+    if(!addrHistoryKey(t.apartment)||t.geoSource==='house')continue;
+    const point=coords(t);
+    if(point)unique.set(point.lat.toFixed(5)+','+point.lng.toFixed(5),point);
+  }
+  return unique.size===1?make(unique.values().next().value,'house'):null;
+}
+function mtCompassHouseIcon(apartmentBuilding){return apartmentBuilding?'🏢':'🏠';}
+function mtHomePassportButtonHtml(address){
+  const valid=mtHomePassportAddress(address);
+  if(!valid||!mtHomePassportEligible(address))return '';
+  let saved=false;
+  try{saved=!!mtHomePassportLookup(valid,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),typeof settings==='undefined'?null:settings.addressBook).row;}catch(_e){}
+  return `<button type="button" class="btn btn-block home-passport-btn" data-house-passport="${escapeHtml(JSON.stringify({...valid,apartment:address.apartment||''}))}"><span>🏢 Паспорт будинку</span><small>${saved?'Є дані':'Додати'}</small><span aria-hidden="true">›</span></button>`;
+}
 function addrIncidentRows(ticket){
   if(!globalThis.MTTicketIncident?.is(ticket))return [];
   const incident=MTTicketIncident.normalize(ticket.massIncident);
@@ -31,7 +212,7 @@ function buildAddressTree(order){
   // Keep existing ordinary address spelling and grouping. Add incident-only
   // addresses in a second pass, preferring unambiguous existing labels.
   tickets.forEach((t,i)=>{
-    if(!globalThis.MTTicketIncident?.is(t))add((t.city||'').trim(),(t.street||'').trim(),(t.house||'').trim()||'(без номера)',i);
+    if(!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t))add((t.city||'').trim(),(t.street||'').trim(),(t.house||'').trim()||'(без номера)',i);
   });
   const existing=(values,label)=>{
     if(values.has(label))return label;
@@ -43,6 +224,13 @@ function buildAddressTree(order){
     const house=existing(streets.get(street)||new Set(),row.house);
     add(city,street,house,i);
   }));
+  // Keep a saved house reachable even if its last historical ticket was deleted.
+  try{
+    for(const row of mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports)){
+      const city=existing(tree,row.city),streets=tree.get(city)||new Map(),street=existing(streets,row.street);
+      add(city,street,existing(streets.get(street)||new Set(),row.house),-1);
+    }
+  }catch(_e){} // Invalid imports must not block the ordinary address navigator.
   return tree;
 }
 
@@ -56,7 +244,7 @@ function getApartmentGroupsForHouse(city, street, house){
     if(!seen.get(key).has(id)){groups.get(key).push(t);seen.get(key).add(id);}
   }
   tickets.forEach(t=>{
-    if(globalThis.MTTicketIncident?.is(t))return;
+    if(t.nodeWorkPointId||globalThis.MTTicketIncident?.is(t))return;
     if((t.city||'').trim()===city&&(t.street||'').trim()===street&&((t.house||'').trim()||'(без номера)')===house)
       add(ticketApartmentKey(t),t);
   });
@@ -69,6 +257,18 @@ function getApartmentGroupsForHouse(city, street, house){
   return groups;
 }
 
+function mtHomeApartmentTickets(address){
+  const book=settings.addressBook,id=mtHomeIdentity(address,book),apt=addrHistoryKey(address.apartment),seen=new Set();
+  if(!id||!apt)return [];
+  const same=a=>mtHomeIdentity(a,book)===id&&addrHistoryKey(a.apartment)===apt;
+  return tickets.filter(t=>{
+    if(t.nodeWorkPointId)return false;
+    const match=globalThis.MTTicketIncident?.is(t)?addrIncidentRows(t).some(same):same(t);
+    if(!match)return false;
+    const key=t.id==null||t.id===''?t:String(t.id);
+    if(seen.has(key))return false;seen.add(key);return true;
+  });
+}
 function addrNavBreadcrumbHtml(){
   const crumbs = [`<span class="chip addr-nav-crumb" data-crumb="city" style="cursor:pointer;">🧭 Усі міста</span>`];
   if(addrNavState.city) crumbs.push(`<span class="chip addr-nav-crumb" data-crumb="street" style="cursor:pointer;">${escapeHtml(addrNavState.city)}</span>`);
@@ -171,7 +371,7 @@ function addrAbonentProfileHtml(history, keySuffix='', ticketCardsHtml='', addre
         <span style="white-space:pre-wrap;">📝 ${escapeHtml(noteVal)}</span>
         <button type="button" class="btn btn-sm abonent-note-edit-btn" data-ids="${noteIdsJson}" data-note="${escapeHtml(noteVal)}" title="Редагувати примітку" style="flex-shrink:0;">✏️</button>
       </div>`
-    : `<button type="button" class="btn btn-sm abonent-note-edit-btn" data-ids="${noteIdsJson}" data-note="" style="margin-top:8px;">📝 Додати примітку</button>`;
+    : `<button type="button" class="btn btn-sm abonent-note-edit-btn abonent-note-add" data-ids="${noteIdsJson}" data-note="">📝 Додати примітку</button>`;
   // NEW: кнопки "Договір" і "Перейти" (геолокація) тепер тут, на рівні
   // профілю — а не дублюються в кожній картці заявки нижче
   const mapPointTicket=globalThis.MTToolsCore?.latestPosition?.(list);
@@ -180,17 +380,17 @@ function addrAbonentProfileHtml(history, keySuffix='', ticketCardsHtml='', addre
   // додати/виправити прямо з профілю — застосовується одразу до ВСІХ
   // заявок за цією адресою, як і решта полів профілю.
   const geoIdsJson = escapeHtml(JSON.stringify(list.map(t=>t.id)));
-  const geoEditBtnHtml = `<button type="button" class="btn btn-sm abonent-geo-edit-btn" data-ids="${geoIdsJson}" data-geo-link="${escapeHtml(geoTicket ? geoTicket.geoLink : '')}" title="${geoTicket ? 'Редагувати посилання Google Maps' : 'Додати геолокацію'}" style="${geoTicket ? '' : 'flex:1;'}">${geoTicket ? '✏️ Посилання' : '📍 Додати геолокацію'}</button>`;
-  const mapPointBtnHtml = `<button type="button" class="btn btn-sm abonent-map-point-btn" data-ids="${geoIdsJson}" style="flex:1;">${mapPointTicket?'📍 На карті / Уточнити':'📍 Додати / Уточнити точку'}</button>`;
+  const geoEditBtnHtml = `<button type="button" class="btn btn-sm abonent-geo-edit-btn" data-ids="${geoIdsJson}" data-geo-link="${escapeHtml(geoTicket ? geoTicket.geoLink : '')}" title="${geoTicket ? 'Редагувати посилання Google Maps' : 'Додати геолокацію'}" >${geoTicket ? '✏️ Посилання' : '📍 Додати геолокацію'}</button>`;
+  const mapPointBtnHtml = `<button type="button" class="btn btn-sm abonent-map-point-btn" data-ids="${geoIdsJson}" title="Вибрати або уточнити точку на карті">${mapPointTicket?'📍 На карті':'📍 Додати точку'}</button>`;
   const actionBtnsHtml = `
-    <div class="row wrap" style="gap:8px; margin-top:8px;">
+    <div class="abonent-action-grid">
       <!-- NEW: раніше кнопка "Договір" з'являлась лише за наявності номера
            договору — але showDogovor() і так коректно показує картку/QR і
            без нього (просто без рядка "№ ..."). Якщо номер невідомий (лише
            логін/пароль від диспетчера, без офіційного номера) — кнопка
            тепер теж доступна, щоб абонент міг відсканувати ті ж дані. -->
-      ${acctTicket ? `<button type="button" class="btn btn-sm contract-ticket-btn" data-id="${acctTicket.id}" style="flex:1;">📜 Договір</button>` : ''}
-      ${geoTicket ? `<a href="${escapeHtml(MTToolsCore.googleMapsUrl(geoTicket))}" target="_blank" rel="noopener" class="btn btn-sm" style="flex:1; text-decoration:none; text-align:center;">🗺️ Google Maps</a>` : ''}
+      ${acctTicket ? `<button type="button" class="btn btn-sm contract-ticket-btn" data-id="${escapeHtml(acctTicket.id)}">📜 Договір</button>` : ''}
+      ${geoTicket ? `<a href="${escapeHtml(MTToolsCore.googleMapsUrl(geoTicket))}" target="_blank" rel="noopener" class="btn btn-sm">🗺️ Google Maps</a>` : ''}
       ${geoEditBtnHtml}
       ${mapPointBtnHtml}
     </div>`;
@@ -227,17 +427,18 @@ function addrAbonentProfileHtml(history, keySuffix='', ticketCardsHtml='', addre
     <div class="abonent-profile">
       <div class="card abonent-profile-card">
         <div class="abonent-heading">
-          <div class="abonent-address">📍 ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
+          <div class="abonent-address"><span aria-hidden="true">${mtCompassHouseIcon(mtHomePassportEligible(first))}</span> ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
           ${list.length?`<button type="button" class="btn btn-sm abonent-edit-btn" data-profile="${escapeHtml(JSON.stringify(editData))}" title="Редагувати дані абонента" aria-label="Редагувати дані абонента">✏️</button>`:''}
         </div>
         <div class="abonent-name">👤 ${escapeHtml(primary && primary.clientName ? primary.clientName : 'Ім’я невідоме')}</div>
         ${phonesHtml}
         ${extraWarning}
+        ${mtHomePassportButtonHtml(first)}
       </div>
       <div class="abonent-tabs" role="tablist" aria-label="Кабінет абонента">${tabHtml}</div>
       <div class="abonent-panels">
         ${panel('tickets',`<div class="ticket-list">${ticketCardsHtml}</div>`)}
-        ${panel('data',`<div class="card abonent-extra">${list.length?acctHtml+noteHtml+actionBtnsHtml:'Дані абонента ще не додані. Створіть звичайну заявку для цієї адреси.'}</div>`)}
+        ${panel('data',`<div class="card abonent-extra">${list.length?acctHtml+noteHtml+actionBtnsHtml+(typeof toolsAddressNodeHtml==='function'?toolsAddressNodeHtml(first):''):'Дані абонента ще не додані. Створіть звичайну заявку для цієї адреси.'}</div>`)}
         ${panel('diagnostics',`<div class="card abonent-extra">${diagnosticsHtml||'<div class="empty-state">Діагностика недоступна</div>'}</div>`)}
         ${panel('photos',`<div class="card abonent-extra">${photoBtnHtml}</div>`)}
       </div>
@@ -259,21 +460,23 @@ function addrNavResultsAreaHtml(){
     const cities = [...tree.keys()].filter(matches).sort(byNewest);
     bodyHtml += cities.length ? cities.map(city=>`
       <button type="button" class="btn btn-block addr-nav-city-btn" data-city="${escapeHtml(city)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span>${escapeHtml(city)}</span><span style="opacity:.6; font-weight:400;">${tree.get(city).size} вул. ›</span>
+        <span>🏙️ ${escapeHtml(city)}</span><span style="opacity:.6; font-weight:400;">${tree.get(city).size} вул. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;"><div class="es-icon">🗺️</div>${query?'Населених пунктів не знайдено':'Ще немає заявок зі структурованою адресою'}</div>`;
   } else if(addrNavState.level==='street'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
     const streets = [...streetsMap.keys()].filter(matches).sort(byNewest);
     bodyHtml += streets.length ? streets.map(street=>`
       <button type="button" class="btn btn-block addr-nav-street-btn" data-street="${escapeHtml(street)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span>${escapeHtml(street)}</span><span style="opacity:.6; font-weight:400;">${streetsMap.get(street).size} буд. ›</span>
+        <span>🛣️ ${escapeHtml(street)}</span><span style="opacity:.6; font-weight:400;">${streetsMap.get(street).size} буд. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Вулиць не знайдено</div>`;
   } else if(addrNavState.level==='house'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
     const houses = [...(streetsMap.get(addrNavState.street) || new Set())].filter(matches).sort(byNewest);
+    const book=typeof settings==='undefined'?null:settings.addressBook;
+    let buildings=new Set();try{buildings=new Set(mtHomeDirectoryRows(tickets,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),book).map(row=>mtHomeIdentity(row.address,book)));}catch(_error){}
     bodyHtml += houses.length ? houses.map(house=>`
       <button type="button" class="btn btn-block addr-nav-house-btn" data-house="${escapeHtml(house)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span>буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
+        <span><span aria-hidden="true">${mtCompassHouseIcon(buildings.has(mtHomeIdentity({...addrNavState,house},book)))}</span> буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Будинків не знайдено</div>`;
   } else if(addrNavState.level==='profiles'){
     // NEW: у будинку кілька квартир з різними абонентами — показуємо список
@@ -284,18 +487,21 @@ function addrNavResultsAreaHtml(){
     const entries = [...groups.entries()].filter(([apartment])=>matches(apartment)).sort((a,b)=>{
       return newest(b[1])-newest(a[1]);
     });
+    bodyHtml += mtHomePassportButtonHtml(addrNavState);
     bodyHtml += entries.length ? entries.map(([aptKey, aptList])=>{
       const addrLabel = aptKey!=='(без кв.)' ? `кв. ${aptKey}` : `буд. ${addrNavState.house}`;
-      return addrProfileSummaryButtonHtml(aptList, addrLabel, `data-apartment="${escapeHtml(aptKey)}"`);
+      return addrProfileSummaryButtonHtml(aptList, (aptKey==='(без кв.)'?'🏠 ':'🚪 ')+addrLabel, `data-apartment="${escapeHtml(aptKey)}"`);
     }).join('') : `<div class="empty-state" style="padding:24px 10px;">Профілів не знайдено</div>`;
   } else if(addrNavState.level==='tickets'){
     // NEW: "профіль абонента" (ім'я/телефон/скільки разів були) один раз
     // згори, а картки під ним — уже без дублювання цих даних, лише що робили.
     // Фільтруємо і за квартирою теж — інакше різні абоненти в одному будинку
     // змішувались би в один профіль.
-    const list = (getApartmentGroupsForHouse(addrNavState.city,addrNavState.street,addrNavState.house).get(addrNavState.apartment)||[])
+    const list = (addrNavState.passportCanonical?mtHomeApartmentTickets(addrNavState):getApartmentGroupsForHouse(addrNavState.city,addrNavState.street,addrNavState.house).get(addrNavState.apartment)||[])
       .sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
-    bodyHtml += list.length
+    let hasPassport=false;
+    try{hasPassport=!!mtHomePassportLookup(addrNavState,mtHomePassportRows(settings.homePassports),settings.addressBook).row;}catch(_e){}
+    bodyHtml += list.length||hasPassport
       ? addrAbonentProfileHtml(list,'',list.map(t=>renderTicketCard(t,{workOnly:true})).join(''),{city:addrNavState.city,street:addrNavState.street,house:addrNavState.house==='(без номера)'?'':addrNavState.house,apartment:addrNavState.apartment==='(без кв.)'?'':addrNavState.apartment})
       : `<div class="empty-state" style="padding:24px 10px;">Заявок не знайдено</div>`;
   }

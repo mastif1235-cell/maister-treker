@@ -699,6 +699,7 @@ function toggleTypeOtherField(){
   document.getElementById('calcMacCard').classList.toggle('hidden', other || raw);
   document.getElementById('calcPricingBlocks').classList.toggle('hidden', other || raw);
   document.getElementById('f_payment').required = !other && calcState.type !== 'Імпорт';
+  if(typeof toolsNodeWorkEditorHint==='function')toolsNodeWorkEditorHint();
 }
 // NEW: підставляє ціну виклику/підключення за замовчуванням при зміні типу
 // заявки — але тільки якщо майстер ще не ввів своє значення вручну.
@@ -978,7 +979,7 @@ async function mtCommitProfile(ids,edit){
   }finally{mtProfileWriting=false;}
 }
 
-function openAbonentGeoEditModal(ids, currentLink){
+function openAbonentGeoEditModal(ids, currentLink,returnTo=renderAddressNav){
   openModal(currentLink ? '✏️ Геолокація абонента' : '📍 Додати геолокацію', `
     <div style="font-size:13px; color:var(--text-dim); margin-bottom:10px;">
       Відкрий Google Maps → постав мітку → Поділитися → Копіювати посилання → встав нижче. Застосується до всіх заявок за цією адресою (${ids.length} шт.).
@@ -993,14 +994,14 @@ function openAbonentGeoEditModal(ids, currentLink){
       ${currentLink ? `<button type="button" class="btn btn-danger" id="abonentGeoClearBtn" style="flex:1;">🗑️ Прибрати</button>` : ''}
       <button type="button" class="btn btn-accent" id="abonentGeoSaveBtn" style="flex:2;">✅ Зберегти</button>
     </div>
-  `, {onClose: renderAddressNav, onOpen: ()=>{
+  `, {onClose:returnTo,onBack:returnTo,onOpen: ()=>{
     document.getElementById('abonentGeoOpenMapsBtn').onclick = ()=> window.open('https://www.google.com/maps', '_blank');
-    document.getElementById('abonentGeoRefineBtn').onclick = ()=> openAbonentMapPointPicker(ids);
+    document.getElementById('abonentGeoRefineBtn').onclick = ()=> openAbonentMapPointPicker(ids,returnTo);
     const clearBtn = document.getElementById('abonentGeoClearBtn');
     if(clearBtn) clearBtn.onclick = async()=>{
       if(!await mtCommitProfile(ids,t=>{t.geoLink='';t.geoLat=null;t.geoLng=null;Object.assign(t,MTToolsCore.geoStamp(null));}))return;
       showToast('Геолокацію прибрано');
-      renderAddressNav();
+      returnTo();
     };
     document.getElementById('abonentGeoSaveBtn').onclick = async()=>{
       const raw = document.getElementById('abonentGeoPasteInput').value.trim();
@@ -1022,7 +1023,7 @@ function openAbonentGeoEditModal(ids, currentLink){
         return;
       }
       showToast('✅ Геолокацію збережено');
-      renderAddressNav();
+      returnTo();
     };
   }});
 }
@@ -1030,25 +1031,25 @@ function openAbonentGeoEditModal(ids, currentLink){
 /* NEW: редагування примітки про абонента прямо з профілю — окремо від
    повного "Редагувати абонента", щоб не заходити всередину заради одного
    поля. Так само застосовується одразу до всіх заявок за цією адресою. */
-function openAbonentNoteEditModal(ids, currentNote){
+function openAbonentNoteEditModal(ids, currentNote,returnTo=renderAddressNav){
   openModal(currentNote ? '✏️ Примітка про абонента' : '📝 Додати примітку', `
     <div class="field"><textarea id="abonentNoteEditInput" placeholder="Наприклад: землячка з Кураховки" style="min-height:100px;">${escapeHtml(currentNote||'')}</textarea></div>
     <div class="row" style="gap:8px; margin-top:10px;">
       ${currentNote ? `<button type="button" class="btn btn-danger" id="abonentNoteClearBtn" style="flex:1;">🗑️ Прибрати</button>` : ''}
       <button type="button" class="btn btn-accent" id="abonentNoteSaveBtn" style="flex:2;">✅ Зберегти</button>
     </div>
-  `, {onClose: renderAddressNav, onOpen: ()=>{
+  `, {onClose:returnTo,onBack:returnTo,onOpen: ()=>{
     const clearBtn = document.getElementById('abonentNoteClearBtn');
     if(clearBtn) clearBtn.onclick = async()=>{
       if(!await mtCommitProfile(ids,t=>{t.abonentNote='';}))return;
       showToast('Примітку прибрано');
-      renderAddressNav();
+      returnTo();
     };
     document.getElementById('abonentNoteSaveBtn').onclick = async()=>{
       const val = document.getElementById('abonentNoteEditInput').value.trim();
       if(!await mtCommitProfile(ids,t=>{t.abonentNote=val;}))return;
       showToast('✅ Примітку збережено');
-      renderAddressNav();
+      returnTo();
     };
   }});
 }
@@ -1114,6 +1115,10 @@ async function saveTicketFromForm(e){
     invalidNumbers[0].focus();showToast('Перевірте виділені числа: допустимі невід’ємні значення, кількість більша за 0, можна дробову.');return;
   }
   syncFormToState();
+  if(!editingTicketId&&calcState.geoSource==='house'&&typeof mtHomeGeoPrefill==='function'){
+    Object.assign(calcState,mtHomeGeoPrefill(calcState)||{geoLink:'',geoLat:null,geoLng:null,geoSource:null,geoRecordedAt:null,geoAccuracy:null});
+    renderGeoBadge();
+  }
   if(typeof parseDateStrict==='function'){
     const date=parseDateStrict(calcState.date);
     if(!Number.isFinite(date.getTime())){showToast('Оберіть дійсну дату заявки');document.getElementById('f_dateNative')?.focus();return;}
