@@ -16,6 +16,7 @@
 - Карти: `js/map-marker-renderer.js`, `js/offline-map-storage.js`, `js/offline-map-download-core.js`, `docs/OFFLINE_MAP_DOWNLOAD.md`; зберігай MapLibre та Leaflet fallback.
 - AI: `mcp/`, `docs/AI-PROVIDERS.md`; зовнішні інтеграції — опційні, звичайна робота не залежить від AI чи мережі.
 - Тема інтерфейсу: `js/settings-render.js`, `js/settings-domain.js`, `styles.css`. Новорічна тема опціональна (settings.winterThemeEnabled); не змінює попередню світлу/темну тему; декор не перехоплює дотики.
+- Сезонна іконка PWA: зелені `icon-winter-2027-*.png`; оригінальні `icon-192.png` і `icon-512.png` залишаються незмінними. Повернення після свят — див. `docs/SEASONAL-ICON.md`; не видаляй застосунок і дані.
 - PWA: `sw.js`, `manifest.json`, `runtime-proof.json`; зміни runtime повинні узгоджувати shell, кеш, хеші й версію. `tests/`, `package.json`, `scripts/run-unit-tests.cjs` — локальні перевірки.
 
 ## Обмеження та перевірки
