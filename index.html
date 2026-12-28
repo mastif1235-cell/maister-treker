@@ -186,12 +186,6 @@
               </div>
             </div>
           </div>
-          <button type="button" class="btn btn-block" id="calcDiagnosticsBtn">🛠 Діагностика за цією адресою</button>
-          <div id="calcDiagnosticsStatus" class="calc-diagnostics-status"></div>
-          <div class="card calc-network-links" id="calcNetworkPointCard">
-            <div class="row between"><strong>📡 Об’єкт мережі</strong><button type="button" class="btn btn-sm" id="calcNetworkPointAddBtn">Прив’язати об’єкт</button></div>
-            <div id="calcNetworkPointLinks" style="margin-top:8px;"></div>
-          </div>
           <div class="field">
             <label for="f_client">ПІБ клієнта</label>
             <input type="text" id="f_client" autocomplete="off">
@@ -214,6 +208,15 @@
         </div>
 
         <div id="fullFormBlocks">
+          <details class="card calc-diagnostics-card" id="calcDiagnosticsDetails">
+            <summary>🛠 Діагностика</summary>
+            <div id="calcDiagnosticsStatus" class="calc-diagnostics-status"></div>
+            <button type="button" class="btn btn-block" id="calcDiagnosticsBtn">Виконати діагностику</button>
+          </details>
+          <div class="card calc-network-links" id="calcNetworkPointCard">
+            <div class="row between"><strong>📡 Об’єкт мережі</strong><button type="button" class="btn btn-sm" id="calcNetworkPointAddBtn">Прив’язати об’єкт</button></div>
+            <div id="calcNetworkPointLinks" style="margin-top:8px;"></div>
+          </div>
         <div class="card" id="calcMacCard">
           <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">MAC ONU</strong></div>
           <div class="photo-zone" style="margin-bottom:8px;">
@@ -937,24 +940,24 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-ctedPAmkaN1dkf1Mo3wUs+BpS56o3A4wNrotQWmUSEs="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-KlyotNQ69su/KAXuYqRtqzWU1mFBHLrwSmqyxbqnjc4="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-uncMiQMQ3epaaCtoVPo5PgTQVQNoWFE2+zKMxWKYAkI="></script>
 <script src="js/boot-01ba680ba8f7c91f.js" integrity="sha256-AbpoC6j3yR+Z9R/rIOfMLtQH8exhX0RZl6Ce40FCGB0="></script>
 <script src="js/boot-514af2719d0da5f7.js" integrity="sha256-UUrycZ0NpffSgKlhwSoTVUYbXnvrY42fCKBImSQiLEA="></script>
-<script src="js/tickets-render.js" integrity="sha256-rVYbkO0WEdQsTUoLB29BqwwfLor57L14AaUmXSXE7OU="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-fC2yc974UKktC1m/0eDyxihvsLB1Zpx6HWfXdE1fp5I="></script>
+<script src="js/tickets-render.js" integrity="sha256-DvHN2YDmt1+laGKjrbsma7lWCvPwYiEz1SjwtLbv3I8="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-HgtlkoZn1stY9qrsinM1BGM/2rVylbZ+Bzr6/ieXYz4="></script>
 <script src="js/boot-f6cbd66ce353aa17.js" integrity="sha256-9svWbONTqhc67uSTlIjHvdKqc2cE4G9yxvRzWFC/VBU="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-ZqMVBBAx3OdD7sSGgMoMDw63AAedvjvxIUe21MPrO3I="></script>
-<script src="app.js" integrity="sha256-KoMS0TulSvUnTD8kN/t/8CKZtFI+pcAZCFz2Z7aHQeQ="></script>
-<script src="js/runtime-guard.js" integrity="sha256-h/MLQls3MIy3ePfl4aXnTq065cGMqQP7xQYmET3ZJIo="></script>
-<script src="js/ui-orchestration.js" integrity="sha256-r8qtmlur/8rCXdz5y0etvbOQSYU08BHxrlNt27xfSFc="></script>
+<script src="app.js" integrity="sha256-mqbVQn5ZogFeGWWPHOB2PNpP2IKgASoq6ZTq8UvQR6g="></script>
+<script src="js/runtime-guard.js" integrity="sha256-iGr5rGa9fSJCKfeNm6ceQA6dfedUGhkQY/5yTulyu84="></script>
+<script src="js/ui-orchestration.js" integrity="sha256-QsdRdbkMvzYZE9oRUop/4yHHtyGk0SzW7PPpAzBK+OU="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-jIe8PWLGeNzwQsvJVJMHNrPHSPSX0FXYrQ9w/4c/M8U="></script>
 <script src="js/boot-dece7a3ec77bea0c.js" integrity="sha256-3s56Psd76gydWUwc1N88ZwjCEkmAUqmTYBLpzNI8GgY="></script>
 <script src="js/share-domain.js" integrity="sha256-ueiTWt8h23K8Mz+4vnhhmtHNBbIhF/03wlwi/Qdkk0c="></script>
-<script src="js/boot-718673c114bca17e.js" integrity="sha256-cYZzwRS8oX4xbaFYmVuEet9nq9Wq6ApnP5vWCvRylno="></script>
+<script src="js/boot-5bd6117895c3ba88.js" integrity="sha256-W9YReJXDuohZWwIJLujZ1Gjn6UYEVE1eKQg+kVLvPF4="></script>
 <script src="js/ticket-address-domain.js" integrity="sha256-o0rp23UoS+8xPO65qUD+XCcx3Ts4HAFHqYAICpYP/oY="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-VEYAJHhLbCt7nUCJBbw53wUOnJg9lvqOUFu5kakNXSc="></script>
-<script src="js/boot-cdb2221f2b609634.js" integrity="sha256-zbIiHytgljT8RY5Gk7pHqrI0s/kyKnRQIq89kSYf17A="></script>
+<script src="js/boot-99679362991044bf.js" integrity="sha256-mWeTYpkQRL9d2YOt6HcQj3sVgAZjpOuyqkSok2e/ww8="></script>
 <script src="js/security-hardening.js" integrity="sha256-Z0F5fsJsHWd0w/uiiLHbRpNDPUeZI33Ug2cfrI1hCyg="></script>
 <script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
 <script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>

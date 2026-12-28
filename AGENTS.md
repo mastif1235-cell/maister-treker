@@ -34,3 +34,5 @@
 - Зв’язок наряду після збою: js/storage-orchestration.js, js/ticket-editor-domain.js та docs/STORAGE.md. Перевірка tests/field-recovery.test.js.
 - Перед вилученням старих boot-файлів виконай `node scripts/check-boot-retention.cjs`. Резервні набори, обмеження й відкат описані в README.md.
 - Компактний список і адреси — js/tickets-compact-view.js. Ручна матриця тем і розмірів для 9282 описана в README.md.
+
+- Сеанс калькулятора: js/ticket-editor-domain.js порівнює початкові дані форми з правками; js/ui-orchestration.js та js/tickets-domain.js очищають лише підтверджену чернетку перед виходом. Порожня форма не попереджає, геолокація не переноситься між сеансами. Діагностика — окремий згорнутий блок. Регресія: e2e/calculator-session.spec.js.

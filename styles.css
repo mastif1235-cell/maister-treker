@@ -934,3 +934,7 @@ body:has(#appUpdateRoot .app-update-card) .fab{bottom:calc(var(--tabbar-h) + 124
   .home-passport-overlay .home-passport-panels,.node-detail-overlay .node-detail-panels{min-height:76px}
 }
 .ticket-compact-address>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Compact calculator auxiliary section, separate from the subscriber fields. */
+.calc-diagnostics-card>summary{font-weight:700;cursor:pointer;color:var(--text);padding:2px 0;}
+.calc-diagnostics-card[open]>summary{margin-bottom:8px;}

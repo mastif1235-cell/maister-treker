@@ -67,9 +67,35 @@ async function reconcileImportedTicketAmount(){
   return true;
 }
 
+// Compare editable values against the current form's initial, normalized state.
+// Defaults (including the selected ONU, daily crew and tariff) are not edits.
+let mtCalcEditorBaseline=null, mtCalcRestoredDraft=false;
+function mtCalcEditorSnapshot(s=calcState){
+  const keys=['type','date','time','city','street','house','apartment','address','clientName','phone',
+    'signal','macAddress','login','password','contractNumber','connectMasters','tags','note','masterNote','otherNote',
+    'abonentNote','extraPhones','geoLink','geoLat','geoLng','geoSource','geoRecordedAt','geoAccuracy',
+    'baseCallFee','callFee','tariff','payment','cashAmount','cardAmount','itemPayments',
+    'equipment','cables','presetWorks','additionalWork','photo','photos','networkPointIds','diagnosticHistory',
+    'cableMeasurements','cablePendingMeasurements','nodeWorkPointId','massIncident','_incidentPending',
+    'cityId','streetId'];
+  if(ticketUsesRawEditor(s))keys.push('content','sum');
+  return JSON.stringify(keys.map(k=>s[k]??null));
+}
+function mtCaptureCalcEditorBaseline(){
+  // Normalize the comparison without mutating the live models on initialization.
+  const live=calcState;
+  try{
+    calcState={...live};
+    syncFormToState();
+    mtCalcEditorBaseline=mtCalcEditorSnapshot();
+    mtCalcRestoredDraft=false;
+  }finally{calcState=live;}
+}
 function hasUnsavedChanges(){
   if(!formTouchedByUser) return false;
   if(typeof mtNumberErrors!=='undefined'&&mtNumberErrors.get(calcState)?.size)return true;
+  if(typeof mtCalcRestoredDraft!=='undefined'&&mtCalcRestoredDraft)return true;
+  if(typeof mtCalcEditorBaseline!=='undefined'&&mtCalcEditorBaseline!==null)return mtCalcEditorSnapshot()!==mtCalcEditorBaseline;
   const s = calcState;
   if(s.signal) return true;
   if(s.otherNote) return true;
@@ -333,6 +359,7 @@ async function restoreDraftIfAny(){
     else showToast('Поле чернетки відсутнє в каталозі. Перевірте суми.');
   }
   if(typeof computeTotal==='function')computeTotal();
+  mtCalcRestoredDraft=true;
   formTouchedByUser = true; // відновлена чернетка вже містить незбережені користувацькі зміни
   if(Array.isArray(draft.originalPhotoKeys)) calcOriginalPhotoKeys = draft.originalPhotoKeys.slice();
   if(mtHasEditingId()){
@@ -398,6 +425,8 @@ function resetCalcForm(presetDate, overrides){
   // ціну виклику/тариф перерахуємо під фактичний тип, а не під той, для якого
   // їх порахував blankCalcState() ще до застосування overrides.
   if(overrides && overrides.type){ applyDefaultCallFee(); applyDefaultTariff(); }
+  mtCaptureCalcEditorBaseline();
+  const diagnosticDetails=document.getElementById('calcDiagnosticsDetails');if(diagnosticDetails)diagnosticDetails.open=false;
   formTouchedByUser = false; // програмні defaults/render не є користувацькою правкою
 }
 
@@ -487,6 +516,8 @@ function loadTicketIntoForm(t){
   document.getElementById('saveTicketBtn').textContent = 'Оновити заявку';
   { const cancelBtn = document.getElementById('cancelEditBtn'); cancelBtn.textContent = 'Скасувати редагування'; cancelBtn.classList.remove('hidden'); } // NEW: скидаємо підпис — міг лишитись "Назад до пошуку" від попереднього створення нової заявки з профілю
   fillFormFromState();
+  if(typeof mtCaptureCalcEditorBaseline==='function')mtCaptureCalcEditorBaseline();
+  const diagnosticDetails=document.getElementById('calcDiagnosticsDetails');if(diagnosticDetails)diagnosticDetails.open=false;
   formTouchedByUser = false; // програмне заповнення збереженими даними не робить форму dirty
 }
 

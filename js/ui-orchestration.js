@@ -147,6 +147,7 @@ function switchTab(tab){
 }
 
 function bindTabBar(){
+  let leavingCalculator=false;
   document.addEventListener('click',event=>{if(event.target.closest('[data-app-back]')){event.preventDefault();appNavigationBack();}});
   document.querySelectorAll('.tab-btn').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
@@ -161,16 +162,23 @@ function bindTabBar(){
       // редагування" своє попередження показує, але перехід через таби
       // йде іншим шляхом і її не зачіпає).
       if(currentlyOnCalculator && tab!=='calculator'){
-        syncFormToState();
-        if(hasUnsavedChanges()){
-          const leave = await openConfirmModal({title:'Перейти без збереження?',message:editingTicketId ? 'Є незбережені правки заявки. Перейти без збереження?' : 'У калькуляторі є незбережені дані. Перейти без збереження?',confirmLabel:'Перейти',danger:true});
-          if(!leave) return;
-        }
+        if(leavingCalculator)return;
+        leavingCalculator=true;
+        try{
+          syncFormToState();
+          if(hasUnsavedChanges()){
+            const leave = await openConfirmModal({title:'Перейти без збереження?',message:editingTicketId ? 'Є незбережені правки заявки. Перейти без збереження?' : 'У калькуляторі є незбережені дані. Перейти без збереження?',confirmLabel:'Перейти',danger:true});
+            if(!leave) return;
+          }
+          // A confirmed discard must not leave the previous ticket/location in the editor.
+          if(!await mtDiscardTicketEditorSession())return;
+        }finally{leavingCalculator=false;}
       }
       if(tab==='calculator' && editingTicketId===null && !calcState.address && !calcState.clientName){
         // якщо форма порожня — підставляємо поточну дату реєстру
         calcState.date = currentTicketDate;
         setDateFieldValue(calcState.date);
+        if(!formTouchedByUser)mtCaptureCalcEditorBaseline();
       }
       if(currentlyOnCalculator&&tab!=='calculator'){
         editReturnNodeState=null;editReturnAddrState=null;

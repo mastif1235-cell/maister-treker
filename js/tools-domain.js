@@ -119,9 +119,14 @@ function toolsReturnToTicket(){
   if(!draft?.state){showToast('Чернетку заявки не знайдено');return;}
   if(typeof appNavigationPeek==='function'&&appNavigationPeek()?.key==='tools-diagnostics')appNavigationDrop('tools-diagnostics');
   const backToEditor=typeof appNavigationPeek==='function'&&appNavigationPeek()?.key==='ticket-editor';
+  // A diagnostic explicitly saved into a new prefilled ticket is user data,
+  // even if the subscriber fields had never been typed into.
+  const newDiagnostic=!draft.editingTicketId&&JSON.stringify(draft.state.diagnosticHistory||[])!==JSON.stringify(calcState.diagnosticHistory||[]);
   calcState=JSON.parse(JSON.stringify(draft.state));editingTicketId=draft.editingTicketId??null;calcOriginalPhotoKeys=Array.isArray(draft.originalPhotoKeys)?draft.originalPhotoKeys.slice():[];
   fillFormFromState();document.getElementById('saveTicketBtn').textContent=editingTicketId?'Оновити заявку':'Зберегти заявку';document.getElementById('cancelEditBtn').classList.toggle('hidden',!editingTicketId&&!backToEditor);
-  switchTab('calculator');showToast('Чернетку заявки відновлено');
+  switchTab('calculator');
+  if(newDiagnostic){formTouchedByUser=true;saveDraftToLocalStorage();}
+  showToast('Чернетку заявки відновлено');
 }
 function toolsClearCalculatorDraft(){
   toolsCalculatorDraft=null;

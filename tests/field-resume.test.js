@@ -63,7 +63,7 @@ test('MTB2 after diagnostics and discard retains shared photos, rejects broken l
 test('direct diagnostics return consumes its own route once and keeps the order back button',()=>{
   const stack=['ticket-editor','tools-diagnostics'];
   let hidden;
-  const c=vm.createContext({toolsCalculatorDraft:{state:{}},toolsLeaveDiagnostics(){},fillFormFromState(){},switchTab(){},showToast(){},
+  const c=vm.createContext({calcState:{},toolsCalculatorDraft:{state:{}},toolsLeaveDiagnostics(){},fillFormFromState(){},switchTab(){},showToast(){},
     appNavigationPeek:()=>({key:stack.at(-1)}),appNavigationDrop:key=>{assert.equal(stack.pop(),key);},
     document:{getElementById:()=>({classList:{toggle:(_,value)=>hidden=value}})}});
   run(c,'tools-domain','function toolsReturnToTicket()','function toolsClearCalculatorDraft');
@@ -75,4 +75,11 @@ test('failed diagnostics removal must not orphan a referenced photo',()=>{
   run(c,'tools-domain','function toolsClearCalculatorDraft','function openToolsDiagnosticsFromProfile');
   run(c,'ticket-editor-domain','function cleanupUnsavedNewPhotos','function mtHasEditingId');
   c.cleanupUnsavedNewPhotos();
+});
+
+test('diagnostic saved to a new prefilled editor is an unsaved user change after return',()=>{
+  const record={timestamp:1700000000000};let saved=0;
+  const c=vm.createContext({calcState:{diagnosticHistory:[]},toolsCalculatorDraft:{state:{diagnosticHistory:[record]}},toolsLeaveDiagnostics(){},fillFormFromState(){},switchTab(){},showToast(){},formTouchedByUser:false,saveDraftToLocalStorage(){saved++;},document:{getElementById:()=>({classList:{toggle(){}}})}});
+  run(c,'tools-domain','function toolsReturnToTicket()','function toolsClearCalculatorDraft');
+  c.toolsReturnToTicket();assert.equal(c.formTouchedByUser,true);assert.equal(saved,1);assert.equal(c.calcState.diagnosticHistory.length,1);
 });

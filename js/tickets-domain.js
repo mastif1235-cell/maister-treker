@@ -577,6 +577,10 @@ async function leaveTicketEditorGuard(){
   syncFormToState();
   const message=editingTicketId?'Скасувати редагування? Незбережені зміни буде втрачено.':'Повернутись назад? Введені у заявку дані буде втрачено.';
   if(hasUnsavedChanges()&&!confirm(message))return false;
+  return mtDiscardTicketEditorSession();
+}
+// Reset only after the user agrees to discard and durable draft removal succeeds.
+async function mtDiscardTicketEditorSession(){
   const session=formSessionId;
   const form=document.getElementById('calcForm');
   form.inert=true;
