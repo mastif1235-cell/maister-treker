@@ -93,8 +93,8 @@ function securityRuntimeSanitizeTicket(ticket,index=0){
   const short=['date','time','type','city','street','house','apartment','clientName','phone','payment','contractNumber','contractNumberDate','contractNumberMastersKey','login','macAddress','signal','cityId','streetId','nodeWorkPointId','nodeWorkLabel'];
   short.forEach(k=>{ if(k in t) t[k]=securityRuntimeString(t[k],500); });
   const medium=['address','note','masterNote','otherNote','abonentNote'];
-  medium.forEach(k=>{ if(k in t) t[k]=securityRuntimeString(t[k],5000); });
-  if('content' in t) t.content=securityRuntimeString(t.content,30000);
+  medium.forEach(k=>{ if(k in t) t[k]=securityRuntimeString(t[k],1048576); });
+  if('content' in t) t.content=securityRuntimeString(t.content,1048576);
   if('password' in t) t.password=securityRuntimeString(t.password,1000);
 
   ['sum','callFee','tariff','cashAmount','cardAmount'].forEach(k=>{

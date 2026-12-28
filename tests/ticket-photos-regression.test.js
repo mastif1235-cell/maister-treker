@@ -148,11 +148,11 @@ function runBlock(ctx, source, name){
     const callbacks = []; const deleted = []; const cache = []; const toasts = [];
     const ctx = createContext({
       calcState: { photos: ['idb:original'] },
-      formSessionId: 7,
+      formSessionId: 7, URL:{createObjectURL:()=> 'fixture',revokeObjectURL(){}},formTouchedByUser:false,saveDraftToLocalStorage:async()=>true,
       document: { getElementById: () => ({}), createElement: () => ({ getContext: () => ({ drawImage(){} }), toDataURL: () => 'data:image/jpeg;base64,frame' }) },
       getPhotoCached: key => 'cached-' + key,
       FileReader: class { readAsDataURL(){ this.onload({ target: { result: 'raw' } }); } },
-      Image: class { constructor(){ this.width = 1600; this.height = 800; } set src(v){ this.onload(); } },
+      Image: class { constructor(){ this.width = 1600; this.height = 800; } async decode(){} },
       storePhoto: dataUrl => { const key = 'idb:new-' + dataUrl.slice(-4); return { then: cb => callbacks.push(() => cb(key)) }; },
       deletePhotoKey: key => deleted.push(key),
       photoCacheSet: (...a) => cache.push(a),
@@ -161,7 +161,9 @@ function runBlock(ctx, source, name){
     runBlock(ctx, read('js/ticket-editor-photos.js'), 'ticket-editor-photos.js');
     ctx.handlePhotoFile({});
     ctx.handlePhotoFile({});
+    await new Promise(setImmediate);assert.equal(callbacks.length,2);
     while (callbacks.length) callbacks.shift()();
+    await new Promise(setImmediate);
     assert.deepEqual(ctx.calcState.photos, ['idb:original', 'idb:new-rame', 'idb:new-rame'], 'two adds land as separate pending keys before dedupe of stub keys');
     /* the editor keeps ≤3: the third add is rejected with the pinned message */
     ctx.handlePhotoFile({});

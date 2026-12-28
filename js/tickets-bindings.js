@@ -517,9 +517,13 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     // початку редагування (є в calcOriginalPhotoKeys), не чіпаємо тут —
     // ними керує saveTicketFromForm при збереженні.
     const key = calcState.photos[idx];
-    if(key && String(key).startsWith('idb:') && !calcOriginalPhotoKeys.includes(key)) deletePhotoKey(key);
     calcState.photos.splice(idx, 1);
     calcState.photo = calcState.photos[0] || null; // NEW: перше фото — і далі дублюється у старе поле photo
+    formTouchedByUser=true;
+    const transient=key && String(key).startsWith('idb:') && !calcOriginalPhotoKeys.includes(key);
+    Promise.resolve(saveDraftToLocalStorage()).then(ok=>{
+      if(ok!==false && transient)return deletePhotoKey(key);
+    }).catch(()=>draftWarning());
     renderPhotoPreview();
     mtRefreshIncidentTypeLock();
   });

@@ -15,7 +15,7 @@ test('optional RU/UK packages from settings are verified and load without networ
  for(const lang of ['ru-RU','uk-UA']){
   await expect(page.locator('[data-voice-status="'+lang+'"]')).toHaveText('Не встановлено');
   await page.locator('[data-voice-download="'+lang+'"]').click();
-  await expect.poll(async()=>({state:await page.locator('[data-voice-status="'+lang+'"]').innerText(),status:await page.locator('#mtVoicePackageStatus').innerText()}),{timeout:20000}).toEqual({state:'Встановлено',status:'Пакет готовий. Виберіть офлайн-режим у заявці або лічильнику.'});
+  await expect.poll(async()=>({state:await page.locator('[data-voice-status="'+lang+'"]').innerText(),status:await page.locator('#mtVoicePackageStatus').innerText()}),{timeout:20000}).toEqual({state:'Встановлено',status:'Пакет готовий. Можна користуватися голосом у лічильнику кабелю.'});
  }
  await context.setOffline(true);await page.reload();await waitAppReady(page);
  for(const lang of ['ru-RU','uk-UA']){

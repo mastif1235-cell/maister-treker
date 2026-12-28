@@ -814,7 +814,7 @@ if(typeof window !== 'undefined'){
     if(verify && JSON.stringify(await backupDbGet(key))!==JSON.stringify(payload))throw Error('BACKUP_READBACK_FAILED');
     const index = loadDailyBackupIndex();
     index.unshift({date:key, ts:Date.now(), ticketsCount:(tickets || []).length, shiftsCount:(shifts || []).length});
-    saveDailyBackupIndex(index.slice(0, (typeof DAILY_BACKUP_MAX === 'number' ? DAILY_BACKUP_MAX : 10)));
+    saveDailyBackupIndex(index);
     if(verify && !loadDailyBackupIndex().some(row=>row.date===key))throw Error('BACKUP_INDEX_FAILED');
     return key;
   }

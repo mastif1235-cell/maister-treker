@@ -151,7 +151,21 @@ function draftRescueTransaction(mode,value){
   });
 }
 function readPrimaryTicketDraft(){
-  try{return JSON.parse(localStorage.getItem(DRAFT_KEY)||'null');}catch{return null;}
+  const raw=localStorage.getItem(DRAFT_KEY);
+  if(raw===null)return null;
+  try{
+    const value=JSON.parse(raw);
+    if(value?.state&&typeof value.state==='object'&&!Array.isArray(value.state))return value;
+  }catch{}
+  if(globalThis.MTSingleWriterLock?.warn()!==false){
+    const key='mtDraftQuarantine:'+Date.now();
+    if(localStorage.getItem(key)===null)localStorage.setItem(key,raw);
+    if(localStorage.getItem(key)!==raw)throw Error("QUARANTINE_WRITE");
+    localStorage.removeItem(DRAFT_KEY);
+    showToast('Пошкоджену чернетку ізольовано для відновлення.');
+    return null;
+  }
+  throw Error('DRAFT_CORRUPT');
 }
 async function readTicketDraft(){
   await draftWrite;
@@ -162,6 +176,7 @@ async function readTicketDraft(){
   return primary;
 }
 function writeTicketDraft(draft,reconcile=false){
+  if(globalThis.MTSingleWriterLock?.warn()===false)return Promise.resolve(false);
   const ts=Math.max(Date.now(),Number(draft?.ts)||0),version=++draftWriteVersion;
   let localOk=false;
   try{
@@ -325,7 +340,7 @@ async function restoreDraftIfAny(){
   let draft;
   try{draft=await readTicketDraft();}catch{draftWarning();return;}
   if(!draft){try{if(localStorage.getItem(DRAFT_KEY))await clearDraft();}catch{draftWarning();}return;}
-  if(!draft || !draft.state) { clearDraft(); return; }
+  if(!draft.state||typeof draft.state!=='object'||Array.isArray(draft.state)){draftWarning();return;}
   if(draft.orderId!=null){
     const n=mtOrder(draft.orderId),id=n?.pendingTicketId||n?.ticketId;
     if(id&&tickets.some(t=>t.id===id)){
@@ -1155,8 +1170,10 @@ async function saveTicketFromForm(e){
   if(saveBtn.disabled) return;
   saveBtn.disabled = true;
   const saveBtnOriginalText = saveBtn.textContent;
+  const savingSession=typeof formSessionId==='undefined'?null:formSessionId;
   saveBtn.textContent = '⏳ Збереження...';
   try{
+  if(typeof mtWaitPhotos==='function'&&!await mtWaitPhotos())return;
   const invalidNumbers=mtInvalidTicketNumbers();
   if(invalidNumbers.length){
     for(let parent=invalidNumbers[0].parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
@@ -1303,11 +1320,15 @@ async function saveTicketFromForm(e){
     const nowMs = Date.now();
     const similar = tickets.find(t=>MTTicketTime.isRecentDuplicateCandidate(t,{city:calcState.city,address:calcState.address,now:nowMs,windowMs:3*60*60*1000}));
     if(similar && !await openConfirmModal({title:'Знайдено схожу заявку',message:`${similar.date} ${similar.time}, ${similar.city||''} ${similar.address}. Зберегти ще одну?`,confirmLabel:'Зберегти'})){
-      cleanupUnsavedNewPhotos(); // NEW: якщо скасували через дубль — не лишати щойно зроблені фото сиротами в IndexedDB
+      // The form still owns every attachment.
       return;
     }
   }
 
+  if(savingSession!==null&&savingSession!==formSessionId)return;
+  if(typeof mtCurrentPhotos==='function'&&(mtCurrentPhotos().pending.size||mtCurrentPhotos().errors)){
+    showToast('Перевірте вкладення й повторіть збереження');return;
+  }
   let savedTicketRef = null; // NEW: посилання на щойно збережений об'єкт у tickets — для бекапу в Telegram нижче
   let successMessage = '';
   if(mtHasEditingId()){
@@ -1358,11 +1379,7 @@ async function saveTicketFromForm(e){
     document.getElementById('saveTicketBtn').textContent = mtHasEditingId() ? 'Оновити заявку' : saveBtnOriginalText;
     return;
   }
-  if(prevPhotoKeys.length && typeof deleteUnreferencedTicketPhotos==='function' &&
-      typeof loadPendingTicketsFallback==='function' && !loadPendingTicketsFallback()){
-    const owners=typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[];
-    await deleteUnreferencedTicketPhotos([{photos:prevPhotoKeys}],deletedTickets.concat(owners));
-  }
+  if(savingSession!==null&&savingSession!==formSessionId)return;
   showToast(successMessage);
   if(savedTicketRef && naryadPendingCompletionId!=null){
     if(!mtFinishOrder(naryadPendingCompletionId,savedTicketRef.id))showToast('Заявку записано. Статус наряду буде відновлено при запуску.');
@@ -1374,6 +1391,11 @@ async function saveTicketFromForm(e){
   const cleared=await clearDraft();
   if(cleared===false)showToast('Заявку записано, але чернетку не видалено. Не зберігайте її повторно.');
   if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
+  if(prevPhotoKeys.length && typeof deleteUnreferencedTicketPhotos==='function' &&
+      typeof loadPendingTicketsFallback==='function' && !loadPendingTicketsFallback()){
+    const owners=typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[];
+    await deleteUnreferencedTicketPhotos([{photos:prevPhotoKeys}],deletedTickets.concat(owners));
+  }
   // Independent report outbox starts only AFTER durable local persistence.
   // Its own bounded failures must never block the form or legacy sync.
   if(savedTicketRef){

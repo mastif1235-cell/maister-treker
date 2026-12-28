@@ -103,6 +103,7 @@ async function storePhoto(dataUrl){
 }
 async function deletePhotoKey(key){
   if(!key || !String(key).startsWith('idb:')) return false;
+  if(typeof mtPhotoRetained==='function'&&await mtPhotoRetained(key))return true;
   photoCache.delete(key);
   return await photoDbDelete(key);
 }

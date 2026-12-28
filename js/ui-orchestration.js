@@ -33,6 +33,25 @@ function setDateFieldValue(ddmmyyyy){
   document.getElementById('f_date').value = ddmmyyyy || '';
   document.getElementById('f_dateNative').value = ddmmyyyyToIso(ddmmyyyy);
 }
+// The keyboard may pan the visual viewport without resizing the layout viewport.
+function positionToast(){
+  const root=document.getElementById('toastRoot');
+  if(!root?.childElementCount)return;
+  const view=window.visualViewport;
+  const min=(view?.offsetTop||0)+4;
+  const bottom=min+(view?.height||window.innerHeight)-8;
+  const origin=root.offsetTop, height=root.offsetHeight;
+  let top=Math.max(min,Math.min(origin+min-4,bottom-height));
+  for(const button of document.querySelectorAll('#saveTicketBtn,.tabbar,.fab,[data-modal-confirm],[data-modal-cancel]')){
+    const r=button.getBoundingClientRect();
+    if(!r.height||r.top>=top+height||r.bottom<=top)continue;
+    if(r.top-height-4>=min)top=r.top-height-4;
+    else if(r.bottom+4+height<=bottom)top=r.bottom+4;
+  }
+  root.style.setProperty('--toast-shift',(top-origin)+'px');
+}
+globalThis.visualViewport?.addEventListener('resize',positionToast);
+globalThis.visualViewport?.addEventListener('scroll',positionToast);
 function showToast(msg, ms=2200){
   const root = document.getElementById('toastRoot');
   const el = document.createElement('div');
@@ -41,7 +60,8 @@ function showToast(msg, ms=2200){
   root.appendChild(el);
   // Read in order without covering earlier messages.
   if(root.children.length>3)root.firstElementChild.remove();
-  setTimeout(()=>{ el.remove(); }, ms);
+  positionToast();
+  setTimeout(()=>{ el.remove();positionToast(); }, ms);
 }
 
 let mtModalCleanup=null;

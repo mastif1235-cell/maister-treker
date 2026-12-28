@@ -8,7 +8,7 @@
   const FALLBACK_KEY='mt-single-writer-lease-v1',LEASE_MS=8000,HEARTBEAT_MS=2500;
   const ownerId=root.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;
   let state='idle',release=null,decision=null,fallbackTimer=null,usingFallback=false;
-  function canWrite(){return state!=='reader';}
+  function canWrite(){return state!=='reader'&&(!usingFallback||state!=='writer'||leaseOwnedByUs());}
   function showConflict(){
     if(typeof document==='undefined'||document.getElementById('mtWriterConflict'))return;
     const overlay=document.createElement('div');overlay.id='mtWriterConflict';overlay.setAttribute('role','alertdialog');overlay.innerHTML='<div><strong>⚠️ Майстер-Трекер уже відкритий</strong><p>Ця копія працює лише для перегляду, щоб не перезаписати новіші заявки. Закрийте інше вікно та відкрийте застосунок знову.</p><button type="button">Оновити</button></div>';
@@ -20,8 +20,13 @@
   function readFallback(){try{const value=JSON.parse(root.localStorage?.getItem(FALLBACK_KEY)||'null');return value&&typeof value.owner==='string'&&Number.isFinite(Number(value.expiresAt))?value:null;}catch(_e){return null;}}
   function writeFallback(){try{root.localStorage.setItem(FALLBACK_KEY,JSON.stringify({owner:ownerId,expiresAt:Date.now()+LEASE_MS}));return readFallback()?.owner===ownerId;}catch(_e){return false;}}
   function removeConflict(){if(typeof document!=='undefined')document.getElementById('mtWriterConflict')?.remove();}
-  function tryFallbackAcquire(){const held=readFallback();if(held&&held.owner!==ownerId&&Number(held.expiresAt)>Date.now())return false;if(!writeFallback())return false;state='writer';removeConflict();startFallbackTimer();return true;}
-  function startFallbackTimer(){if(fallbackTimer||typeof root.setInterval!=='function')return;fallbackTimer=root.setInterval(()=>{if(state==='writer'){const held=readFallback();if(held?.owner===ownerId)writeFallback();else{state='reader';showConflict();}}else if(state==='reader')tryFallbackAcquire();},HEARTBEAT_MS);}
+  function tryFallbackAcquire(){const held=readFallback();if(held&&held.owner!==ownerId&&Number(held.expiresAt)>Date.now())return false;if(!writeFallback())return false;
+    if((state==='reader'||(state==='writer'&&held?.owner!==ownerId))&&root.location?.reload){
+      // A stale reader never becomes writable in this document.
+      state='reader';releaseFallback();root.location.reload();return false;
+    }
+    state='writer';removeConflict();startFallbackTimer();return true;}
+  function startFallbackTimer(){if(fallbackTimer||typeof root.setInterval!=='function')return;fallbackTimer=root.setInterval(()=>{if(state==='writer'){const held=readFallback();if(held?.owner===ownerId&&Number(held.expiresAt)>Date.now())writeFallback();else{state='reader';showConflict();}}else if(state==='reader')tryFallbackAcquire();},HEARTBEAT_MS);}
   function releaseFallback(){const held=readFallback();if(held?.owner!==ownerId)return false;try{root.localStorage.removeItem(FALLBACK_KEY);return true;}catch(_e){return false;}}
   function leaseOwnedByUs(){const held=readFallback();return !!(held&&held.owner===ownerId&&Number(held.expiresAt)>Date.now());}
   function leaseHeldByOther(){const held=readFallback();return !!(held&&held.owner!==ownerId&&Number(held.expiresAt)>Date.now());}

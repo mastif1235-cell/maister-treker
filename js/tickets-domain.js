@@ -342,7 +342,64 @@ function toggleTicketCardPhoto(btn, scopeEl){
 function openTicketPhotoFullscreen(src,returnTo=null){
   openModal('Фото', `<img src="${src}" style="width:100%; border-radius:10px;">`, returnTo?{onClose:returnTo,onBack:returnTo}:{});
 }
-async function deleteTicket(id){
+async function deleteTicket(id){return mtTrashSerial(()=>mtDeleteOne(id));}
+let mtTrashTail=Promise.resolve();
+function mtTrashSerial(job){
+  const result=mtTrashTail.then(job);
+  mtTrashTail=result.catch(()=>{});
+  return result;
+}
+function mtTrashIds(){
+  const used=new Set();
+  for(const t of deletedTickets){
+    if(!t.trashId||used.has(t.trashId)){
+      // Recompute the same key even after an interrupted first migration.
+      const base='legacy-'+JSON.stringify([String(t.id),String(t.deletedAt)]);
+      t.trashId=base;
+      for(let suffix=1;used.has(t.trashId);suffix++)t.trashId=base+'-'+suffix;
+    }
+    used.add(t.trashId);
+  }
+}
+function mtTrashFind(key){
+  mtTrashIds();
+  const exact=deletedTickets.find(t=>t.trashId===key);
+  if(exact)return exact;
+  const matches=deletedTickets.filter(t=>String(t.deletedAt)===String(key));
+  return matches.length===1?matches[0]:null;
+}
+async function mtTrashRecover(){
+  if(!MTSingleWriterLock.warn()||ticketsStorageDegraded||loadPendingTicketsFallback()||!deletedTickets.length)return;
+  mtTrashIds();
+  const next=[];
+  for(const t of deletedTickets){
+    const restored=tickets.find(x=>x.restoredFromTrashId===t.trashId);
+    if(restored){
+      if(restored.localJournalMissing){next.push(t);continue;}
+      continue;
+    }
+    if(!t.trashPending){next.push(t);continue;}
+    const {trashId,deletedAt,trashPending,...source}=t;
+    const live=tickets.find(x=>String(x.id)===String(t.id));
+    if(live){
+      if(JSON.stringify(live)!==JSON.stringify(source))next.push(t);
+      continue;
+    }
+    if(!syncEngine){next.push(t);continue;}
+    try{
+      if(!mtDeleteQueued(t.id))await syncEngine.persistTransition(state=>syncEngine.core.enqueue(state,
+        {entity:'ticket',id:String(t.id),payload:{},delete:true},MTSyncEngineRuntime.uuid));
+      if(!mtDeleteQueued(t.id))throw Error('DELETE_NOT_QUEUED');
+      next.push({...t,trashPending:false});
+    }catch{next.push(t);showToast('Видалення очікує запису в чергу');}
+  }
+  if(saveDeletedTickets(next))deletedTickets=next;
+}
+function mtDeleteQueued(id){
+  const row=syncEngine?.state?.records?.['ticket:'+id];
+  return row?.tombstone||[row?.head,row?.tail].some(x=>x?.action==='deleteTicket');
+}
+async function mtDeleteOne(id){
   if(!await openConfirmModal({title:'Видалити цю заявку?',message:'Заявку буде прибрано зі списку та з Google-таблиці. Відновити її можна буде з кошика (Налаштування → Кошик).',confirmLabel:'Видалити',danger:true})) return false;
   const idx=tickets.findIndex(ticket=>String(ticket.id)===String(id));
   if(idx===-1)return false;
@@ -354,7 +411,9 @@ async function deleteTicket(id){
     showToast('Не вдалося безпечно зберегти заявку в кошику. Заявка та її фото не видалені.');
     return false;
   }
-  tickets.splice(idx,1);
+  const current=tickets.indexOf(ticket);
+  if(current<0)return false;
+  tickets.splice(current,1);
   const localSaved=await saveTickets();
   if(!localSaved){
     // Копія вже зафіксована в кошику: не видаємо помилку локального запису
@@ -362,6 +421,13 @@ async function deleteTicket(id){
     showToast('Не вдалося надійно зберегти видалення. Заявка збережена в кошику разом із фото; не закривайте застосунок.');
     renderTicketsScreen();
     return false;
+  }
+  if(typeof syncEngine!=='undefined'){
+    if(!mtDeleteQueued(ticket.id)){
+      renderTicketsScreen();showToast('Видалено локально. Запис до черги не підтверджено.');return true;
+    }
+    moved.copy.trashPending=false;
+    if(!saveDeletedTickets())moved.copy.trashPending=true;
   }
   const notice=await recordDispatcherTicketChange(ticket,'delete');
   renderTicketsScreen();
@@ -428,11 +494,12 @@ function splitExpiredDeletedTickets(now=Date.now()){
   const expired=[],retained=[];
   for(const ticket of deletedTickets){
     const expiry=deletedTicketExpiryMs(ticket);
-    if(expiry!==null&&expiry<=now)expired.push(ticket);else retained.push(ticket);
+    if(!ticket.trashPending&&expiry!==null&&expiry<=now)expired.push(ticket);else retained.push(ticket);
   }
   return {expired,retained};
 }
-async function cleanupExpiredDeletedTickets(now=Date.now()){
+async function cleanupExpiredDeletedTickets(now=Date.now()){return mtTrashSerial(()=>mtExpire(now));}
+async function mtExpire(now){
   const {expired,retained}=splitExpiredDeletedTickets(now);
   if(!expired.length)return {ok:true,removed:0,cleanupFailed:false};
   // Durable metadata transition is the commit point. No photo deletion before it.
@@ -448,6 +515,8 @@ async function cleanupExpiredDeletedTickets(now=Date.now()){
 async function moveTicketToTrash(ticket){
   const copy=JSON.parse(JSON.stringify(ticket));
   copy.deletedAt=Date.now();
+  copy.trashId=globalThis.crypto?.randomUUID?.()||MTSyncEngineRuntime.uuid();
+  copy.trashPending=true;
   const {expired,retained}=splitExpiredDeletedTickets(copy.deletedAt);
   const next=[copy,...retained];
   if(!saveDeletedTickets(next))return {ok:false,copy:null,cleanupFailed:false};
@@ -482,19 +551,28 @@ async function restoreDeletedTicket(deletedAt){
   const restoreKey=String(deletedAt);
   if(MT_RESTORE_IN_FLIGHT.has(restoreKey))return false;
   MT_RESTORE_IN_FLIGHT.add(restoreKey);
+  return mtTrashSerial(()=>mtRestoreOne(deletedAt,restoreKey));
+}
+async function mtRestoreOne(deletedAt,restoreKey){
   try{
-    const index=deletedTickets.findIndex(ticket=>String(ticket.deletedAt)===String(deletedAt));
-    if(index===-1)return false;
-    const source=deletedTickets[index];
+    const source=mtTrashFind(deletedAt);
+    if(!source||source.trashPending||tickets.some(t=>String(t.id)===String(source.id))){
+      showToast('Перевірте активну заявку та незавершене видалення');return false;
+    }
+    if(tickets.some(t=>!t.restoredFromTrashId&&t.restoredFromDeletedAt!=null&&String(t.restoredFromDeletedAt)===String(source.deletedAt))&&
+      deletedTickets.filter(t=>String(t.deletedAt)===String(source.deletedAt)).length>1){
+      showToast('Неоднозначний старий запис. Кошик не змінено');return false;
+    }
     // Повторний restore після збійного cleanup: жива заявка з цим маркером
     // уже існує — використовуємо її, новий UUID не створюємо.
-    const pending=tickets.find(ticket=>ticket&&ticket.restoredFromDeletedAt!=null&&String(ticket.restoredFromDeletedAt)===restoreKey);
+    const pending=tickets.find(t=>t&&(t.restoredFromTrashId===source.trashId||(!t.restoredFromTrashId&&t.restoredFromDeletedAt!=null&&String(t.restoredFromDeletedAt)===String(source.deletedAt)&&deletedTickets.filter(x=>x.deletedAt===source.deletedAt).length===1)));
     let restored;
     if(pending){
       restored=pending;
     }else{
       restored=JSON.parse(JSON.stringify(source));
-      delete restored.deletedAt;
+      delete restored.deletedAt;delete restored.trashId;delete restored.trashPending;
+      restored.restoredFromTrashId=source.trashId;
       // Tombstone старого ID необоротний: restore завжди є новим create.
       restored.id=MTSyncEngineRuntime.uuid();
       delete restored.synced;
@@ -505,13 +583,16 @@ async function restoreDeletedTicket(deletedAt){
       // untouched, so its photos and a complete recovery path remain available.
       tickets.push(restored);
       if(!await saveTickets()){
-        tickets.pop();
+        tickets=tickets.filter(t=>t.id!==restored.id);
         showToast('Не вдалося надійно відновити заявку. Запис і фото лишились у кошику.');
         return false;
       }
     }
+    if(restored.localJournalMissing){
+      if(!await saveTickets()||restored.localJournalMissing){showToast('Локальна копія є. Перевірте чергу');return false;}
+    }
     const reportNotice=await recordDispatcherTicketChange(restored,'upsert');
-    const next=deletedTickets.filter((_,itemIndex)=>itemIndex!==index);
+    const next=deletedTickets.filter(t=>t.trashId!==source.trashId);
     if(!saveDeletedTickets(next)){
       // Жива заявка durably збережена (маркер усередині неї), запис кошика
       // лишається: повторний «Відновити» безпечно повторить лише cleanup.
@@ -533,11 +614,13 @@ async function restoreDeletedTicket(deletedAt){
 }
 
 async function purgeDeletedTicket(deletedAt){
-  const index=deletedTickets.findIndex(ticket=>String(ticket.deletedAt)===String(deletedAt));
-  if(index===-1)return false;
+  return mtTrashSerial(()=>mtPurgeOne(deletedAt));
+}
+async function mtPurgeOne(deletedAt){
+  const ticket=mtTrashFind(deletedAt);
+  if(!ticket||ticket.trashPending)return false;
   if(!await openConfirmModal({title:'Видалити заявку з кошика остаточно?',message:'Відновити після цього буде неможливо; фото цієї заявки також буде видалено з пристрою.',confirmLabel:'Видалити назавжди',danger:true}))return false;
-  const ticket=deletedTickets[index];
-  const next=deletedTickets.filter((_,itemIndex)=>itemIndex!==index);
+  const next=deletedTickets.filter(t=>t.trashId!==ticket.trashId);
   if(!saveDeletedTickets(next)){
     showToast('Не вдалося зберегти кошик. Фото не видалені, заявку можна відновити.');
     return false;
@@ -556,6 +639,7 @@ function renderDeletedTicketsList(){
     wrap.innerHTML = `<div style="color:var(--text-faint); font-size:13px;">Кошик порожній</div>`;
     return;
   }
+  mtTrashIds();
   wrap.innerHTML = deletedTickets.map(t=>{
     const d = new Date(t.deletedAt);
     const sub = [t.clientName, [t.city, t.address].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
@@ -566,8 +650,8 @@ function renderDeletedTicketsList(){
         <div style="font-size:12px; color:var(--text-faint);">Видалено: ${formatDate(d)} ${formatTime(d)}</div>
       </div>
       <div style="display:flex; flex-direction:column; gap:6px; flex-shrink:0;">
-        <button type="button" class="btn btn-sm restore-trash-btn" data-deleted-at="${t.deletedAt}">↩️ Відновити</button>
-        <button type="button" class="btn btn-icon btn-sm btn-ghost purge-trash-btn" data-deleted-at="${t.deletedAt}">✕</button>
+        <button type="button" class="btn btn-sm restore-trash-btn" data-deleted-at="${escapeHtml(t.trashId)}">↩️ Відновити</button>
+        <button type="button" class="btn btn-icon btn-sm btn-ghost purge-trash-btn" data-deleted-at="${escapeHtml(t.trashId)}">✕</button>
       </div>
     </div>`;
   }).join('');

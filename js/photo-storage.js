@@ -28,8 +28,10 @@ function photoDbPut(key, dataUrl){
   return new Promise((resolve)=>{
     if(!photoDb){ resolve(false); return; }
     try{
+      if(globalThis.MTSingleWriterLock?.warn?.()===false){resolve(false);return;}
       const tx = photoDb.transaction(PHOTO_STORE, 'readwrite');
       tx.objectStore(PHOTO_STORE).put(dataUrl, key);
+      tx.onabort = ()=> resolve(false);
       tx.oncomplete = ()=> resolve(true);
       tx.onerror = ()=>{ console.error('IndexedDB помилка запису', tx.error); resolve(false); };
     }catch(e){ console.error(e); resolve(false); }
@@ -40,8 +42,10 @@ function photoDbDelete(key){
   return new Promise((resolve)=>{
     if(!photoDb){ resolve(false); return; }
     try{
+      if(globalThis.MTSingleWriterLock?.warn?.()===false){resolve(false);return;}
       const tx = photoDb.transaction(PHOTO_STORE, 'readwrite');
       tx.objectStore(PHOTO_STORE).delete(key);
+      tx.onabort = ()=> resolve(false);
       tx.oncomplete = ()=> resolve(true);
       tx.onerror = ()=> resolve(false);
     }catch(e){ resolve(false); }

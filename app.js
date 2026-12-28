@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.66 · 2026-12-28';
+const APP_VERSION = 'v92.67 · 2026-12-28';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9286';
+globalThis.MTAppRuntimeRevision = 'runtime-9287';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -434,6 +434,7 @@ async function init(){
   try{
     photoDb = await openPhotoDb();
     await migrateLegacyPhotosToIdb(); // переносить старі base64-фото з localStorage в IndexedDB (одноразово)
+    if(fullTicketsRead)await mtTrashRecover();
     await cleanupExpiredDeletedTickets(); // лише записи, для яких минув явно показаний строк кошика
 
     backupDb = await openBackupDb();

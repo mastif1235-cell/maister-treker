@@ -8,6 +8,7 @@
     });
   }
   async function transaction(mode, operation){ const db=await open(); return new Promise((resolve,reject)=>{
+    if(mode==='readwrite'&&root.MTSingleWriterLock?.warn?.()===false){db.close();reject(Error('READER'));return;}
     const tx=db.transaction(STORE,mode); const store=tx.objectStore(STORE); let result;
     try{ result=operation(store); }catch(error){tx.abort();db.close();reject(error);return;}
     tx.oncomplete=()=>{db.close();resolve(result);}; tx.onerror=()=>{db.close();reject(tx.error);}; tx.onabort=()=>{db.close();reject(tx.error||new Error('SYNC_JOURNAL_ABORTED'));};

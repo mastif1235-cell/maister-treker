@@ -89,6 +89,7 @@ function ticketsDbPut(value){
   return new Promise((resolve)=>{
     if(!ticketsDb){ resolve(false); return; }
     try{
+      if(globalThis.MTSingleWriterLock?.warn?.()===false){resolve(false);return;}
       const tx = ticketsDb.transaction(TICKETS_STORE, 'readwrite');
       tx.objectStore(TICKETS_STORE).put(value, TICKETS_KEY);
       tx.oncomplete = ()=> resolve(true);

@@ -583,9 +583,13 @@ details.instructions pre{white-space:pre-wrap; font-size:12px; background:var(--
 .dg-contacts{font-size:14px; line-height:1.6;}
 .dg-schedule{background:var(--surface-2); border-radius:12px; padding:10px 14px; margin-top:10px; font-size:13.5px; line-height:1.6;}
 
-#toastRoot{position:fixed;inset:calc(64px + env(safe-area-inset-top,0px)) 0 auto;z-index:2500;display:grid;justify-items:center;gap:6px;pointer-events:none}
+#toastRoot{
+  position:fixed;inset:calc(64px + env(safe-area-inset-top,0px)) env(safe-area-inset-right,0px) auto env(safe-area-inset-left,0px);
+  z-index:2500;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:6px;
+  pointer-events:none;transform:translateY(var(--toast-shift,0px));
+}
 .toast{
-  width:max-content; max-width:min(calc(100% - 28px),32rem); overflow-wrap:anywhere; pointer-events:none;
+  box-sizing:border-box; min-width:0; width:max-content; max-width:min(calc(100% - 28px),32rem); overflow-wrap:anywhere; pointer-events:none;
   background:var(--surface-3); color:var(--text); padding:10px 16px;
   border-radius:999px; font-size:13.5px; font-weight:600; box-shadow:0 4px 14px rgba(0,0,0,.3);
   border:1px solid var(--border);

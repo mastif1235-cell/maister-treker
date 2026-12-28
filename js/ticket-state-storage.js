@@ -113,6 +113,7 @@ function showPendingTicketsFallbackWarning(message){
   showToast(message);
 }
 function savePendingTicketsFallback(intentId){
+  if(globalThis.MTSingleWriterLock?.canWrite?.()===false)return false;
   if(pendingTicketsConflict) return false;
   try{
     const id=intentId||pendingTicketIntentId;

@@ -36,6 +36,7 @@ function toolsLoadOfflineAreas(){
 function toolsSaveOfflineAreas(value){return toolsSaveLocal(MT_TOOLS_OFFLINE_AREAS_KEY,MTToolsCore.sanitizeOfflineAreas(value));}
 
 function toolsSaveLocal(key,value){
+  if(globalThis.MTSingleWriterLock?.warn()===false)return false;
   try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(_e){showToast('Не вдалося зберегти локальні дані');return false;}
 }
 function toolsSaveDiagnostics(){return toolsSaveLocal(MT_TOOLS_DIAGNOSTICS_KEY,toolsDiagnostics);}

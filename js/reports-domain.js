@@ -107,6 +107,15 @@ async function mtBulkSave(){
 async function dedupTickets(){
   if(!await openConfirmModal({title:'Прибрати дублікати заявок?',message:'Буде знайдено заявки з однаковою датою, часом і текстом та прибрано лише однозначні дублікати. Заявки з різними майстрами залишаться. Перед цим створюється локальний знімок бази.',confirmLabel:'Прибрати дублікати',danger:true})) return;
   const result=MTTicketTime.deduplicateTickets(tickets,Date.now());
+  const protectedRows=tickets.filter(t=>t.massIncident||t.cablePendingMeasurements?.length||t.cableMeasurements?.length||
+    t.photos?.length||t.photo||t.nodeWorkPointId||t.networkPointIds?.length||t.diagnosticHistory?.length);
+  const protectedKeys=new Set(protectedRows.map(t=>JSON.stringify([t.date,t.time,t.content])));
+  if(tickets.some(t=>result.removedIds.includes(String(t.id))&&protectedKeys.has(JSON.stringify([t.date,t.time,t.content])))){
+    showToast('Заявки з вкладеннями, замірами або зв’язками залишено');return;
+  }
+  const linked=new Set((typeof naryadQueue==='undefined'?[]:naryadQueue).flatMap(n=>[n.ticketId,n.pendingTicketId]).map(String));
+  for(const t of tickets)for(const r of t.massIncident?.rows||[])linked.add(String(r.ticketId));
+  if(result.removedIds.some(id=>linked.has(String(id)))){showToast('Пов’язані заявки залишено без змін');return;}
   if(result.removedIds.length === 0){ showToast(result.ambiguousCount?'Неоднозначні дублікати залишено без змін':'Дублікатів не знайдено'); return; }
   if(!await backupLocalData())return;
   tickets = result.tickets;

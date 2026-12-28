@@ -22,9 +22,9 @@ function tab(storage=fallbackStorage(),document,locks){
   const timers=new Map();let timerId=0;
   const context={console,Date:{now:()=>now},Math,crypto:{randomUUID:()=>`owner-${++uuid}`},navigator:locks?{locks}:{},localStorage:storage,
     setInterval:fn=>{const id=++timerId;timers.set(id,fn);return id;},clearInterval:id=>timers.delete(id),
-    addEventListener(){},location:{reload(){}},document};
+    addEventListener(){},location:{reload(){context.reloads=(context.reloads||0)+1}},document};
   vm.createContext(context);vm.runInContext(source,context);
-  return{api:context.MTSingleWriterLock,tick:()=>[...timers.values()].forEach(fn=>fn()),storage,document};
+  return{reloads:()=>context.reloads,api:context.MTSingleWriterLock,tick:()=>[...timers.values()].forEach(fn=>fn()),storage,document};
 }
 function lease(storage,owner,expiresAt){storage.values.set('mt-single-writer-lease-v1',JSON.stringify({owner,expiresAt}));}
 function readLease(storage){const raw=storage.values.get('mt-single-writer-lease-v1');return raw?JSON.parse(raw):null;}
@@ -61,14 +61,17 @@ function locksManager(){let held=false;return{request(_name,_options,callback){i
 
   // 4. Другой таб освободил аренду — прежний писатель снова может писать.
   shared2.values.delete('mt-single-writer-lease-v1');
-  assert.equal(resumed.api.revalidateForTest(),'writer','released lease lets the paused tab resume writing');
+  assert.equal(resumed.api.revalidateForTest(),'reader','stale document cannot commit');
+  assert.equal(resumed.reloads(),1,'reload required before promotion');
+  const fresh=tab(shared2);
+  assert.equal(await fresh.api.acquire(),true,'reopened document obtains writer after reload');
   const rival=tab(shared2);
   assert.equal(await rival.api.acquire(),false,'a concurrent second writer cannot appear');
   assert.equal(rival.api.status(),'reader','rival stays read-only');
 
   // 5. Обычный режим: аренда жива — права не отбираем.
-  assert.equal(resumed.api.revalidateForTest(),'writer','live own lease keeps write access');
-  assert.equal(resumed.api.warn(),true,'warn still allows persistence for the live writer');
+  assert.equal(fresh.api.revalidateForTest(),'writer','live own lease keeps write access');
+  assert.equal(fresh.api.warn(),true,'warn still allows persistence for the live writer');
 
   // 6. Путь с Web Locks не затронут: revalidate не пишет аренду и не меняет состояние.
   const lockedStorage=fallbackStorage();

@@ -53,9 +53,9 @@ for(const [width,height] of [[320,640],[360,720],[412,915]]){
     expect(geometry.at(-1).right).toBeLessThanOrEqual(width);
     for(let i=1;i<geometry.length;i++){
       expect(geometry[i].top).toBe(geometry[0].top);
-      expect(geometry[i].width).toBe(44);
+      expect(geometry[i].width).toBe(width<=412?38:44);
       expect(geometry[i].height).toBe(44);
-      expect(geometry[i].left-geometry[i-1].right).toBe(8);
+      expect(geometry[i].left-geometry[i-1].right).toBe(width<=412?4:8);
     }
 
     await input.fill('Орбіта');
@@ -208,4 +208,44 @@ test('street tray clears on blur and a long notification leaves controls clickab
       fits:t.left>=0&&t.right<=innerWidth};
   },notification);
   expect(hit).toEqual({overlap:true,target:true,fits:true});
+});
+
+test('toast fits the visible viewport with keyboard, all themes and compact widths',async({page,appEnv})=>{
+  await setup(page,appEnv,320,640);
+  await page.locator('#addTicketFab').click();
+  await page.locator('.ticket-type-pick-btn[data-type="Ремонт"]').click();
+  for(const width of [320,360,412]){
+    for(const theme of ['light','dark','winter']){
+      await page.setViewportSize({width,height:720});
+      await page.locator('#f_client').focus();
+      const message=notification+' '+('Нерозривний'.repeat(5));
+      await page.evaluate(({theme,message})=>{
+        settings.theme=theme==='light'?'light':'dark';
+        settings.winterThemeEnabled=theme==='winter';
+        applyTheme();
+        document.querySelector('#toastRoot').replaceChildren();
+        showToast(message,30000);
+      },{theme,message});
+      for(const height of [720,342]){
+        // Keyboard emulation via real Chromium viewport resize, with a focused input.
+        await page.setViewportSize({width,height});
+        await page.locator('#f_client').evaluate(el=>el.focus({preventScroll:true}));
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        const result=await page.evaluate(()=>{
+          const toast=document.querySelector('#toastRoot .toast'),r=toast.getBoundingClientRect(),v=visualViewport;
+          const overlap=[...document.querySelectorAll('#saveTicketBtn,.fab,.tabbar')].some(node=>{
+            const b=node.getBoundingClientRect();
+            return b.height>0&&b.width>0&&b.bottom>r.top&&r.bottom>b.top&&b.left<r.right&&r.left<b.right;
+          });
+          return {theme:document.documentElement.dataset.holiday||document.documentElement.dataset.theme,
+            focused:document.activeElement.id,text:toast.textContent,wrap:r.height>55,
+            fits:r.left>=0&&r.right<=v.width&&r.top>=v.offsetTop&&r.bottom<=v.offsetTop+v.height,
+            full:toast.scrollWidth<=toast.clientWidth&&toast.scrollHeight<=toast.clientHeight,
+            passThrough:getComputedStyle(toast).pointerEvents==='none',overlap};
+        });
+        expect(result,JSON.stringify({width,height,theme})).toEqual({theme,focused:'f_client',text:message,
+          wrap:true,fits:true,full:true,passThrough:true,overlap:false});
+      }
+    }
+  }
 });

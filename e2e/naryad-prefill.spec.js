@@ -33,6 +33,7 @@ test('dispatcher queue and checker transfer known fields and private note; save 
     const t=tickets[0],n=naryadQueue[0];
     return [t.phone,t.masterNote,t.note,t.content.includes('ПРИВАТНИЙ МАРКЕР'),n.done,n.ticketId===t.id];
   })).toEqual(['(067)123-45-67',raw,'',false,true,true]);
+  if(await page.locator("#modalCloseBtn").isVisible())await page.locator("#modalCloseBtn").click();
   await page.locator('#addrNavToggleBtn').click();
   await page.locator('#openNaryadCheckerBtn').click();
   const checker='0501112233 Тестове Невідома вул. 10\nПРИВАТНИЙ МАРКЕР 2';

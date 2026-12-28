@@ -25,53 +25,70 @@ function renderPhotoPreview(){
   if(count) count.textContent = photos.length + '/3';
 }
 
+// One batch per editor generation. A late callback must never mutate a new form.
+let mtPhotoBatch;
+function mtCurrentPhotos(){
+  if(!mtPhotoBatch || mtPhotoBatch.session!==formSessionId)
+    mtPhotoBatch={session:formSessionId,pending:new Set(),errors:0};
+  return mtPhotoBatch;
+}
+async function mtWaitPhotos(){
+  const batch=mtCurrentPhotos();
+  while(batch.pending.size)await Promise.all([...batch.pending]);
+  if(batch.session!==formSessionId)return false;
+  if(batch.errors){
+    if(!await openConfirmModal({title:'Не всі фото додано',message:'Не вдалося додати фото: '+batch.errors+'. Зберегти без них?',confirmLabel:'Зберегти без них'}))return false;
+    batch.errors=0;
+    return mtWaitPhotos();
+  }
+  return true;
+}
 function handlePhotoFile(file,onAttached){
-  if(!file) return;
-  if(!calcState.photos) calcState.photos = [];
-  if(calcState.photos.length >= 3){ showToast('Максимум 3 фото на заявку'); return; }
-  const sessionAtStart = formSessionId; // NEW: знімок сеансу форми — див. коментар біля оголошення formSessionId
-  const reader = new FileReader();
-  reader.onload = (e)=>{
-    const img = new Image();
-    img.onload = ()=>{
-      const maxW = 800;
-      const scale = Math.min(1, maxW / img.width);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width*scale);
-      canvas.height = Math.round(img.height*scale);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      if(calcState.photos.length >= 3) return; // NEW: могли додати паралельно кілька файлів одразу — перевіряємо ще раз перед пушем
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-      // NEW: раніше сире фото (сотні КБ у base64) лежало прямо в
-      // calcState.photos, і кожні 30с автозбереження чернетки записувало
-      // ЙОГО ЦІЛИКОМ у localStorage (ліміт ~5МБ). 2-3 фото за зміну легко
-      // переповнювали сховище — JSON.stringify падав з QuotaExceededError,
-      // яка гасилась порожнім catch(e){}, і чернетка (весь введений текст,
-      // не лише фото) тихо переставала зберігатись, без жодного попередження.
-      // Тепер фото одразу переносимо в IndexedDB (як і при остаточному
-      // збереженні заявки — storePhoto) ДО того, як воно потрапить у
-      // calcState.photos — запис в IndexedDB займає долі секунди, тож
-      // затримка перед появою у прев'ю непомітна, зате чернетка в
-      // localStorage завжди лишається легкою, незалежно від кількості й
-      // розміру фото.
-      storePhoto(dataUrl).then(key=>{
-        if(!key) return;
-        // NEW: поки йшов запис в IndexedDB, користувач міг скасувати заявку
-        // або відкрити іншу (formSessionId змінився) — тоді calcState вже
-        // зовсім ІНШИЙ об'єкт (не той, для якого фото знімали), і без цієї
-        // перевірки фото "приліплювалось" би до чужої заявки. У такому
-        // випадку просто видаляємо щойно записане фото з IndexedDB.
-        if(formSessionId !== sessionAtStart){ deletePhotoKey(key); return; }
-        if(calcState.photos.length >= 3){ deletePhotoKey(key); return; } // могли встигнути додати ще, поки це фото записувалось
-        photoCacheSet(key, dataUrl); // одразу в кеш — прев'ю показується миттєво, без походу в IndexedDB
-        calcState.photos.push(key);
-        calcState.photo = calcState.photos[0]; // NEW: перше фото дублюється в старе поле photo — для коду, який ще читає лише його
-        renderPhotoPreview();
-        if(typeof onAttached==='function') onAttached();
-      });
-    };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+  if(!file)return;
+  if(document.getElementById('saveTicketBtn')?.disabled){showToast('Триває збереження. Фото не додано.');return;}
+  const batch=mtCurrentPhotos();
+  if((calcState.photos||[]).length+batch.pending.size>=3){showToast('Максимум 3 фото на заявку');return;}
+  const task=(async()=>{
+    const img=new Image(),url=URL.createObjectURL(file);
+    try{
+      img.src=url;await img.decode();
+      if(batch.session!==formSessionId)return;
+      const canvas=document.createElement('canvas'),scale=Math.min(1,800/img.width);
+      canvas.width=Math.max(1,Math.round(img.width*scale));
+      canvas.height=Math.max(1,Math.round(img.height*scale));
+      canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL('image/jpeg',0.72);
+      if(!data.startsWith('data:image/'))throw Error('PHOTO_ENCODE');
+      const key=await storePhoto(data);
+      if(!key)throw Error('PHOTO_STORE');
+      if(batch.session!==formSessionId||calcState.photos.length>=3){await deletePhotoKey(key);return;}
+      photoCacheSet(key,data);
+      calcState.photos.push(key);
+      calcState.photo=calcState.photos[0];
+      formTouchedByUser=true;
+      renderPhotoPreview();
+      onAttached?.();
+      if(await saveDraftToLocalStorage()===false)draftWarning();
+    }finally{URL.revokeObjectURL(url);}
+  })().catch(()=>{
+    if(batch.session===formSessionId){batch.errors++;showToast('Фото не додано. Перевірте файл і вільне місце.');}
+  }).finally(()=>batch.pending.delete(task));
+  batch.pending.add(task);
+  return task;
+}
+
+async function mtPhotoRetained(key){
+  try{
+    if(!MTSingleWriterLock.warn()||ticketsStorageDegraded||!ticketsDb)return true;
+    const rescue=await draftRescueTransaction('readonly');
+    const disk=await ticketsDbRead();
+    if(!rescue.ok||disk.status!=='ok'||!MTSingleWriterLock.warn())return true;
+    const snapshots=['ticketDraft','mtToolsCalculatorDraftV1','mtNetworkPointsV1','mtSavedDiagnosticsV1',
+      'deletedTickets','pendingTicketsFallback','settings'].map(k=>JSON.parse(localStorage.getItem(k)||'null'));
+    if(snapshots.some(value=>value!==null&&typeof value!=='object'))return true;
+    if(snapshots.slice(0,2).some(value=>value!==null&&!value.state))return true;
+    if(Object.keys(localStorage).some(k=>k.startsWith('mtDraftQuarantine:')))return true;
+    return MTBackupBlocks.refs([snapshots,rescue.value,disk.value,tickets,deletedTickets,calcState,
+      toolsCalculatorDraft,toolsDiagnostics,toolsPhotoOwnerRecords(),settings.homePassports]).includes(key);
+  }catch{return true;}
 }

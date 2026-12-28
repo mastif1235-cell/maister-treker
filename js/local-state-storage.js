@@ -46,5 +46,6 @@ function loadDailyBackupIndex(){
   return MTStorageRegistry.safeJsonGet(localStorage,MTStorageRegistry.key('dailyBackupIndex'),[],Array.isArray);
 }
 function saveDailyBackupIndex(index){
+  if(globalThis.MTSingleWriterLock?.warn?.()===false)return false;
   try{ localStorage.setItem(MTStorageRegistry.key('dailyBackupIndex'), JSON.stringify(index)); }catch(e){ /* сховище повне — не критично */ }
 }
