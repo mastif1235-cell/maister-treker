@@ -70,8 +70,9 @@ vm.createContext(backupContext);vm.runInContext(read('js/backup-system.js'),back
   assert.match(html,/geoCoordinates[\s\S]*Відкрити в Google Maps/,'GEO-UI-2 saved-state exposes coordinates and Maps action');
   assert.match(calculator,/btn\.textContent='📍 Уточнити'/,'GEO-UI-2 saved-state changes the primary action');
   assert.match(editor,/explicitCoordinates\(calcState\)\)\{openTicketGeoPointPicker\(\);return;\}/,'saved-state Clarify opens the existing picker directly');
-  assert.match(calculator,/btn\.textContent='📍 Додати геолокацію'/,'GEO-UI-1 empty state retains Add action');
-  assert.match(securityDom,/MTToolsCore\.googleMapsUrl\(calcState\)/,'security DOM wrapper preserves coordinate-priority URL');
+  assert.match(calculator,/btn\.textContent='☐ Додати геолокацію'/,'GEO-UI-1 empty state retains Add action');
+  assert.match(calculator,/MTToolsCore\.googleMapsUrl\(calcState\)/,'canonical geo renderer preserves coordinate-priority URL');
+  assert.doesNotMatch(securityDom,/renderGeoBadge\s*=/,'legacy security script must not override canonical geo renderer');
   assert.match(tools,/overlayClass:'ticket-geo-picker-overlay'/,'ticket picker uses the dedicated large layout');
   assert.match(styles,/ticket-geo-picker-overlay \.modal\{[^}]*height:95dvh/,'GEO-MAP-1 mobile picker uses almost the full viewport');
   assert.match(styles,/ticket-geo-picker-map\{[^}]*flex:1 1 auto/,'the map receives remaining picker space');

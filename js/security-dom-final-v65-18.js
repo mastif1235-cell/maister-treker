@@ -131,35 +131,8 @@ if(typeof startMacScan==='function'){
   };
 }
 
-if(typeof renderGeoBadge==='function'){
-  renderGeoBadge=function(){
-    const badge=document.getElementById('geoBadge');
-    const linkEl=document.getElementById('geoLink');
-    const coordsEl=document.getElementById('geoCoordinates');
-    const btn=document.getElementById('geoBtn');
-    if(!badge || !linkEl || !coordsEl || !btn) return;
-    const coords=typeof MTToolsCore!=='undefined'&&(MTToolsCore.explicitCoordinates(calcState)||MTToolsCore.parseCoordinates(calcState?.geoLink));
-    const candidate=typeof MTToolsCore!=='undefined'?MTToolsCore.googleMapsUrl(calcState):String(calcState?.geoLink||'').trim();
-    let safeUrl='';try{const u=new URL(candidate,location.href);if(u.protocol==='https:')safeUrl=u.href;}catch(e){}
-    if(safeUrl){
-      coordsEl.textContent=coords?`${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`:'Збережене посилання Google Maps';
-      linkEl.href=safeUrl;
-      badge.classList.remove('hidden');
-      btn.textContent='📍 Уточнити';
-      btn.title='Уточнити збережену геолокацію';
-      btn.style.background='var(--success)';
-      btn.style.color='#fff';
-    }else{
-      badge.classList.add('hidden');
-      linkEl.removeAttribute('href');
-      coordsEl.textContent='';
-      btn.textContent='📍 Додати геолокацію';
-      btn.title='Додати геолокацію';
-      btn.style.background='';
-      btn.style.color='';
-    }
-  };
-}
+// The geoLink sink is validated in the canonical renderGeoBadge (calculator-render.js).
+// Do not override it with relative URL resolution against the current HTTPS page.
 
 if(typeof renderShiftHistory==='function'){
   renderShiftHistory=function(){

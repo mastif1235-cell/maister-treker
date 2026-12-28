@@ -36,3 +36,5 @@
 - Компактний список і адреси — js/tickets-compact-view.js. Ручна матриця тем і розмірів для 9282 описана в README.md.
 
 - Сеанс калькулятора: js/ticket-editor-domain.js порівнює початкові дані форми з правками; js/ui-orchestration.js та js/tickets-domain.js очищають лише підтверджену чернетку перед виходом. Порожня форма не попереджає, геолокація не переноситься між сеансами. Діагностика — окремий згорнутий блок. Регресія: e2e/calculator-session.spec.js.
+
+- Стан геолокації редактора: єдиний renderer у js/calculator-render.js; лише дійсні абсолютні HTTPS-посилання або канонічні координати показують збережену точку. Не відновлювати legacy-обгортку в security-dom-final-v65-18.js. Регресії tests/geo-badge-https.test.js і e2e/geo-badge-https.spec.js (справжній HTTPS).

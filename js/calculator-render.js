@@ -121,8 +121,18 @@ function renderGeoBadge(){
   const linkEl = document.getElementById('geoLink');
   const coordsEl = document.getElementById('geoCoordinates');
   const btn = document.getElementById('geoBtn');
+  if(!badge||!linkEl||!coordsEl||!btn)return;
   const coords=typeof MTToolsCore!=='undefined'&&(MTToolsCore.explicitCoordinates(calcState)||MTToolsCore.parseCoordinates(calcState.geoLink));
-  const mapsUrl=typeof MTToolsCore!=='undefined'?MTToolsCore.googleMapsUrl(calcState):calcState.geoLink;
+  const candidate=String((typeof MTToolsCore!=='undefined'?MTToolsCore.googleMapsUrl(calcState):calcState.geoLink)||'').trim();
+  // A blank/relative URL must never resolve against location.href: on HTTPS
+  // that would turn the application itself into an apparently saved location.
+  let mapsUrl='';
+  try{
+    if(/^https:\/\//i.test(candidate)){
+      const url=new URL(candidate);
+      if(url.protocol==='https:'&&url.hostname)mapsUrl=url.href;
+    }
+  }catch(_e){}
   if(mapsUrl){
     coordsEl.textContent=coords?`${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`:'Збережене посилання Google Maps';
     if(coords&&calcState.geoSource==='house')coordsEl.textContent+=' · З адреси';
@@ -141,7 +151,7 @@ function renderGeoBadge(){
     badge.classList.add('hidden');
     linkEl.removeAttribute('href');
     coordsEl.textContent='';
-    btn.textContent='📍 Додати геолокацію';
+    btn.textContent='☐ Додати геолокацію';
     btn.title='Додати геолокацію';
     btn.style.background = '';
     btn.style.color = '';

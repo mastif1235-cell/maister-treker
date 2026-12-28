@@ -22,7 +22,7 @@ test('calculator: untouched defaults, collapsed diagnostics, and discarded locat
   await expect(page.locator('#screen-shifts')).toBeVisible();
   await tab('calculator');
   await expect(page.locator('#geoBadge')).toBeHidden();
-  await expect(page.locator('#geoBtn')).toHaveText('📍 Додати геолокацію');
+  await expect(page.locator('#geoBtn')).toHaveText('☐ Додати геолокацію');
   await expect(page.locator('#geoLink')).not.toHaveAttribute('href',/.+/);
   await expect(page.locator('#calcDiagnosticsDetails')).not.toHaveAttribute('open','');
   expect(await page.evaluate(()=>!!(document.querySelector('#geoBadge').compareDocumentPosition(document.querySelector('#f_client')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
