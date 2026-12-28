@@ -25,6 +25,7 @@ function renderShiftCalendar(){
 
 function renderShiftsScreen(){
   document.getElementById('currentShiftDateDisplay').textContent = currentShiftDate;
+  document.getElementById('shiftCalendarToggleBtn').setAttribute('aria-label', `Календар змін, ${currentShiftDate}`);
   renderCoworkerGrid();
   renderStatsMonthLabel();
   renderYearChart();
@@ -191,8 +192,9 @@ function bindShiftsScreen(){
 
   document.getElementById('shiftCalendarToggleBtn').addEventListener('click', ()=>{
     const panel = document.getElementById('shiftCalendarPanel');
-    panel.classList.toggle('hidden');
-    if(!panel.classList.contains('hidden')){ shiftCalendarViewDate = parseDate(currentShiftDate); renderShiftCalendar(); }
+    const open=!panel.classList.toggle('hidden');
+    document.getElementById('shiftCalendarToggleBtn').setAttribute('aria-expanded', String(open));
+    if(open){ shiftCalendarViewDate = parseDate(currentShiftDate); renderShiftCalendar(); }
   });
   document.getElementById('shiftCalPrevMonth').addEventListener('click', ()=>{
     shiftCalendarViewDate.setMonth(shiftCalendarViewDate.getMonth()-1, 1); renderShiftCalendar();
@@ -204,6 +206,7 @@ function bindShiftsScreen(){
     const day = e.target.closest('[data-date]'); if(!day) return;
     currentShiftDate = day.dataset.date;
     document.getElementById('shiftCalendarPanel').classList.add('hidden');
+    document.getElementById('shiftCalendarToggleBtn').setAttribute('aria-expanded','false');
     renderShiftsScreen();
   });
 

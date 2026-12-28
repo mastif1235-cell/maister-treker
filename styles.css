@@ -280,6 +280,11 @@ input::placeholder, textarea::placeholder{color:var(--text-faint);}
 .datenav{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;}
 .datenav .date-display{flex:1; text-align:center; font-weight:700; font-size:15.5px;}
 .datenav .date-sub{display:block; font-size:12px; font-weight:500; color:var(--text-dim); margin-top:1px;}
+/* Owner-approved compact shifts controls: seven equal presets, date opens calendar. */
+.shift-hours-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:12px;}
+.shift-hours-grid>.hq-btn{width:100%;min-width:0;padding:0;min-height:40px;font-size:clamp(12px,3.5vw,14px);white-space:nowrap;font-variant-numeric:tabular-nums;}
+#screen-shifts .datenav .shift-date-trigger{min-width:0;padding:0 6px;white-space:nowrap;}
+
 
 .search-row{display:flex; gap:8px; margin-bottom:10px;}
 .search-row input{flex:1;}

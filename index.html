@@ -383,8 +383,7 @@
     <section id="screen-shifts" class="screen">
       <div class="datenav">
         <button class="btn btn-icon" id="prevShiftDayBtn">‹</button>
-        <div class="date-display"><span id="currentShiftDateDisplay">—</span></div>
-        <button class="btn btn-icon" id="shiftCalendarToggleBtn" aria-label="Календар змін">📅</button>
+        <button type="button" class="btn date-display shift-date-trigger" id="shiftCalendarToggleBtn" aria-controls="shiftCalendarPanel" aria-expanded="false" aria-label="Календар змін"><span id="currentShiftDateDisplay">—</span></button>
         <button class="btn btn-icon" id="nextShiftDayBtn">›</button>
       </div>
 
@@ -402,7 +401,7 @@
           <label>Години</label>
           <input type="text" inputmode="decimal" id="shiftHours" min="0" step="0.5" placeholder="8">
         </div>
-        <div class="row wrap" style="margin-bottom:12px;">
+        <div class="shift-hours-grid">
           <button type="button" class="btn btn-sm hq-btn" data-h="7">7</button>
           <button type="button" class="btn btn-sm hq-btn" data-h="7.5">7.5</button>
           <button type="button" class="btn btn-sm hq-btn" data-h="8">8</button>
@@ -941,21 +940,21 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-jTXaLdiU1VJYl+TTbGYVJLkNKgWD34SbkanFR87xlvI="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-lpt6C/L8mt2Kg8s0RZCO/A/h2YEhO49KwfIXYM13rXQ="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-b/cHzsQu3rEP56j6KqzgomsuZK0g92AcN30oI6t87og="></script>
 <script src="js/boot-017b36d4bf3e2bb9.js" integrity="sha256-AXs21L8+K7m7OtziQKrFPXTlYj1Oy1h7ZrHg3HRgDxA="></script>
 <script src="js/boot-e0e7fb884f7899e4.js" integrity="sha256-4Of7iE94meQTKJ9zdZ11Jwani+2kgIRIl8b3TikKCU4="></script>
-<script src="js/tickets-render.js" integrity="sha256-0tgfcdMAZHiJP1DGDnkDorLPNExxRCkXZdfPRulPE7Q="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-xtm0zYdEsUcl/dKO9NTwycb5ALIbsMakMmExu7P6Auk="></script>
+<script src="js/tickets-render.js" integrity="sha256-1TFK+hlKW3RvqA0A8nFkntcntee+PEH2yzLO33IJcvQ="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-3PWknHQH6wYXUO4NDeXLx6h5nG6kZ6etE6uEwpjhZ10="></script>
 <script src="js/boot-a0264403282cd814.js" integrity="sha256-oCZEAygs2BS4F7jdBHZfuHtCiYsB/jtOXkKGh9osGYY="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-u+p3ZQazoRbgTfGQwjeqWaRh9MdoTSx6YzVsgbcW50g="></script>
-<script src="app.js" integrity="sha256-bpBIPzfn1XAltUf8SNgYl3NFPOuQ9Z3gDxPMTDhNF8k="></script>
-<script src="js/runtime-guard.js" integrity="sha256-9eASkS99U0ReJTJ9PvZloZiGnCVCl7E08Q9taTQkzc4="></script>
+<script src="app.js" integrity="sha256-cp6VbnBx0sGbCY34mA8u+B1tD3htGpWiZPCPCtmZhHY="></script>
+<script src="js/runtime-guard.js" integrity="sha256-Gy7rsaymUlc2t/3UqQTbJZv6RzMOPn7zPSS9QEZKTLk="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-nr4p6LSSGegCZr4vyFYfkrt6i/nr49F23/9/+q+khoA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-jIe8PWLGeNzwQsvJVJMHNrPHSPSX0FXYrQ9w/4c/M8U="></script>
 <script src="js/boot-dece7a3ec77bea0c.js" integrity="sha256-3s56Psd76gydWUwc1N88ZwjCEkmAUqmTYBLpzNI8GgY="></script>
 <script src="js/share-domain.js" integrity="sha256-ueiTWt8h23K8Mz+4vnhhmtHNBbIhF/03wlwi/Qdkk0c="></script>
-<script src="js/boot-6f2f9acfd872aca1.js" integrity="sha256-by+az9hyrKF/DuJuSFTwg+KUEBVRzk/HbAFWnZEVl4A="></script>
+<script src="js/boot-b720a24a13379935.js" integrity="sha256-tyCiShM3mTVIZVR/4Pj9CL0b5ooqV7A2Mkue2MjJcKo="></script>
 <script src="js/ticket-address-domain.js" integrity="sha256-xwwOYHyiw25h9PO5hq1laLZDWSbjfDR21H5hfU+8K0I="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-VEYAJHhLbCt7nUCJBbw53wUOnJg9lvqOUFu5kakNXSc="></script>
 <script src="js/boot-13259118124122fc.js" integrity="sha256-EyWRGBJBIvymHKsCF0L/44k09t+DTmVGmQb5WLHpvIw="></script>

@@ -1,12 +1,12 @@
 {
-  "cacheName": "maister-treker-v9128-runtime-9288",
+  "cacheName": "maister-treker-v9128-runtime-9289",
   "assets": {
-    "./index.html": "5214bddf8f765e01082952095b9654263c23e3655bdcc06dc0b05057e3d69bf5",
-    "./app.js": "6e90483f37e7d57025b547fc48d8189773453ceb90f59de00f13cc4c384d17c9",
-    "./styles.css": "bcf50e94ea23e3489a2253710a743268d71dc8cf1e5385270e82db438155eb2e",
-    "./js/tickets-render.js": "d2d81f71d3006478893f50c60e7903a2b2cf344c7144291765d7cf46e94f13b4",
-    "./js/tickets-compact-view.js": "c6d9b4cd8744b14725fdd28ef4d4f0c9c6f900b21bb0c6a4326131bbb3fa02e9",
-    "./js/dispatcher-report-client.js": "969b7a0bf2fc9add8a83cb3445908efc0fe1d981213b8f4ac1f21760cd77ad74",
+    "./index.html": "095d3228d35c417f4dcbcbcfa7c8fa1eb131dc7c61c72c5399dc794fb7982f12",
+    "./app.js": "729e956e7071d2c19b098df8980f2ef81d6d0f786d1a95a264f08f0ad9998476",
+    "./styles.css": "6b18b50f2d55ff4d5a7719816c5748174074dfdc8b29ad8e17cd36cae35ebafd",
+    "./js/tickets-render.js": "d5314afa194a5b746fa80d00f271649ed727b5e7be3c41f6cb32cedf720972f4",
+    "./js/tickets-compact-view.js": "dcf5a49c7407eb061750ee0d0de5cbc7a8799c6ea467a7ad13ab84c298e1675d",
+    "./js/dispatcher-report-client.js": "6ff707cec42edeb10fe7a8fa2aace0a26b2e64ad20f7601c377d2823ab7cee88",
     "./js/dispatcher-report-core.js": "8d35da2dd894d5525897e4d36c661524b90d2a0583df849b91a9c547cef196f2",
     "./js/dispatcher-report-projection.mjs": "ca6ee5a1da5862165d8b936e7043b70d93fd9ec3c6a50977c660d2e2311f67b8"
   }

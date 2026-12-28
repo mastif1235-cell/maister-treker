@@ -47,7 +47,7 @@ function harness(options){
     }
   });
   const nodes = {};
-  const element = id=>nodes[id] || (nodes[id] = {innerHTML:'', textContent:'', value:'', classList:{toggle(){}, add(){}, remove(){}}, addEventListener(){}});
+  const element = id=>nodes[id] || (nodes[id] = {innerHTML:'', textContent:'', value:'', attributes:{}, setAttribute(name,value){this.attributes[name]=String(value);}, classList:{toggle(){}, add(){}, remove(){}}, addEventListener(){}});
   const context = {
     console, Date, JSON, Array, Object, Promise, Error, String, Number, Math, Boolean, setTimeout, clearTimeout,
     shifts:[shift('s1', 8)], settings:{hourlyRate:100, coworkers:['Сам']}, statsViewDate:new Date('2026-09-01T00:00:00Z'),
@@ -105,6 +105,7 @@ const listWith = (shifts, revision)=>({ok:true, result:{status:'ok', tickets:[],
   await keep.context.keepLocalShiftConflict('s1');
   assert.equal(keep.engine.conflictFor('shift','s1'), null, 'конфлікт знято після рішення');
   assert.equal(keep.context.shifts[0].hours, 8, 'локальна версія лишилась як була');
+  assert.equal(keep.nodes.shiftCalendarToggleBtn.attributes['aria-label'],'Календар змін, 05.09.2026');
   assert.equal(keep.sent.length, 1, 'після рішення синхронізація реально продовжилась');
   assert.equal(keep.sent[0].action, 'updateShift', 'локальна версія пішла як оновлення, а не як видалення');
   assert.equal(Number(keep.sent[0].revision), 4, 'черга продовжує з наступної серверної ревізії');
