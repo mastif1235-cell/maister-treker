@@ -16,7 +16,7 @@ function ticketsStorageRecoverRead(){
   if(!ticketsStorageDegraded) return Promise.resolve(true);
   if(typeof ticketsDbRead!=='function') return Promise.resolve(true);
   return ticketsDbRead().then((read)=>{
-    if(!read || read.status==='error') return false;
+    if(read?.status!=='ok') return false;
     const stored = Array.isArray(read.value) ? read.value : [];
     if(read.status==='ok' && stored.length){
       const memoryIds = new Set(tickets.map(t=>String(t&&t.id)));
@@ -37,12 +37,11 @@ function ticketsStoreWritable(){
 }
 
 function openTicketsDb(){
-  return new Promise((resolve)=>{
-    if(!window.indexedDB){ resolve(null); return; }
-    const req = indexedDB.open(TICKETS_DB_NAME, 1);
-    req.onupgradeneeded = ()=>{ req.result.createObjectStore(TICKETS_STORE); };
-    req.onsuccess = ()=> resolve(req.result);
-    req.onerror = ()=>{ console.error('IndexedDB заявок: помилка відкриття', req.error); resolve(null); };
+  return globalThis.mtOpenDatabase(TICKETS_DB_NAME,1,db=>db.createObjectStore(TICKETS_STORE),db=>{
+    if(ticketsDb===db)ticketsDb=null;
+  }).catch(error=>{
+    globalThis.MTSafeError?.reportError?.(error,{scope:'ticket-open',userMessage:'Сховище недоступне. Закрийте інші вкладки й відкрийте застосунок знову.'});
+    return null;
   });
 }
 
@@ -52,13 +51,13 @@ function openTicketsDb(){
    приймав збій за відсутність даних і міг перезаписати сховище порожнім масивом.
    Нижче — розділені стани:
      {status:'ok',      value}  — читання успішне (value може бути undefined: ключа немає);
-     {status:'missing', value:undefined} — бази немає взагалі (відкриття не вдалось) —
-        запис усе одно буде no-op, мігрувати з legacy можна;
      {status:'error'}   — читання впало (одна повторна спроба теж впала) — ЗАБОРОНЕНО
         будь-які перезаписувальні операції, доки стан не з'ясовано. */
 function ticketsDbReadOnce(){
   return new Promise((resolve)=>{
-    if(!ticketsDb){ resolve({status:'missing', value:undefined}); return; }
+    // Only a platform without the API can use legacy-only storage.
+    if(!ticketsDb&&typeof indexedDB==='undefined'){resolve({status:'missing'});return;}
+    if(!ticketsDb){ resolve({status:'error',message:'TICKETS_DB_UNAVAILABLE'}); return; }
     let settled=false;
     const done=(result)=>{ if(settled) return; settled=true; resolve(result); };
     try{

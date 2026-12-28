@@ -16,8 +16,8 @@ const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const source=fs.readFileSync(path.join(root,'sw.js'),'utf8');
 
-const RELEASE_A={'/':'A-index','/index.html':'A-index','/app.js':'A-app','/styles.css':'A-css','/js/late-audio.js':'A-late'};
-const RELEASE_B={'/':'B-index','/index.html':'B-index','/app.js':'B-app','/styles.css':'B-css','/js/late-audio.js':'B-late'};
+const RELEASE_A={'/':'A-index','/index.html':'A-index','/app.js':'A-app','/styles.css':'A-css','/qrcode.js':'A-late'};
+const RELEASE_B={'/':'B-index','/index.html':'B-index','/app.js':'B-app','/styles.css':'B-css','/qrcode.js':'B-late'};
 
 function harness({seed,network,offline=false}){
   const store=new Map(Object.entries(seed));
@@ -38,7 +38,7 @@ function harness({seed,network,offline=false}){
   };
   const context={
     console:{warn(){},error(){},log(){}},
-    URL,
+    URL,Response,
     caches,
     clients:{matchAll:async()=>[],claim:async()=>{}},
     fetch:request=>{fetched++;
@@ -46,7 +46,7 @@ function harness({seed,network,offline=false}){
       const k=keyOf(request);
       const bodyText=Object.prototype.hasOwnProperty.call(network,k)?network[k]:undefined;
       return bodyText===undefined?Promise.reject(new Error('404'))
-        :Promise.resolve({status:200,body:bodyText,clone(){return this;}});},
+        :Promise.resolve({...require('./sw-response.cjs')(k),body:bodyText,clone(){return this;}});},
     self:{location:{origin:'https://app.test',href:'https://app.test/sw.js'},addEventListener:(n,f)=>{handlers[n]=f;},skipWaiting:async()=>{}}
   };
   context.self.clients=context.clients;
@@ -61,7 +61,7 @@ function harness({seed,network,offline=false}){
     get fetched(){return fetched;},
     async fetch(request){
       const res=await fire(request);
-      return res?{body:body(res)}:res;
+      return res?{body:body(res),status:res.status}:res;
     },
     // інспектор: усі put у активний кеш проходять тут (перехоплення cache.put)
     instrument(){
@@ -94,16 +94,16 @@ function harness({seed,network,offline=false}){
     assert.equal((await h.fetch({url:'https://app.test/app.js',mode:'same-origin',method:'GET'})).body,'A-app','офлайн кешований файл віддається як і раніше');
     assert.equal((await h.fetch({url:'https://app.test/index.html',mode:'navigate',method:'GET'})).body,'A-index','офлайн навігація працює');
     // дірка офлайн — чесно null (як і раніше), без падіння й без викиду
-    assert.equal(await h.fetch({url:'https://app.test/js/never-installed.js',mode:'same-origin',method:'GET'}),null,'некешований файл офлайн не ламає воркер');
+    assert.equal((await h.fetch({url:'https://app.test/js/never-installed.js',mode:'same-origin',method:'GET'})).status,503,'некешований файл офлайн не ламає воркер');
   }
   // 3) Дірка встановлення латається єдиним легітимним записом — і лише одного разу.
   {
-    const seed={...RELEASE_A};delete seed['/js/late-audio.js'];
+    const seed={...RELEASE_A};delete seed['/qrcode.js'];
     const h=harness({seed,network:RELEASE_B}).instrument();
-    assert.equal((await h.fetch({url:'https://app.test/js/late-audio.js',mode:'same-origin',method:'GET'})).body,'B-late','бракуючий файл дістається з мережі');
-    assert.deepEqual(h.fills,['/js/late-audio.js'],'запис — лише до відсутнього ключа (латка, не підміна)');
+    assert.equal((await h.fetch({url:'https://app.test/qrcode.js',mode:'same-origin',method:'GET'})).body,'B-late','бракуючий файл дістається з мережі');
+    assert.deepEqual(h.fills,['/qrcode.js'],'запис — лише до відсутнього ключа (латка, не підміна)');
     assert.equal(h.violations.length,0);
-    assert.equal((await h.fetch({url:'https://app.test/js/late-audio.js',mode:'same-origin',method:'GET'})).body,'B-late','наступний візит — уже з кешу');
+    assert.equal((await h.fetch({url:'https://app.test/qrcode.js',mode:'same-origin',method:'GET'})).body,'B-late','наступний візит — уже з кешу');
     assert.equal((await h.fetch({url:'https://app.test/app.js',mode:'same-origin',method:'GET'})).body,'A-app','сусідні файли лишились релізу A — латка їх не чіпає');
   }
   // 4) Статична гарантія: у fetch-шляху немає жодного безумовного put у кеш.

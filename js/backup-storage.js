@@ -4,12 +4,11 @@ const BACKUP_STORE = 'daily';
 let backupDb = null;
 
 function openBackupDb(){
-  return new Promise((resolve)=>{
-    if(!window.indexedDB){ resolve(null); return; }
-    const req = indexedDB.open(BACKUP_DB_NAME, 1);
-    req.onupgradeneeded = ()=>{ req.result.createObjectStore(BACKUP_STORE); };
-    req.onsuccess = ()=> resolve(req.result);
-    req.onerror = ()=>{ console.error('IndexedDB бекапів: помилка відкриття', req.error); resolve(null); };
+  return globalThis.mtOpenDatabase(BACKUP_DB_NAME,1,db=>db.createObjectStore(BACKUP_STORE),db=>{
+    if(backupDb===db)backupDb=null;
+  }).catch(error=>{
+    globalThis.MTSafeError?.reportError?.(error,{scope:'backup-open',userMessage:'Сховище недоступне. Закрийте інші вкладки й відкрийте застосунок знову.'});
+    return null;
   });
 }
 function backupDbPut(key, value){

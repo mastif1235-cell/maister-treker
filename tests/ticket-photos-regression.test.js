@@ -86,7 +86,8 @@ function createContext(extra){
    SAME context so the script-scoped `let photoDb`/`photoCache` stay shared. */
 async function loadPhotoStorage(){
   const fake = createFakeIndexedDB();
-  const ctx = createContext({ indexedDB: fake });
+  const ctx = createContext({ indexedDB: fake,setTimeout,clearTimeout });
+  vm.runInContext(read('js/storage-registry.js'),ctx);
   vm.runInContext(read('js/photo-storage.js'), ctx, { filename: 'js/photo-storage.js' });
   await vm.runInContext(`
     new Promise(resolve => { openPhotoDb().then(db => { photoDb = db; resolve(); }); });

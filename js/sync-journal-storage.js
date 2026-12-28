@@ -2,9 +2,8 @@
   'use strict';
   const DB_NAME='maisterTrackerSync'; const DB_VERSION=1; const STORE='journal'; const KEY='state-v1';
   function open(){
-    return new Promise((resolve,reject)=>{ const req=indexedDB.open(DB_NAME,DB_VERSION);
-      req.onupgradeneeded=()=>{ if(!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
-      req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error);
+    return root.mtOpenDatabase(DB_NAME,DB_VERSION,db=>{
+      if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE);
     });
   }
   async function transaction(mode, operation){ const db=await open(); return new Promise((resolve,reject)=>{

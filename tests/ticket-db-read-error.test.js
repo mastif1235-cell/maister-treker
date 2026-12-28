@@ -171,6 +171,8 @@ function createHarness({initialTickets='[]', databaseAvailable=true}={}){
     assert.deepEqual(ok.value,[{id:'x'}]);
     const missingHarness=createHarness({initialTickets:'{}',databaseAvailable:false});
     assert.equal((await missingHarness.context.ticketsDbRead()).status,'missing');
+    missingHarness.context.indexedDB={};
+    assert.equal((await missingHarness.context.ticketsDbRead()).status,'error');
   }
   console.log('PASS tickets IndexedDB read failures never masquerade as an empty database and never overwrite storage');
 })().catch(error=>{console.error(error);process.exit(1);});

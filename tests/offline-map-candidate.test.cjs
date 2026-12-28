@@ -6,7 +6,7 @@ const key=x=>new URL(typeof x==='string'?x:x.url,origin).href;
 async function install(missing){
  const entries=new Map(),listeners={},state={skip:false,deleted:[]};
  const cache={async addAll(requests){if(requests.some(req=>key(req)===key(missing||'__none__')))throw Error('missing');for(const req of requests)await this.add(req);},
- async add(req){const url=key(req);if(missing&&url===key(missing))throw Error('missing');entries.set(url,{text:async()=>url===key('./index.html')?read('index.html'):'asset'});},
+ async add(req){const url=key(req);if(missing&&url===key(missing))throw Error('missing');entries.set(url,{...require('./sw-response.cjs')(url),text:async()=>url===key('./index.html')?read('index.html'):'asset'});},
  async match(req){return entries.get(key(req));}};
  const ctx=vm.createContext({URL,Request:class{constructor(url){this.url=key(url);}},console:{warn(){}},self:{location:{origin:new URL(origin).origin,href:origin+'sw.js'},addEventListener:(type,cb)=>listeners[type]=cb,skipWaiting:async()=>{state.skip=true;}},caches:{open:async()=>cache,match:async(req)=>cache.match(req),delete:async name=>{state.deleted.push(name);entries.clear();}},fetch:async()=>{throw Error('network disabled');}});
  vm.runInContext(read('sw.js'),ctx);

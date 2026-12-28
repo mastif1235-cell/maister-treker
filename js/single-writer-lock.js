@@ -8,7 +8,7 @@
   const FALLBACK_KEY='mt-single-writer-lease-v1',LEASE_MS=8000,HEARTBEAT_MS=2500;
   const ownerId=root.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;
   let state='idle',release=null,decision=null,fallbackTimer=null,usingFallback=false;
-  function canWrite(){return state!=='reader'&&(!usingFallback||state!=='writer'||leaseOwnedByUs());}
+  function canWrite(){return state==='writer'&&(!usingFallback||leaseOwnedByUs());}
   function showConflict(){
     if(typeof document==='undefined'||document.getElementById('mtWriterConflict'))return;
     const overlay=document.createElement('div');overlay.id='mtWriterConflict';overlay.setAttribute('role','alertdialog');overlay.innerHTML='<div><strong>⚠️ Майстер-Трекер уже відкритий</strong><p>Ця копія працює лише для перегляду, щоб не перезаписати новіші заявки. Закрийте інше вікно та відкрийте застосунок знову.</p><button type="button">Оновити</button></div>';
@@ -47,6 +47,7 @@
   async function acquire(){
     if(state!=='idle')return decision||Promise.resolve(canWrite());
     if(!root.navigator?.locks?.request){usingFallback=true;const acquired=tryFallbackAcquire();if(!acquired){state='reader';startFallbackTimer();showConflict();}return acquired;}
+    state='pending';
     decision=new Promise(resolve=>{
       root.navigator.locks.request(LOCK_NAME,{mode:'exclusive',ifAvailable:true},lock=>{
         if(!lock){state='reader';showConflict();resolve(false);return;}

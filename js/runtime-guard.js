@@ -1,4 +1,4 @@
-/* Mixed-runtime self-heal guard for the installed PWA (v92.69 / runtime-9289).
+/* Mixed-runtime self-heal guard for the installed PWA (v92.70 / runtime-9290).
    A page whose module revisions (app, dispatcher client, tickets renderer,
    compact view) or Service Worker runtime disagree is a mixed runtime: the
    dispatcher flush MUST NOT run against it and the queue must survive.
@@ -8,8 +8,8 @@
    diagnostics available in Settings) and NEVER touches user data. */
 (function(root){
   'use strict';
-  const EXPECTED='runtime-9289';
-  const CACHE_EXPECTED='maister-treker-v9128-runtime-9289';
+  const EXPECTED='runtime-9290';
+  const CACHE_EXPECTED='maister-treker-v9128-runtime-9290';
   const RELOAD_GUARD_KEY='mtRuntimeGuardReloadV1';
   const TOKEN=/^runtime-\d{1,4}$/;
   function storage(kind){
@@ -59,6 +59,12 @@
     const session=storage('sessionStorage');
     let fired=false;
     try{fired=session?session.getItem(RELOAD_GUARD_KEY)==='1':false;}catch(_){fired=false;}
+    // After startup the application owns the reload decision.
+    if(root.__mtAppInitDone||root.mtAppInitializing||root.mtPhotoWrites){
+      state='failed';
+      root.mtOfferRuntimeRestart?.(verdictValue.sw_cache||EXPECTED);
+      return;
+    }
     if(!fired){
       state='reloading';
       try{if(session)session.setItem(RELOAD_GUARD_KEY,'1');}catch(_){/* best effort */}

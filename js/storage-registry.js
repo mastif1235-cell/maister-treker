@@ -33,5 +33,32 @@
   function safeJsonGet(storage,key,fallback,validate){
     try{const raw=storage?.getItem?.(key);if(raw===null||raw===undefined)return fallback;const value=JSON.parse(raw);return(!validate||validate(value))?value:fallback;}catch(_error){return fallback;}
   }
+  // Blocked open requests cannot be cancelled. Close any late connection
+  // and abort a delayed upgrade rather than reviving an abandoned init.
+  root.mtOpenDatabase=function(name,version,upgrade,invalidate){
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open(name,version);
+      let settled=false;
+      const timer=setTimeout(()=>fail(new Error('IDB_TIMEOUT')),8000);
+      function fail(error){
+        if(settled)return;
+        settled=true;clearTimeout(timer);reject(error);
+      }
+      req.onblocked=()=>fail(new Error('IDB_BLOCKED'));
+      req.onerror=()=>fail(req.error);
+      req.onupgradeneeded=()=>{
+        if(settled){req.transaction.abort();return;}
+        upgrade(req.result);
+      };
+      req.onsuccess=()=>{
+        const db=req.result;
+        if(settled){db.close();return;}
+        settled=true;clearTimeout(timer);
+        db.onversionchange=()=>{db.close();invalidate?.(db);};
+        db.onclose=()=>invalidate?.(db);
+        resolve(db);
+      };
+    });
+  };
   root.MTStorageRegistry=Object.freeze({entries,key:name=>entries[name]?.key||'',safeJsonGet});
 })(typeof window!=='undefined'?window:globalThis);

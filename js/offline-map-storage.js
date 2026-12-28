@@ -147,7 +147,7 @@
       const directory=await getDirectory(false),handle=await directory.getFileHandle(meta.activeSlot),file=await handle.getFile();
       if(!file.size)throw new Error('EMPTY_OFFLINE_MAP');
       return{info:{...meta,size:file.size},file};
-    }catch(_e){clearMeta();return null;}
+    }catch(_e){return null;} // OPFS may be temporarily unavailable. Only explicit removal clears metadata.
   }
   async function archive(){
     const current=await installed();if(!current)return null;

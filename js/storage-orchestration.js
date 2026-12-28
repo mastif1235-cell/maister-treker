@@ -223,8 +223,8 @@ function mtRequestPersistentStorage(){
     if(!nav||!nav.storage||typeof nav.storage.persist!=='function')return false;
     const asked=localStorage.getItem(mark);
     if(asked==='post-gesture')return false;
-    Promise.resolve(nav.storage.persist()).catch(()=>{});
-    if(!asked){
+    if(!asked)Promise.resolve(nav.storage.persist()).catch(()=>{});
+    if(!asked||asked==='startup'){
       localStorage.setItem(mark,'startup');
       const once=()=>{
         try{
@@ -237,6 +237,24 @@ function mtRequestPersistentStorage(){
     }
     return true;
   }catch(_error){ return false; }
+}
+
+async function mtStorageNotice(){
+  const storage=navigator.storage;
+  if(!storage)return;
+  try{
+    const estimate=await storage.estimate?.();
+    if(estimate?.quota>0&&Number.isFinite(estimate.usage)&&estimate.quota-estimate.usage<16*1024*1024){
+      showToast('Мало місця для фото й заявок. Зробіть резервну копію та звільніть місце.');
+      return;
+    }
+  }catch(_){}
+  try{
+    if((await storage.persisted?.())===false&&!sessionStorage.getItem('mtEvictionNotice')){
+      sessionStorage.setItem('mtEvictionNotice','1');
+      showToast('Браузер може очистити локальні дані. Регулярно робіть резервні копії.');
+    }
+  }catch(_){}
 }
 
 const DAILY_BACKUP_MAX = 10;

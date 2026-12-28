@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.69 · 2026-12-28';
+const APP_VERSION = 'v92.70 · 2026-12-28';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9289';
+globalThis.MTAppRuntimeRevision = 'runtime-9290';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -327,6 +327,7 @@ async function registerBiometricCredential(){
 
 
 async function init(){
+  globalThis.mtAppInitializing=true;
   // NEW: тема (data-theme) визначає ВСІ кольорові CSS-змінні (--bg, --text,
   // --accent тощо) — вони не мають запасного значення без цього атрибута.
   // Якщо застосувати тему ПІСЛЯ показу екрана блокування, сам цей екран
@@ -440,12 +441,13 @@ async function init(){
 
   try{
     photoDb = await openPhotoDb();
-    await migrateLegacyPhotosToIdb(); // переносить старі base64-фото з localStorage в IndexedDB (одноразово)
-    if(fullTicketsRead)await mtTrashRecover();
-    await cleanupExpiredDeletedTickets(); // лише записи, для яких минув явно показаний строк кошика
-
-    backupDb = await openBackupDb();
-    await maybeRunDailyBackup(); // NEW: раз на день — автоматичний знімок заявок/змін у IndexedDB (10 останніх днів по колу)
+    if(fullTicketsRead&&photoDb&&MTSingleWriterLock.canWrite()){
+      await migrateLegacyPhotosToIdb();
+      await mtTrashRecover();
+      await cleanupExpiredDeletedTickets();
+    }
+    if(!backupDb)backupDb = await openBackupDb();
+    if(fullTicketsRead&&photoDb&&backupDb&&MTSingleWriterLock.canWrite())await maybeRunDailyBackup();
     maybeOfferExternalDailyBackup(); // зовнішній файл пропонується раз на день, але завантажується лише після кліку
   }catch(auxStorageError){
     // Фото- та бекап-сховище — другорядні інфраструктури: їх збій не повинен
@@ -485,6 +487,8 @@ async function init(){
   // діагностика, щоб відрізнити «застосунок ще ініціалізується» від «готовий».
   globalThis.performance?.mark?.('mt-ready');
   window.__mtAppInitDone = true;
+  globalThis.mtAppInitializing=false;
+  if(MTSingleWriterLock.canWrite())void mtStorageNotice();
   window.addEventListener('pageshow',mtResumeCalendar);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')mtResumeCalendar();});
   setInterval(mtResumeCalendar,60000);
@@ -498,13 +502,20 @@ document.addEventListener('DOMContentLoaded', init);
    самого інтерфейсу. */
 if('serviceWorker' in navigator){
   let serviceWorkerRefreshing=false;
-  let serviceWorkerUpdateOffered=false;
+  let serviceWorkerUpdateOffered=null;
+  let waitingVersion=null;
   // Оновлення PWA не має виривати користувача з роботи. Якщо зараз щось
   // незакінчене (незбережена форма, відкрита модалка, замер швидкості,
   // розміщення точки на карті) — не перезавантажуємо, а показуємо компактне
   // запрошення. Перезавантаження завжди одноразове (serviceWorkerRefreshing).
   function serviceWorkerUpdateIsSafe(){
     try{
+      if(globalThis.mtAppInitializing||globalThis.mtPhotoWrites||
+        (typeof mtPhotoBatch!=='undefined'&&mtPhotoBatch?.pending.size)||
+        (typeof mtSnapshotBusy!=='undefined'&&mtSnapshotBusy)||
+        document.getElementById('saveTicketBtn')?.disabled||
+        document.getElementById('screen-calculator')?.classList.contains('active')||
+        globalThis.MTSingleWriterLock?.canWrite()===false)return false;
       if(typeof syncFormToState==='function') syncFormToState();
       if(typeof hasUnsavedChanges==='function' && hasUnsavedChanges()) return false;
       const modalRoot=(typeof document!=='undefined'&&document.getElementById)?document.getElementById('modalRoot'):null;
@@ -516,11 +527,15 @@ if('serviceWorker' in navigator){
   }
   function serviceWorkerApplyUpdate(){
     if(serviceWorkerRefreshing) return false;
+    if(waitingVersion||!serviceWorkerUpdateIsSafe()){
+      if(typeof showToast==='function')showToast('Завершіть роботу, закрийте всі вікна Майстер-Трекера та відкрийте його знову.');
+      return false;
+    }
     serviceWorkerRefreshing=true;
     try{
       const saved=saveDraftToLocalStorage();
       const finish=confirmed=>{
-        if(confirmed===false){serviceWorkerRefreshing=false;return;}
+        if(confirmed===false||!serviceWorkerUpdateIsSafe()){serviceWorkerRefreshing=false;return;}
         window.location.reload();
       };
       if(saved&&typeof saved.then==='function')saved.then(finish).catch(()=>{serviceWorkerRefreshing=false;});
@@ -529,15 +544,29 @@ if('serviceWorker' in navigator){
     return true;
   }
   function serviceWorkerHideUpdateOffer(){ const root=document.getElementById('appUpdateRoot'); if(root) root.innerHTML=''; }
-  function serviceWorkerShowUpdateOffer(){
+  function serviceWorkerShowUpdateOffer(version=mtActiveServiceWorkerCacheName||'unknown'){
     const root=document.getElementById('appUpdateRoot');
-    if(!root||serviceWorkerUpdateOffered) return false;
-    serviceWorkerUpdateOffered=true;
+    if(!root||serviceWorkerUpdateOffered===version) return false;
+    serviceWorkerUpdateOffered=version;
     root.innerHTML='<div class="card app-update-card"><div style="flex:1;font-size:13px;line-height:1.35;">Доступне оновлення застосунку</div><button type="button" class="btn btn-accent btn-sm" id="appUpdateApplyBtn">Оновити</button><button type="button" class="btn btn-sm" id="appUpdateLaterBtn">Пізніше</button></div>';
     const apply=document.getElementById('appUpdateApplyBtn'), later=document.getElementById('appUpdateLaterBtn');
     if(apply) apply.onclick=()=>serviceWorkerApplyUpdate();
     if(later) later.onclick=()=>serviceWorkerHideUpdateOffer();
     return true;
+  }
+  window.mtOfferRuntimeRestart=serviceWorkerShowUpdateOffer;
+  function observeWaiting(reg){
+    const worker=reg.waiting;
+    if(!worker||!navigator.serviceWorker.controller)return;
+    const channel=new MessageChannel();
+    channel.port1.onmessage=({data})=>{
+      channel.port1.close();
+      if(reg.waiting!==worker||typeof data!=='string')return;
+      waitingVersion=data;
+      serviceWorkerShowUpdateOffer(data);
+    };
+    try{worker.postMessage({type:'MT_WAITING_VERSION'},[channel.port2]);}
+    catch(_){channel.port1.close();}
   }
   let serviceWorkerRegistration=null;
   let serviceWorkerLastUpdateCheck=Date.now();
@@ -567,14 +596,23 @@ if('serviceWorker' in navigator){
     }
   });
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    if(serviceWorkerUpdateIsSafe()){ serviceWorkerApplyUpdate(); return; }
-    try{ saveDraftToLocalStorage(); }catch(e){}
-    serviceWorkerShowUpdateOffer();
+    // A first claim needs no navigation. Never interrupt a live operation.
+    if(!navigator.serviceWorker.controller||waitingVersion)return;
+    if(globalThis.MTDispatcherRuntimeGuard?.reason()==='MIXED_RUNTIME')serviceWorkerShowUpdateOffer();
   });
   window.addEventListener('load', ()=>{
     navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})
       .then((registration)=>{
         serviceWorkerRegistration=registration;
+        const watch=()=>{
+          const worker=registration.installing;
+          worker?.addEventListener('statechange',()=>{
+            if(worker.state==='installed')observeWaiting(registration);
+          });
+          observeWaiting(registration);
+        };
+        registration.addEventListener('updatefound',watch);
+        watch();
         serviceWorkerLastUpdateCheck=Date.now();
         return registration.update();
       })

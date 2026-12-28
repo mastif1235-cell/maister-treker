@@ -92,7 +92,7 @@ assert.match(reduced, /\.app-logo::before\{animation:none; transform:translateX\
 
 const sw = read('sw.js');
 assert.ok(sw.includes("'./assets/logo-tab-sprite.png'"), 'sprite додано в CORE_ASSETS service worker');
-assert.equal((sw.match(/logo-tab-sprite\.png/g) || []).length, 1, 'sprite згадано в pre-cache один раз');
+assert.equal((sw.split("];")[0].match(/logo-tab-sprite\.png/g) || []).length, 1, 'sprite згадано в pre-cache один раз');
 assert.doesNotMatch(sw, /\.mp4|\.webm|\.gif/i, 'у pre-cache немає окремого відео для анімації логотипа');
 
 console.log('PASS one shared sprite in the section header, emoji tab bar restored, static frame for reduced motion, precached');

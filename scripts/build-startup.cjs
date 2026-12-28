@@ -44,7 +44,7 @@ function build(){
  const mapRuntime=Array.from((sw.match(/const MAP_RUNTIME_ASSETS\s*=\s*(\[[\s\S]*?\]);/)?.[1]||'').matchAll(/'\.\/([^']+)'/g),m=>m[1]);
  const cache=[...new Set(['./',...assets.filter(n=>!bundle.test(n)&&!names.includes(n)).map(n=>'./'+n),...mapRuntime.map(n=>'./'+n),...output.map(n=>'./'+n)])];
  const worker=sw.replace(/const CORE_ASSETS = \[[\s\S]*?\];/,"const CORE_ASSETS = [\n  '"+cache.join("',\n  '")+"'\n];");
- const integrity=Object.fromEntries(['./','./index.html','./styles.css',...assets.filter(n=>n==='js/ticket-voice.js').map(n=>'./'+n),...output.map(n=>'./'+n)].map(asset=>
+ const integrity=Object.fromEntries(cache.map(asset=>
   [asset,'sha256-'+hash(files.get(asset.slice(2)||'index.html'),'base64')]));
  files.set('sw.js',Buffer.from(worker.replace(/const MT_INSTALL_INTEGRITY = [^;]*;/,
   'const MT_INSTALL_INTEGRITY = '+JSON.stringify(integrity,null,2)+';')));

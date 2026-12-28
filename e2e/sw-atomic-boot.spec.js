@@ -83,6 +83,11 @@ test('SW-atomic: відсутній лінивий runtime-актив не бл�
     if(reg) await reg.update();
   });
 
+  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting);
+  await expect(page.locator('#appUpdateLaterBtn')).toBeVisible();
+  await page.goto('about:blank');
+  await page.goto(appEnv.url+'/index.html');
+  await waitAppReady(page);
   // Оновлення АКТИВУЄТЬСЯ: застосунок здатен завантажитись без лінивих активів.
   await expect.poll(async () => {
     try{

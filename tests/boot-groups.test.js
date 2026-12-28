@@ -32,7 +32,7 @@ test('worker requires all startup scripts and fails installation on missing bund
  assert.deepEqual(Array.from(vm.runInContext('CORE_ASSETS',c)),cache);
  const cached=new Set(cache);
  for(const p of cached)assert.ok(p==='./'||files.has(p.slice(2)),p);
- const mock={match:async p=>cached.has(p)?{text:async()=>read('index.html')}:null};
+ const mock={match:async p=>cached.has(p)?{...require('./sw-response.cjs')(p),text:async()=>read('index.html')}:null};
  await c.mtAssertBootRuntimeComplete(mock);
  for(const n of output){
   cached.delete('./'+n);
@@ -53,7 +53,7 @@ test('install pins bytes on both request paths and discards a mixed release',asy
    cached.add(req.url);
   };
   const target={add,addAll:async requests=>{for(const req of requests)await add(req);},
-    match:async key=>cached.has(key)?{text:async()=>read('index.html')}:null};
+    match:async key=>cached.has(key)?{...require('./sw-response.cjs')(key),text:async()=>read('index.html')}:null};
   const c={URL,Request:class{constructor(url,opts){this.url=url;Object.assign(this,opts);}},
     self:{addEventListener:(n,f)=>handlers[n]=f,skipWaiting:()=>{activated=true;}},
     caches:{open:async()=>target,delete:async name=>deleted.push(name)}};

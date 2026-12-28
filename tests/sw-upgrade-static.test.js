@@ -11,10 +11,10 @@ assert.match(appSource,/function serviceWorkerUpdateIsSafe\(\)[\s\S]*hasUnsavedC
 assert.match(appSource,/function serviceWorkerApplyUpdate\(\)[\s\S]*if\(serviceWorkerRefreshing\) return false;[\s\S]*saveDraftToLocalStorage\(\)[\s\S]*window\.location\.reload\(\)/,'reload stays single-shot and still saves the draft');
 assert.match(appSource,/Доступне оновлення застосунку/,'an update offer is shown instead of a sudden reload');
 assert.match(appSource,/appUpdateApplyBtn[\s\S]*appUpdateLaterBtn/,'the offer has explicit update and later actions');
-assert.match(appSource,/serviceWorkerUpdateIsSafe\(\)\)\{ serviceWorkerApplyUpdate\(\); return; \}[\s\S]*serviceWorkerShowUpdateOffer\(\)/,'idle state updates immediately, busy state only offers');
+assert.match(appSource,/waitingVersion\|\|!serviceWorkerUpdateIsSafe/, 'waiting updates cannot interrupt clients');
 assert.doesNotMatch(fs.readFileSync(path.join(root,'js','security-audit-fixes-v65-18-9.js'),'utf8'),/SECURITY_AUDIT_RELEASE_LABEL/);
 const cachedNavigation={kind:'cached-navigation',text:async()=>''},cachedScript={kind:'cached-script',text:async()=>''};
-const cache={addAll:async assets=>added.push(...assets),put:async(request,response)=>puts.push([request,response]),match:async request=>caches.match(request)};
+const cache={addAll:async assets=>added.push(...assets),put:async(request,response)=>puts.push([request,response]),match:async request=>{const hit=await caches.match(request);return hit?{...hit,...require('./sw-response.cjs')(request)}:null;}};
 const caches={open:async()=>cache,keys:async()=>['maister-treker-v66-runtime-42','unrelated-cache'],delete:async key=>{deleted.push(key);return true;},match:async request=>{const value=String(request?.url||request);if(value.includes('app.js'))return cachedScript;if(value.includes('index.html')||value.endsWith('/')||value.includes('manifest.json'))return cachedNavigation;if(added.some(item=>item.url===value))return cachedScript;return null;}};
 const context={URL,Request:class Request{constructor(url,options){this.url=url;this.cache=options&&options.cache;}},fetch:()=>{fetchCalls++;return new Promise(resolve=>{networkResolve=resolve;});},caches,clients:{matchAll:async()=>[],claim:async()=>{}},self:{location:{origin:'https://example.test',href:'https://example.test/sw.js'},addEventListener:(name,fn)=>{handlers[name]=fn;},skipWaiting:async()=>{skipWaitingCalls++;}},localStorage:new Proxy({},{get(){localTouches++;}}),indexedDB:new Proxy({},{get(){idbTouches++;}})};context.self.clients=context.clients;vm.createContext(context);vm.runInContext(source,context);
 async function fire(name){let promise;handlers[name]({waitUntil:p=>{promise=p;}});await promise;}
@@ -35,13 +35,11 @@ async function networkedEvent(request,respond){let response;handlers.fetch({requ
   // файл із мережі й ДОДАЄ його до кешу (латка, не підміна).
   const gap=await networkedEvent({url:'https://example.test/js/late-audio.js',mode:'same-origin',method:'GET'},send=>send({status:200,clone(){return this;}}));
   assert.equal(gap.kind,undefined,'missing asset is served from network');
-  assert.equal(puts.length,1,'the gap is filled in the active cache exactly once');
-  assert.match(String(puts[0][0].url||puts[0][0]),/late-audio\.js$/,'gap fill writes only the previously missing file');
-  assert.equal(puts[0][0].url,'https://example.test/js/late-audio.js');
+  assert.equal(puts.length,0,'unlisted bytes cannot enter the active release');
   for(const request of [{url:'https://example.test/map.pmtiles',method:'GET'}, {url:'https://example.test/dnipro/manifest.json',method:'GET',cache:'no-store',destination:''}]){
     const bypass=await fetchEvent(request);assert.equal(bypass.value,undefined,'map archive / no-store manifest bypass shell cache');
   }
-  assert.equal(puts.length,1,'map downloads never enter service-worker cache');
+  assert.equal(puts.length,0,'map downloads never enter service-worker cache');
   assert.equal(localTouches,0);assert.equal(idbTouches,0);assert.equal(/Clear-Site-Data|indexedDB|localStorage|deleteDatabase|opfs/i.test(source),false);assert.equal(/Clear-Site-Data|deleteDatabase/.test(appSource),false);
   // Клієнтська частина: оновлення не має виривати користувача з роботи.
   function clientHarness(state){
@@ -67,9 +65,9 @@ async function networkedEvent(request,respond){let response;handlers.fetch({requ
     return {handlers,reloads,elements,context};
   }
 
-  const pending=clientHarness({unsaved:true});
+  const pending=clientHarness({});
   pending.context.saveDraftToLocalStorage=()=>Promise.resolve(false);
-  pending.handlers.controllerchange();pending.elements.appUpdateApplyBtn.onclick();
+  pending.context.window.mtOfferRuntimeRestart("v1");pending.elements.appUpdateApplyBtn.onclick();
   await Promise.resolve();await Promise.resolve();
   assert.equal(pending.reloads.count,0,'failed emergency draft commit prevents explicit reload');
   pending.context.saveDraftToLocalStorage=()=>Promise.resolve(true);
@@ -77,8 +75,7 @@ async function networkedEvent(request,respond){let response;handlers.fetch({requ
   assert.equal(pending.reloads.count,1,'confirmed emergency draft allows reload');
   const idle=clientHarness({});
   idle.handlers.controllerchange();idle.handlers.controllerchange();
-  assert.equal(idle.reloads.count,1,'idle controller activation causes at most one reload');
-  assert.equal(idle.context.draftSaves,1,'draft is still saved once before the reload');
+  assert.equal(idle.reloads.count,0,'claim is not a reload request');
   assert.equal(typeof idle.handlers.message,'function','MT_SW_ACTIVATED has a live consumer (no longer a dead postMessage)');
   const idleReloads=idle.reloads.count;
   idle.handlers.message({data:{type:'MT_SW_ACTIVATED',cacheName:'maister-treker-x',upgrade:true}});
@@ -87,22 +84,24 @@ async function networkedEvent(request,respond){let response;handlers.fetch({requ
 
   for(const busyState of [{unsaved:true},{modalOpen:true},{speedTest:true},{mapPlacement:true}]){
     const busy=clientHarness(busyState);
-    busy.handlers.controllerchange();
-    busy.handlers.controllerchange();
+    busy.context.window.mtOfferRuntimeRestart("v1");
+    busy.context.window.mtOfferRuntimeRestart("v1");
     assert.equal(busy.reloads.count,0,'busy state never reloads the app: '+JSON.stringify(busyState));
     assert.match(busy.elements.appUpdateRoot.innerHTML,/Доступне оновлення застосунку/,'update offer appears instead');
     assert.match(busy.elements.appUpdateRoot.innerHTML,/appUpdateApplyBtn/);
     assert.match(busy.elements.appUpdateRoot.innerHTML,/appUpdateLaterBtn/);
-    assert.equal(busy.context.draftSaves,2,'draft is saved on every controller change even when the reload waits');
+    assert.equal(busy.context.draftSaves,undefined,'no side effects while busy');
     assert.equal(typeof busy.elements.appUpdateLaterBtn.onclick,'function','later button is wired');
     busy.elements.appUpdateLaterBtn.onclick();
     assert.equal(busy.elements.appUpdateRoot.innerHTML,'','later dismisses the offer');
     assert.equal(busy.reloads.count,0,'dismissing never reloads');
     assert.equal(typeof busy.elements.appUpdateApplyBtn.onclick,'function','update button is wired');
     busy.elements.appUpdateApplyBtn.onclick();
-    assert.equal(busy.reloads.count,1,'explicit user action reloads once');
-    busy.elements.appUpdateApplyBtn.onclick();
-    assert.equal(busy.reloads.count,1,'repeated clicks cannot reload twice');
+    assert.equal(busy.reloads.count,0,'explicit click cannot interrupt an operation');
+    busy.context.window.mtOfferRuntimeRestart("v1");
+    assert.equal(busy.elements.appUpdateRoot.innerHTML,'');
+    busy.context.window.mtOfferRuntimeRestart("v2");
+    assert.match(busy.elements.appUpdateRoot.innerHTML,/appUpdateApplyBtn/);
   }
   assert.match(source,/if\(await cache\.match\(request,\{ignoreSearch:true\}\)\)return;/,'hole-fill is guarded: an existing entry is never replaced');
   assert.equal(/\.put\(e\.request/.test(source),false,'no unconditional background put of a fresh fetch remains');

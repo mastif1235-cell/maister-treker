@@ -34,7 +34,7 @@ const swSource=read('sw.js'),html=read('index.html');
 {
   const handlers={},deleted=[],added=[];
   const indexHit={text:async()=>html,clone(){return this;},arrayBuffer:async()=>new ArrayBuffer(0)};
-  const cache={addAll:async assets=>{added.push(...assets);},put:async()=>{},match:async req=>String(req?.url||req).includes('index.html')?indexHit:{}};
+  const cache={addAll:async assets=>{added.push(...assets);},put:async()=>{},match:async req=>String(req?.url||req).includes('index.html')?Object.assign(indexHit,require('./sw-response.cjs')(req)):require('./sw-response.cjs')(req)};
   const caches={open:async()=>cache,keys:async()=>['maister-treker-v66-runtime-42','maister-treker-v67-runtime-136','unrelated-cache'],delete:async key=>{deleted.push(key);return true;},match:async()=>null};
   const context={URL:URL,Request:function(url){this.url=url;},fetch:async function(){return null;},caches:caches,clients:{matchAll:async()=>[],claim:async()=>{}},self:{location:{origin:'https://example.test'},addEventListener:(name,fn)=>{handlers[name]=fn;},skipWaiting:async()=>{}},localStorage:new Proxy({},{get(){return undefined;}}),indexedDB:new Proxy({},{get(){return undefined;}})};
   context.self.clients=context.clients;

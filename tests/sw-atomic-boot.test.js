@@ -36,7 +36,21 @@ function parseBootAssets(html){
 }
 const maps=Array.from(source.match(/const MAP_RUNTIME_ASSETS\s*=\s*\[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g),m=>m[1]);
 for(const path of ['./js/tools-map-maplibre.js','./vendor/maplibre/maplibre-gl.mjs','./vendor/leaflet/leaflet.js'])assert.ok(maps.includes(path));
-const bootAssets=[...new Set([...parseBootAssets(indexHtml),...maps])];
+// Derive the import graph independently so a new dependency cannot silently
+// become optional. This checks the real source files, not just the SW manifest.
+const dynamic=new Set(['./js/backup-writer.js']);
+function visitModule(asset){
+  if(dynamic.has(asset))return;
+  dynamic.add(asset);
+  const code=fs.readFileSync(path.join(root,asset),'utf8');
+  for(const m of code.matchAll(/^\s*(?:import|export)\s+(?:[^;'"]*?\bfrom\s*)?['"](\.[^'"]+)['"]/gm)){
+    visitModule('./'+path.posix.join(path.posix.dirname(asset),m[1]));
+  }
+}
+visitModule('./js/dispatcher-report-projection.mjs');
+const declared=source.match(/const REQUIRED_DYNAMIC_ASSETS\s*=\s*\[([\s\S]*?)\];/)[1];
+assert.deepEqual(new Set(Array.from(declared.matchAll(/'([^']+)'/g),m=>m[1])),dynamic);
+const bootAssets=[...new Set([...parseBootAssets(indexHtml),...maps,...dynamic])];
 const requiredBundle=bootAssets.find(asset=>/^\.\/js\/boot-[0-9a-f]+\.js$/.test(asset));
 assert.ok(requiredBundle,'exercise an actual script bundle referenced by index.html');
 const lazyAssets=['./qrcode.js'];
@@ -90,7 +104,7 @@ function makeCaches({network,failures={},offline=false}){
     },
     add:async request=>{const response=await doFetch(request);storeOf(name).set(normPath(request),response);},
     put:async(request,response)=>{log.puts.push([name,normPath(request)]);storeOf(name).set(normPath(request),response);},
-    match:async request=>{const hit=storeOf(name).get(normPath(request));return hit?responseLike(hit.body):undefined;},
+    match:async request=>{const hit=storeOf(name).get(normPath(request));return hit?Object.assign(responseLike(hit.body),require('./sw-response.cjs')(normPath(request))):undefined;},
     keys:async()=>[...storeOf(name).keys()],
   });
   const caches={
@@ -184,7 +198,7 @@ function makeCaches({network,failures={},offline=false}){
     assert.deepEqual([...env.stores.keys()],[OLD_CACHE],'C: старий робочий кеш не знищений');
   }
 
-  for(const asset of maps){
+  for(const asset of [...maps,...dynamic]){
     const network=releaseBodies();delete network[asset];
     const env=makeCaches({network});env.seed(OLD_CACHE,oldRelease());
     await assert.rejects(()=>env.makeWorker(NEW_CACHE).fire('install'),e=>e.message.includes('MT_BOOT_RUNTIME_INCOMPLETE')&&e.message.includes(asset));

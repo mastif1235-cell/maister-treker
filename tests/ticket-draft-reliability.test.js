@@ -42,6 +42,6 @@ assert.equal(JSON.parse(memory.get('ticketDraft')).state.content,'changed','clou
 const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
 assert.match(app,/function serviceWorkerUpdateIsSafe\(\)[\s\S]*hasUnsavedChanges\(\)/,'SW-controlled reload never interrupts unsaved work');
 assert.match(app,/function serviceWorkerApplyUpdate\(\)[\s\S]*serviceWorkerRefreshing[\s\S]*saveDraftToLocalStorage\(\)[\s\S]*window\.location\.reload\(\)/,'SW-controlled reload saves draft first');
-assert.match(app,/controllerchange[\s\S]*serviceWorkerUpdateIsSafe\(\)\)\{ serviceWorkerApplyUpdate\(\)/,'idle state reloads, busy state waits for the user');
+assert.doesNotMatch(app.split("addEventListener('controllerchange'")[1].split("window.addEventListener('load'")[0],/location.reload|serviceWorkerApplyUpdate/);
 console.log('PASS ticket draft save, restore, discard, malformed and SW-update safety');
 })().catch(error=>{console.error(error);process.exitCode=1;});

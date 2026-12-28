@@ -4,7 +4,7 @@ const source=fs.readFileSync('sw.js','utf8'),handlers={},current=new Map(),other
 const cacheName=source.match(/const CACHE_NAME = '([^']+)'/)[1];
 const wrap=map=>({match:async r=>map.get(String(r.url||r)),put:async()=>{throw Error('UNEXPECTED_WRITE');}});
 let globalLookups=0,storageTouches=0;
-const context={URL,crypto:webcrypto,Uint8Array,console,self:{location:{origin:'https://app.test',href:'https://app.test/sw.js'},addEventListener:(name,fn)=>{handlers[name]=fn;}},caches:{open:async name=>{assert.equal(name,cacheName);return wrap(current);},match:async (r,options)=>{if(!options?.cacheName)globalLookups++;return (options?.cacheName===cacheName?current:other).get(String(r.url||r));}},fetch:async()=>{throw Error('OFFLINE');},indexedDB:new Proxy({},{get(){storageTouches++;}}),localStorage:new Proxy({},{get(){storageTouches++;}})};
+const context={URL,Response,crypto:webcrypto,Uint8Array,console,self:{location:{origin:'https://app.test',href:'https://app.test/sw.js'},addEventListener:(name,fn)=>{handlers[name]=fn;}},caches:{open:async name=>{assert.equal(name,cacheName);return wrap(current);},match:async (r,options)=>{if(!options?.cacheName)globalLookups++;return (options?.cacheName===cacheName?current:other).get(String(r.url||r));}},fetch:async()=>{throw Error('OFFLINE');},indexedDB:new Proxy({},{get(){storageTouches++;}}),localStorage:new Proxy({},{get(){storageTouches++;}})};
 vm.runInNewContext(source,context);
 async function request(url,mode){let response;handlers.fetch({request:{url,method:'GET',mode},respondWith:p=>{response=p;}});return response;}
 (async()=>{
@@ -12,7 +12,7 @@ async function request(url,mode){let response;handlers.fetch({request:{url,metho
   current.set('https://app.test/app.js',good);other.set('https://app.test/app.js',bad);
   assert.equal(await request('https://app.test/app.js'),good);
   current.delete('https://app.test/app.js');
-  assert.equal(await request('https://app.test/app.js'),null,'missing current asset must never fall through to stale cache');
+  assert.equal((await request('https://app.test/app.js')).status,503,'missing current asset must never fall through to stale cache');
   current.set('./index.html',good);other.set('./index.html',bad);
   assert.equal(await request('https://app.test/new-route','navigate'),good);
   assert.equal(globalLookups,0,'unscoped CacheStorage lookup is forbidden');

@@ -35,6 +35,11 @@ test('D: оновлення SW з новим CACHE_NAME активується �
     if(reg) await reg.update();
   });
 
+  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting);
+  await expect(page.locator('#appUpdateLaterBtn')).toBeVisible();
+  await page.goto('about:blank');
+  await page.goto(appEnv.url+'/index.html');
+  await waitAppReady(page);
   // 4. Чекаємо активації нового SW з боку Node-процесу: під час активації
   //    сторінка може штатно авто-перезавантажитись (controllerchange →
   //    м'яке оновлення), тому стійко опитуємо кеші/реєстрацію, а не один

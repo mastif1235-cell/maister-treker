@@ -15,15 +15,19 @@ function photoCacheSet(key, value){
 }
 
 function openPhotoDb(){
-  return new Promise((resolve)=>{
-    if(!window.indexedDB){ resolve(null); return; }
-    const req = indexedDB.open(PHOTO_DB_NAME, 1);
-    req.onupgradeneeded = ()=>{ req.result.createObjectStore(PHOTO_STORE); };
-    req.onsuccess = ()=> resolve(req.result);
-    req.onerror = ()=>{ console.error('IndexedDB помилка відкриття', req.error); resolve(null); };
+  return globalThis.mtOpenDatabase(PHOTO_DB_NAME,1,db=>db.createObjectStore(PHOTO_STORE),db=>{
+    if(photoDb===db)photoDb=null;
+  }).catch(error=>{
+    globalThis.MTSafeError?.reportError?.(error,{scope:'photo-open',userMessage:'Сховище недоступне. Закрийте інші вкладки й відкрийте застосунок знову.'});
+    return null;
   });
 }
-function photoDbPut(key, dataUrl){
+async function photoDbPut(key, dataUrl){
+  globalThis.mtPhotoWrites=(globalThis.mtPhotoWrites||0)+1;
+  try{return await photoDbCommit(key,dataUrl);}
+  finally{globalThis.mtPhotoWrites--;}
+}
+function photoDbCommit(key, dataUrl){
   globalThis.mtPhotoChanges=(globalThis.mtPhotoChanges||0)+1;
   return new Promise((resolve)=>{
     if(!photoDb){ resolve(false); return; }
