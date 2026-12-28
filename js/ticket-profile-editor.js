@@ -12,6 +12,8 @@ function showEditAbonentProfile(profileJson,returnTo=renderAddressNav){
   let data;
   try{ data = JSON.parse(profileJson); }catch(e){ return; }
   const ids = data.ids || [];
+  let linkedNode;
+  try{linkedNode=globalThis.MTToolsCore?.nodeLinkFor?.(settings.addressNodeLinks,data);}catch{showToast('Перевірте зв’язки вузлів');return;}
   const bodyHtml = `
     <div class="row" style="gap:10px;">
       <div class="field" style="flex:1;"><label>Місто</label><input type="text" id="abonentEditCity" name="mt-internal-profile-city" list="abonentEditCityDatalist" autocomplete="off" autocorrect="off" spellcheck="false" value="${escapeHtml(data.city||'')}"><datalist id="abonentEditCityDatalist"></datalist></div>
@@ -34,7 +36,8 @@ function showEditAbonentProfile(profileJson,returnTo=renderAddressNav){
     <div class="field" style="margin-top:10px;"><label>№ договору</label><input type="text" id="abonentEditContract" value="${escapeHtml(data.contractNumber||'')}"></div>
     <div style="font-size:11.5px; color:var(--text-faint); margin-top:8px;">Застосується до всіх заявок за цією адресою (${ids.length} шт.) — де вже було заповнено, зміниться; де не було — додасться.</div>
     <label><input type="checkbox" id="abonentResetGeo"> При зміні адреси прибрати стару точку</label>
-    <button type="button" class="btn btn-block" id="abonentEditSaveBtn" style="margin-top:12px;">Зберегти</button>`;
+    ${linkedNode?'<label>При зміні адреси<select id="nodeDecision"><option value="">Оберіть дію з вузлом</option><option value="keep">Залишити на старій адресі</option><option value="move">Перенести на нову адресу</option><option value="unlink">Відв’язати</option></select></label>':''}
+    <button type="button" class="btn btn-block" id="abonentEditSaveBtn"  style="margin-top:12px;">Зберегти</button>`;
   openModal('Редагувати абонента', bodyHtml, {onClose:returnTo,onBack:returnTo,onOpen: ()=>{
     // NEW: та сама маска телефону (050)555-55-55, що й у калькуляторі, плюс
     // одразу приводимо вже наявне значення до маски (могло бути внесене
@@ -93,6 +96,18 @@ function showEditAbonentProfile(profileJson,returnTo=renderAddressNav){
       const hasGeo=addressChanged&&tickets.some(t=>ids.some(id=>String(id)===String(t.id))&&(t.geoLink||t.geoLat!=null));
       const keepGeo=!hasGeo||!document.getElementById('abonentResetGeo').checked;
       if(hasGeo&&!confirm(keepGeo?'Залишити попередню точку для нової адреси?':'Прибрати геолокацію для всього профілю?'))return;
+      let nodeDecision='keep',nextLinks,originalLinks;
+      if(addressChanged&&linkedNode){
+        nodeDecision=document.getElementById('nodeDecision').value;
+        if(!nodeDecision){showToast('Оберіть дію з прив’язкою вузла');return;}
+        originalLinks=settings.addressNodeLinks;
+        if(MTToolsCore.nodeLinkFor(originalLinks,data)?.pointId!==linkedNode.pointId){showToast('Зв’язок змінився. Відкрийте профіль знову.');return;}
+        nextLinks=MTToolsCore.setNodeLink(originalLinks,data);
+        if(nodeDecision==='move'){
+          if(!MTToolsCore.nodeAddress(vals)||MTToolsCore.nodeLinkFor(nextLinks,vals)){showToast('Перевірте адресу або наявну прив’язку');return;}
+          nextLinks=MTToolsCore.setNodeLink(nextLinks,vals,linkedNode.pointId);
+        }
+      }
       if(vals.city&&typeof mtAddressBookRemember==='function') mtAddressBookRemember(vals.city,vals.street);
       if(!await mtCommitProfile(ids,t=>{
           if(!keepGeo){t.geoLink='';t.geoLat=null;t.geoLng=null;Object.assign(t,MTToolsCore.geoStamp(null));}
@@ -113,7 +128,16 @@ function showEditAbonentProfile(profileJson,returnTo=renderAddressNav){
             freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
           }, Number(t.sum)||0);
       }))return;
-      showToast('Дані абонента оновлено');
+      let savedLink=true;
+      if(nodeDecision!=='keep'){
+        if(settings.addressNodeLinks!==originalLinks)savedLink=false;
+        else{
+          settings.addressNodeLinks=nextLinks;
+          try{savedLink=saveSettings()!==false;}catch{savedLink=false;}
+          if(!savedLink)settings.addressNodeLinks=originalLinks;
+        }
+      }
+      showToast(savedLink?'Дані абонента оновлено':'Адресу змінено. Прив’язка лишилася на старій адресі. Перевірте вузол.');
       // NEW: якщо адресу виправили — навігатор слідує за заявками на їхню
       // нову адресу, а не лишається дивитись на порожнє місце
       if(!addressChanged){returnTo();return;}

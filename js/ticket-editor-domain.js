@@ -259,7 +259,7 @@ function saveDraftToLocalStorage(){
     return writeTicketDraft(null);
   }
   return writeTicketDraft({
-    ts:Date.now(),saveIntent:draftSaveIntent||undefined,editingTicketId,state:JSON.parse(JSON.stringify(calcState)),
+    ts:Date.now(),orderId:typeof naryadPendingCompletionId==='undefined'?undefined:naryadPendingCompletionId??undefined,saveIntent:draftSaveIntent||undefined,editingTicketId,state:JSON.parse(JSON.stringify(calcState)),
     invalidNumbers,
     originalPhotoKeys:calcOriginalPhotoKeys.slice()
   });
@@ -276,17 +276,21 @@ function clearDraft(){
 // але так і не збережені в жодній заявці (щоб не накопичувалось "сміття"
 // при скасуванні редагування/створення заявки з уже зробленими фото).
 function cleanupUnsavedNewPhotos(){
+  if(typeof toolsClearCalculatorDraft==='function'&&toolsClearCalculatorDraft()===false)return;
   (calcState.photos||[]).forEach(key=>{
-    if(key && String(key).startsWith('idb:') && !calcOriginalPhotoKeys.includes(key)) deletePhotoKey(key);
+    if(key && String(key).startsWith('idb:') && !calcOriginalPhotoKeys.includes(key)&&
+      (typeof toolsPhotoKeyStillUsed!=='function'||!toolsPhotoKeyStillUsed(key,null))) deletePhotoKey(key);
   });
 }
 function cleanupUnsavedDraftPhotos(draft){
+  if(typeof toolsClearCalculatorDraft==='function'&&toolsClearCalculatorDraft()===false)return;
   // Старі чернетки не мають цього списку. Не видаляємо їхні фото навмання:
   // частина з них могла належати вже збереженій заявці.
   if(!Array.isArray(draft.originalPhotoKeys)) return;
   const originalKeys = draft.originalPhotoKeys;
   (draft.state.photos||[]).forEach(key=>{
-    if(key && String(key).startsWith('idb:') && !originalKeys.includes(key)) deletePhotoKey(key);
+    if(key && String(key).startsWith('idb:') && !originalKeys.includes(key)&&
+      (typeof toolsPhotoKeyStillUsed!=='function'||!toolsPhotoKeyStillUsed(key,null))) deletePhotoKey(key);
   });
 }
 
@@ -296,6 +300,14 @@ async function restoreDraftIfAny(){
   try{draft=await readTicketDraft();}catch{draftWarning();return;}
   if(!draft){try{if(localStorage.getItem(DRAFT_KEY))await clearDraft();}catch{draftWarning();}return;}
   if(!draft || !draft.state) { clearDraft(); return; }
+  if(draft.orderId!=null){
+    const n=mtOrder(draft.orderId),id=n?.pendingTicketId||n?.ticketId;
+    if(id&&tickets.some(t=>t.id===id)){
+      draft={...draft,editingTicketId:id,state:{...draft.state,id}};
+    }else if(n?.pendingTicketId===draft.editingTicketId&&n?.pendingTicketId&&!ticketsStorageDegraded){
+      draft={...draft,editingTicketId:null,state:{...draft.state,id:null}};
+    }
+  }
   const d = new Date(draft.ts);
   const ok = await openConfirmModal({title:'Відновити незбережену чернетку?',message:`Чернетка від ${formatDate(d)} ${formatTime(d)} буде відкрита для продовження роботи.`,confirmLabel:'Відновити'});
   if(!ok){
@@ -308,6 +320,11 @@ async function restoreDraftIfAny(){
   }
   editingTicketId = draft.editingTicketId ?? null;
   loadTicketIntoForm(draft.state);
+  if(draft.orderId!=null){
+    const n=mtOrder(draft.orderId);
+    if(n&&!n.done)naryadPendingCompletionId=n.id;
+    else showToast('Наряд відсутній або вже виконаний. Перевірте заявку.');
+  }
   const fields=mtDraftNumberInputs();
   const legacy=mtLegacyNumberKeys(draft.state);
   for(const item of (Array.isArray(draft.invalidNumbers)?draft.invalidNumbers:[])){
@@ -1277,7 +1294,13 @@ async function saveTicketFromForm(e){
   } else {
     const createdAtMs=Date.now();calcState.createdAtMs=createdAtMs;calcState.createdAt=new Date(createdAtMs).toISOString();
     // UUID identifies the ticket; creation/order time is stored separately above.
-    calcState.id = MTSyncEngineRuntime.uuid();
+    const order=typeof naryadPendingCompletionId!=='undefined'&&naryadPendingCompletionId!=null?mtOrder(naryadPendingCompletionId):null;
+    const nextId=order?.pendingTicketId||MTSyncEngineRuntime.uuid();
+    if(typeof naryadPendingCompletionId!=='undefined'&&naryadPendingCompletionId!=null&&
+      (tickets.some(t=>t.id===nextId)||!mtReserveOrder(naryadPendingCompletionId,nextId))){
+      showToast('Перевірте наряд і місце у сховищі. Заявку не створено.');return;
+    }
+    calcState.id = nextId;
     const newTicket = JSON.parse(JSON.stringify(calcState));
     delete newTicket._voiceDirectoryOnly;
     delete newTicket._voiceReview;
@@ -1310,6 +1333,12 @@ async function saveTicketFromForm(e){
     await deleteUnreferencedTicketPhotos([{photos:prevPhotoKeys}],deletedTickets.concat(owners));
   }
   showToast(successMessage);
+  if(savedTicketRef && naryadPendingCompletionId!=null){
+    if(!mtFinishOrder(naryadPendingCompletionId,savedTicketRef.id))showToast('Заявку записано. Статус наряду буде відновлено при запуску.');
+    naryadPendingCompletionId=null;
+    updateNaryadQueueBtn();
+  }
+
   // Clear both drafts after durable save, before waiting on the report queue.
   const cleared=await clearDraft();
   if(cleared===false)showToast('Заявку записано, але чернетку не видалено. Не зберігайте її повторно.');
@@ -1348,25 +1377,15 @@ async function saveTicketFromForm(e){
     // restores the Таблиця Д channel and sends — no Settings visit required.
     try{const ensure=globalThis.MTDispatcherReport&&globalThis.MTDispatcherReport.ensureChannel;if(typeof ensure==='function'){const p=ensure();if(p&&typeof p.catch==='function')p.catch(()=>{});}}catch(_){/* auto-resume must never break a save */}
   }
-  if(savedTicketRef && naryadPendingCompletionId){
-    const naryad = naryadQueue.find(n=>String(n.id)===String(naryadPendingCompletionId));
-    if(naryad){
-      if(!naryad.done){naryad.completedAt=Date.now();naryad.completedDay=naryadItemDate(naryad,formatDate);}
-      naryad.done = true;
-      // Зберігаємо стабільний зв'язок із щойно створеною заявкою. До цього
-      // моменту черга містила лише сирий текст наряду, тому після перезапуску
-      // застосунку без цього поля безпечно відкрити заявку на редагування було неможливо.
-      naryad.ticketId = savedTicketRef.id;
-      saveNaryadQueue();
-      updateNaryadQueueBtn();
-    }
-    naryadPendingCompletionId = null;
-  }
   if(savedTicketRef) backupTicketToTelegram(savedTicketRef); // NEW: фонова резервна копія тексту/фото в Telegram (не блокує збереження)
 
   currentTicketDate = calcState.date;
   resetCalcForm();
+  const listReturn=typeof appNavigationPeek==='function'?appNavigationPeek():null;
   appNavigationDrop('ticket-editor');
+  if(listReturn?.key==='ticket-editor'&&listReturn.state?.date===currentTicketDate&&Array.isArray(listReturn.state.tags)){
+    listReturn.restore(listReturn.state);return;
+  }
   returnAfterTicketEdit();
   renderTicketsScreen();
   }finally{
@@ -1503,10 +1522,10 @@ function mtRenderIncidentRows(){
     const text=document.createElement('div');text.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';
     text.textContent=MTTicketIncident.label(row);
     if(row.ticketIds.length){const meta=document.createElement('small');meta.style.cssText='display:block;color:var(--text-dim)';meta.textContent='Прив’язано заявок: '+row.ticketIds.length;text.append(meta);}
-    const status=document.createElement('button');status.type='button';status.className='btn btn-sm '+(row.done?'':'btn-ghost');status.style.cssText='min-height:44px;flex-shrink:0';
+    const status=document.createElement('button');status.type='button';status.className='btn btn-sm incident-state '+(row.done?'':'btn-ghost');status.style.cssText='min-height:44px;flex-shrink:0';
     status.textContent=row.done?'✅ Відновлено':'⏳ Очікує';status.setAttribute('aria-label',MTTicketIncident.label(row)+': '+status.textContent);
-    status.onclick=()=>{mtSyncIncidentEditor();calcState.massIncident.rows[index].done=!calcState.massIncident.rows[index].done;formTouchedByUser=true;mtRenderIncidentRows();};
-    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm';remove.style.minHeight='44px';remove.textContent='×';remove.setAttribute('aria-label','Від’єднати '+MTTicketIncident.label(row));
+    status.onclick=()=>{mtSyncIncidentEditor();calcState.massIncident.rows[index].done=!calcState.massIncident.rows[index].done;formTouchedByUser=true;mtRenderIncidentRows();root.querySelectorAll('.incident-state')[index]?.focus({preventScroll:true});};
+    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm incident-remove';remove.style.minHeight='44px';remove.textContent='×';remove.setAttribute('aria-label','Від’єднати '+MTTicketIncident.label(row));
     remove.onclick=async()=>{if(!await openConfirmModal({title:'Прибрати адресу?',message:'Адреса зникне тільки з цієї аварії. Пов’язані заявки не видаляються.',confirmLabel:'Прибрати'}))return;mtSyncIncidentEditor();calcState.massIncident.rows.splice(index,1);formTouchedByUser=true;mtRenderIncidentRows();mtRenderIncidentChoices();saveDraftToLocalStorage();};
     line.append(text,status,remove);root.append(line);
   });

@@ -62,7 +62,7 @@ function toolsHomeHtml(){
     <button type="button" class="btn" data-tools-view="nodes"><span class="tools-icon">📡</span>Вузли</button>
     <button type="button" class="btn" data-tools-view="map"><span class="tools-icon">🗺️</span>Карта</button>
     <button type="button" class="btn" data-tools-action="quick-diagnostics"><span class="tools-icon">🛠</span>Діагностика</button>
-    <button type="button" class="btn" data-tools-view="ping"><span class="tools-icon">📡</span>Пінг</button>
+    <button type="button" class="btn" data-tools-view="ping"><span class="tools-icon">📶</span>Пінг</button>
     <button type="button" class="btn" data-tools-view="speedtest"><span class="tools-icon">⚡</span>Speedtest</button>
     <button type="button" class="btn" data-tools-action="cable-meter"><span class="tools-icon">📏</span>Лічильник кабелю</button>
     <button type="button" class="btn" data-tools-action="houses"><span class="tools-icon">🏢</span>Будинки</button>
@@ -96,10 +96,10 @@ function toolsResumeTicketAddressInputs(){['f_city','f_street','f_house','f_apar
 function toolsSuspendTicketAddressInputs(){['f_city','f_street','f_house','f_apartment'].forEach(id=>{const input=document.getElementById(id);if(input){input.value='';input.disabled=true;}});}
 function toolsLeaveDiagnostics(){if(toolsView!=='diagnostics')return;toolsCancelSpeedTest();toolsResumeTicketAddressInputs();toolsClearDiagnosticAddress();toolsView='home';}
 function toolsResetDiagnosticAddress(){toolsClearDiagnosticAddress();renderToolsScreen('diagnostics');}
-function toolsOpenDiagnostics(context=null,returnTab='tools'){
+function toolsOpenDiagnostics(context=null,returnTab='tools',restore=null,origin='tickets'){
   if(returnTab==='tools')appNavigationPush('tools-diagnostics',()=>{toolsLeaveDiagnostics();switchTab('tools');renderToolsScreen('home');});
   else if(returnTab==='calculator')appNavigationPush('tools-diagnostics',toolsReturnToTicket);
-  else if(returnTab==='tickets')appNavigationPush('tools-diagnostics',()=>{toolsLeaveDiagnostics();switchTab('tickets');renderAddressNav();});
+  else if(returnTab==='tickets')appNavigationPush('tools-diagnostics',()=>{toolsLeaveDiagnostics();switchTab(origin);if(restore)restore();else renderAddressNav();});
   toolsDiagnosticContext=context;toolsDiagnosticResult=null;toolsDiagnosticRunAt=null;toolsDiagnosticSaved=false;toolsSpeedStatus='';toolsReturnTab=returnTab;toolsView='diagnostics';
   switchTab('tools');renderToolsScreen('diagnostics');
 }
@@ -117,15 +117,21 @@ function toolsReturnToTicket(){
   toolsLeaveDiagnostics();
   let draft=toolsCalculatorDraft;try{draft=draft||JSON.parse(localStorage.getItem(MT_TOOLS_DRAFT_KEY)||'null');}catch(_e){}
   if(!draft?.state){showToast('Чернетку заявки не знайдено');return;}
+  if(typeof appNavigationPeek==='function'&&appNavigationPeek()?.key==='tools-diagnostics')appNavigationDrop('tools-diagnostics');
+  const backToEditor=typeof appNavigationPeek==='function'&&appNavigationPeek()?.key==='ticket-editor';
   calcState=JSON.parse(JSON.stringify(draft.state));editingTicketId=draft.editingTicketId??null;calcOriginalPhotoKeys=Array.isArray(draft.originalPhotoKeys)?draft.originalPhotoKeys.slice():[];
-  fillFormFromState();document.getElementById('saveTicketBtn').textContent=editingTicketId?'Оновити заявку':'Зберегти заявку';document.getElementById('cancelEditBtn').classList.toggle('hidden',!editingTicketId);
+  fillFormFromState();document.getElementById('saveTicketBtn').textContent=editingTicketId?'Оновити заявку':'Зберегти заявку';document.getElementById('cancelEditBtn').classList.toggle('hidden',!editingTicketId&&!backToEditor);
   switchTab('calculator');showToast('Чернетку заявки відновлено');
 }
-function toolsClearCalculatorDraft(){toolsCalculatorDraft=null;try{localStorage.removeItem(MT_TOOLS_DRAFT_KEY);}catch(_e){}}
-function openToolsDiagnosticsFromProfile(ids=[]){
+function toolsClearCalculatorDraft(){
+  toolsCalculatorDraft=null;
+  try{localStorage.removeItem(MT_TOOLS_DRAFT_KEY);return true;}
+  catch(_e){showToast('Не вдалося прибрати чернетку діагностики. Фото залишено.');return false;}
+}
+function openToolsDiagnosticsFromProfile(ids=[],restore=null,origin='tickets'){
   const list=tickets.filter(ticket=>ids.some(id=>String(id)===String(ticket.id)));
   if(!list.length){showToast('Профіль не знайдено');return;}
-  toolsOpenDiagnostics({...MTToolsCore.profileFromTickets(list),ticketId:String(list[0].id)},'tickets');
+  toolsOpenDiagnostics({...MTToolsCore.profileFromTickets(list),ticketId:String(list[0].id)},'tickets',restore,origin);
 }
 
 function toolsMapHtml(objects=mtCompassMapObjects(tickets,toolsNetworkPoints,settings.homePassports,settings.addressBook)){
@@ -198,16 +204,15 @@ function toolsExportOfflineArea(id){
 function toolsOpenProfileById(profileId){
   const profile=MTToolsCore.listProfiles(tickets).find(item=>item.id===profileId);
   if(!profile){showToast('Профіль не знайдено');return;}
-  toolsMapReturnContext={profileId};appNavigationPush('map-profile',()=>{toolsMapReturnContext=null;closeModal();toolsView='map';switchTab('tools');renderToolsScreen('map');});
+  toolsMapReturnContext={profileId};appNavigationPush('map-profile',()=>{toolsMapReturnContext=null;closeModal();toolsView='map';switchTab('tools');});
   addrNavState={level:'tickets',city:profile.city,street:profile.street,house:profile.house||'(без номера)',apartment:profile.apartment||'(без кв.)'};
   addrNavSearchQuery='';switchTab('tickets');renderAddressNav();
 }
 function toolsMapReturnButtonHtml(){return toolsMapReturnContext?appBackButtonHtml('Назад до карти'):'';}
 function toolsClearMapReturnContext(){toolsMapReturnContext=null;}
-function toolsReturnFromProfileToMap(){if(!appNavigationBack()){closeModal();toolsMapReturnContext=null;toolsView='map';switchTab('tools');renderToolsScreen('map');}}
 function toolsOpenMapObject(item){
   if(!item)return;
-  if(item.kind==='network'){toolsSelectedNetworkPointId=String(item.id);toolsHighlightNetworkPointInList(item.id);appNavigationPush('map-network-point',()=>{closeModal();toolsView='map';switchTab('tools');renderToolsScreen('map');});toolsShowNetworkPoint(item.id);return;}
+  if(item.kind==='network'){toolsSelectedNetworkPointId=String(item.id);toolsHighlightNetworkPointInList(item.id);appNavigationPush('map-network-point',()=>{closeModal();toolsView='map';switchTab('tools');});toolsShowNetworkPoint(item.id);return;}
   if(item.passport){openHomePassport(item,false,()=>{closeModal();toolsView='map';switchTab('tools');},'apartments');return;}
   if(item.profiles.length===1){toolsOpenProfileById(item.profiles[0].id);return;}
   openModal('Відомі квартири',item.profiles.map(profile=>`<button type="button" class="btn btn-block tools-map-profile" data-profile-id="${escapeHtml(profile.id)}" style="margin-bottom:8px;">${escapeHtml(profile.apartment?`кв. ${profile.apartment}`:profile.address)}</button>`).join(''),{onOpen:root=>root.addEventListener('click',event=>{const button=event.target.closest('.tools-map-profile');if(button){closeModal();toolsOpenProfileById(button.dataset.profileId);}})});
@@ -278,7 +283,7 @@ function toolsLinkNetworkPointToTicket(id){
 function toolsShowNetworkPointOnMap(point,returnToLinking=false){
   if(!point)return false;
   if(returnToLinking){const state=toolsCaptureTicketLinkContext();appNavigationDrop('ticket-network-preview');appNavigationPush('ticket-network-map',()=>toolsOpenTicketNetworkPointPicker(state),state);}
-  closeModal();toolsView='map';toolsSelectedNetworkPointId=String(point.id);switchTab('tools');renderToolsScreen('map');requestAnimationFrame(()=>requestAnimationFrame(()=>{MTToolsMap.focusPoint(point,18);toolsHighlightNetworkPointInList(point.id);document.getElementById('toolsLeafletMap')?.scrollIntoView({behavior:'smooth',block:'center'});}));return true;
+  closeModal();toolsView='map';toolsSelectedNetworkPointId=String(point.id);switchTab('tools');requestAnimationFrame(()=>requestAnimationFrame(()=>{MTToolsMap.focusPoint(point,18);toolsHighlightNetworkPointInList(point.id);document.getElementById('toolsLeafletMap')?.scrollIntoView({behavior:'smooth',block:'center'});}));return true;
 }
 function toolsTicketNetworkPointPreviewHtml(point){
   const view=MTToolsCore.networkPointPreviewData(point),rows=[['Тип об’єкта',view.type],['Назва',view.name],['Ідентифікатор',view.id],['Коротка позначка',view.label],['Повна адреса',view.address],['Місто',view.city],['Вулиця',view.street],['Будинок / орієнтир',view.house],['Координати',view.coordinates]];
@@ -384,7 +389,7 @@ function toolsOpenTicketNetworkPointPicker(context=null){
   openModal('Прив’язати об’єкт',`<button type="button" class="btn btn-accent btn-block" id="ticketNetworkPointCreateBtn" style="margin-bottom:10px;">➕ Створити об’єкт</button><div class="field"><input type="search" role="searchbox" name="mt-internal-point-link-search" inputmode="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" id="ticketNetworkPointSearch" value="${escapeHtml(toolsTicketLinkContext.query||'')}" placeholder="Тип, місто, вулиця, адреса або примітка"></div><div id="ticketNetworkPointChoices" class="tools-network-point-choices"></div>`,{onClose:()=>{toolsTicketLinkContext=null;appNavigationDropPrefix('ticket-network-');closeModal();},onOpen:()=>{const input=document.getElementById('ticketNetworkPointSearch'),root=document.getElementById('ticketNetworkPointChoices'),render=()=>{const list=MTToolsCore.sortNewestFirst(MTToolsCore.searchNetworkPoints(toolsNetworkPoints,input.value)).sort((a,b)=>rank(b)-rank(a)).slice(0,150);root.innerHTML=list.map(point=>{const meta=MTToolsCore.networkPointPickerMeta(point);return `<div class="ticket-network-choice-row" data-point-row="${escapeHtml(point.id)}"><button type="button" class="btn ticket-network-choice" data-point-id="${escapeHtml(point.id)}"><span class="ticket-network-choice-copy"><span>${escapeHtml(point.type)} · ${escapeHtml(MTToolsCore.networkPointAddress(point)||point.name||point.id)}</span>${meta?`<small>${escapeHtml(meta)}</small>`:''}</span>${calcState.networkPointIds?.includes(String(point.id))?'<span>✅</span>':''}</button><button type="button" class="btn ticket-network-preview" data-point-id="${escapeHtml(point.id)}" aria-label="Переглянути деталі ${escapeHtml(point.name||point.type||point.id)}" title="Деталі">👁</button></div>`;}).join('')||'<div class="card">Нічого не знайдено.</div>';root.querySelectorAll('.ticket-network-choice').forEach(button=>button.onclick=()=>toolsLinkNetworkPointToTicket(button.dataset.pointId));root.querySelectorAll('.ticket-network-preview').forEach(button=>button.onclick=()=>toolsOpenTicketNetworkPointPreview(button.dataset.pointId));requestAnimationFrame(()=>{root.scrollTop=Number(toolsTicketLinkContext?.scrollTop)||0;const selected=toolsTicketLinkContext?.newPointId&&[...root.querySelectorAll('[data-point-row]')].find(row=>row.dataset.pointRow===String(toolsTicketLinkContext.newPointId));selected?.classList.add('selected');selected?.scrollIntoView({block:'nearest'});});};input.oninput=()=>{toolsTicketLinkContext.query=input.value;toolsTicketLinkContext.scrollTop=0;render();};document.getElementById('ticketNetworkPointCreateBtn').onclick=toolsStartTicketNetworkPointCreation;render();}});
 }
 function toolsStartTicketNetworkPointCreation(){
-  const context=toolsCaptureTicketLinkContext();toolsLinkCreationContext=context;closeModal();appNavigationPush('ticket-network-create',()=>{toolsLinkCreationContext=null;toolsOpenTicketNetworkPointPicker(context);},context);toolsView='map';switchTab('tools');renderToolsScreen('map');requestAnimationFrame(()=>toolsStartMapAddMode());
+  const context=toolsCaptureTicketLinkContext();toolsLinkCreationContext=context;closeModal();appNavigationPush('ticket-network-create',()=>{toolsLinkCreationContext=null;toolsOpenTicketNetworkPointPicker(context);},context);toolsView='map';switchTab('tools');requestAnimationFrame(()=>toolsStartMapAddMode());
 }
 function toolsReturnToTicketLinking(newPointId=''){
   const context=appNavigationState(toolsLinkCreationContext||toolsTicketLinkContext||{});context.newPointId=String(newPointId||'');toolsLinkCreationContext=null;appNavigationDrop('ticket-network-create');switchTab('calculator');toolsOpenTicketNetworkPointPicker(context);

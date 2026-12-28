@@ -88,10 +88,10 @@ function shareMultiCleanup(items){
 
 function shareMultiClose(items){
   shareMultiCleanup(items);
-  closeModal();
+  if(items?.returnToProfile)items.returnToProfile();else closeModal();
 }
 
-async function openTicketSharePicker(text, ticket){
+async function openTicketSharePicker(text, ticket,restore=null){
   text = dispatcherForwardText(text);
   if(!text){ showToast('Немає що надсилати'); return; }
   if(typeof navigator.share !== 'function'){
@@ -106,6 +106,7 @@ async function openTicketSharePicker(text, ticket){
     return;
   }
 
+  if(restore)items.returnToProfile=restore;
   const rows = items.map((item, i)=>`
     <label style="display:flex; align-items:center; gap:12px; padding:10px; border:1px solid var(--border); border-radius:12px; margin-bottom:8px; background:var(--surface-2); cursor:pointer;">
       <input type="checkbox" class="share-photo-choice" data-i="${i}" checked style="width:22px; height:22px; flex:0 0 auto;">
@@ -207,10 +208,10 @@ async function openTicketSharePicker(text, ticket){
   });
 }
 
-async function shareTicket(id){
+async function shareTicket(id,restore=null){
   const ticket = tickets.find(x=>String(x.id)===String(id));
   if(!ticket) return;
-  await openTicketSharePicker(dispatcherForwardText(ticket.content), ticket);
+  await openTicketSharePicker(dispatcherForwardText(ticket.content), ticket,restore);
 }
 
 async function copyTicketText(){

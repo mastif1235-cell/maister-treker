@@ -2,42 +2,290 @@
 /* ---- Пасивний рендеринг навігатора адресів і профілю абонента ----
    Будує дані та HTML без обробників, мережі або зміни стану. */
 
+// Mass incidents are references in history, never separate bills or subscriber records.
+function addrHistoryKey(value){
+  return String(value??'').normalize('NFC').trim().toLocaleLowerCase('uk')
+    .replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+}
+// A passport belongs to a house, never to an individual subscriber/ticket.
+const MT_HOME_PASSPORT_FIELDS=[
+  ['entrances','Під’їзди','Наприклад, 1-й під’їзд з двору, 2-й з вулиці',500],
+  ['access','Ключі та доступ','У кого ключі від підвалу, горища, технічного поверху; по під’їздах',500],
+  ['point','Розташування обладнання','Муфта, бокс, вузол, поверх або під’їзд',500],
+  ['entry','Ввід та маршрут кабелю','Де заходить оптика, шахта, стояк, маршрут',500],
+  ['note','Примітки майстра','Що важливо знати при наступному виїзді',1000]
+];
+const mtHomePassportAddress=value=>{
+  const fields=['city','street','house'];
+  if(!value||!fields.every(k=>typeof value[k]==='string'&&value[k].trim()&&value[k].length<=240))return null;
+  const address=Object.fromEntries(fields.map(k=>[k,value[k].trim()]));
+  return address.house==='(без номера)'?null:address;
+};
+const mtHomePassportKey=address=>JSON.stringify(['city','street','house'].map(k=>addrHistoryKey(address[k])));
+function mtHomePassportRows(value){
+  if(value===undefined)return [];
+  if(!Array.isArray(value)||value.length>5000)throw Error('INVALID_HOME_PASSPORTS');
+  const keys=new Set();
+  return value.map(row=>{
+    const address=mtHomePassportAddress(row);
+    if(!address||typeof row.updatedAt!=='string')throw Error('INVALID_HOME_PASSPORT');
+    const key=mtHomePassportKey(address);
+    if(keys.has(key))throw Error('DUPLICATE_HOME_PASSPORT');
+    keys.add(key);
+    const clean={...address,updatedAt:row.updatedAt};
+    if(row.geoLat!=null||row.geoLng!=null){
+      if(typeof row.geoLat!=='number'||typeof row.geoLng!=='number'||!Number.isFinite(row.geoLat)||!Number.isFinite(row.geoLng)||Math.abs(row.geoLat)>90||Math.abs(row.geoLng)>180)throw Error('INVALID_HOME_GEO');
+      clean.geoLat=row.geoLat;clean.geoLng=row.geoLng;
+    }
+    if(row.photoKeys!==undefined){
+      if(!Array.isArray(row.photoKeys)||row.photoKeys.length>6||new Set(row.photoKeys).size!==row.photoKeys.length||row.photoKeys.some(key=>typeof key!=='string'||!/^idb:[a-zA-Z0-9_-]{1,120}$/.test(key)))throw Error('INVALID_HOME_PHOTOS');
+      clean.photoKeys=row.photoKeys.slice();
+    }
+    for(const [id,,,max] of MT_HOME_PASSPORT_FIELDS){
+      if(typeof row[id]!=='string'||row[id].length>max)throw Error('INVALID_HOME_PASSPORT_FIELD');
+      clean[id]=row[id];
+    }
+    return clean;
+  });
+}
+function mtHomePassportLookup(address,rows,book){
+  const valid=mtHomePassportAddress(address);
+  if(!valid)return {row:null,index:-1};
+  const exact=rows.findIndex(row=>mtHomePassportKey(row)===mtHomePassportKey(valid));
+  const fallback=()=>exact>=0?{row:rows[exact],index:exact}:{row:null,index:-1};
+  // Only explicit, uniquely resolved directory aliases may share a passport.
+  const resolve=a=>globalThis.MTTicketAddressLink?.linkResolution(book,a.city,a.street);
+  try{
+    const target=resolve(valid);
+    if(!target?.cityId||!target.streetId)return fallback();
+    const candidates=rows.map((row,index)=>({row,index})).filter(({row})=>{
+      const match=resolve(row);
+      return match?.cityId===target.cityId&&match?.streetId===target.streetId&&addrHistoryKey(row.house)===addrHistoryKey(valid.house);
+    });
+    if(candidates.length>1)return {row:null,index:-1,ambiguous:true};
+    return candidates[0]||fallback();
+  }catch(_e){return fallback();}
+}
+// Derive houses from at least one explicitly recorded apartment; deduplicate repeated tickets.
+function mtHomeIdentity(address,book,resolveStreet){
+  const valid=mtHomePassportAddress(address);
+  if(!valid)return null;
+  const link=resolveStreet?resolveStreet(valid):globalThis.MTTicketAddressLink?.linkResolution(book,valid.city,valid.street);
+  return link?.cityId&&link?.streetId?JSON.stringify([link.cityId,link.streetId,addrHistoryKey(valid.house)]):mtHomePassportKey(valid);
+}
+function mtHomeDirectoryRows(source,passports,book,identity=a=>mtHomeIdentity(a,book)){
+  const grouped=new Map(),identities=new Map();
+  const ensure=address=>{
+    const valid=mtHomePassportAddress(address);
+    if(!valid)return null;
+    const folded=mtHomePassportKey(valid);
+    if(!identities.has(folded))identities.set(folded,identity(valid));
+    const key=identities.get(folded);
+    if(!key)return null;
+    if(!grouped.has(key))grouped.set(key,{address:valid,apartments:new Map(),saved:false});
+    return grouped.get(key);
+  };
+  function add(address,ticket,ordinary){
+    const apt=String(address.apartment||'').trim();
+    if(!apt||apt==='(без кв.)'){
+      if(ordinary){const g=ensure(address);if(g)g.unassigned=true;}
+      return;
+    }
+    const group=ensure(address);if(!group)return;
+    const key=addrHistoryKey(apt);
+    if(!group.apartments.has(key))group.apartments.set(key,{address:{...mtHomePassportAddress(address),apartment:apt},name:'',connected:false,latest:null,ordinary:false});
+    const value=group.apartments.get(key);
+    if(ordinary&&(!value.ordinary||ticketSortKey(ticket)>ticketSortKey(value.latest))){
+      value.address={...mtHomePassportAddress(address),apartment:apt};value.latest=ticket;value.name=ticket.clientName||'';value.ordinary=true;
+    }
+    if(ordinary&&ticket.type==='Підключення')value.connected=true;
+  }
+  for(const ticket of source||[]){
+    if(ticket.nodeWorkPointId)continue;
+    if(globalThis.MTTicketIncident?.is(ticket))addrIncidentRows(ticket).forEach(row=>add(row,ticket,false));
+    else add(ticket,ticket,true);
+  }
+  for(const row of passports||[]){const group=ensure(row);if(group)group.saved=true;}
+  return [...grouped.values()].filter(group=>group.saved||group.apartments.size>=1).map(group=>({...group,apartments:[...group.apartments.values(),...(group.unassigned?[{address:{...group.address,apartment:'(без кв.)'},unassigned:true}]:[])].sort((a,b)=>a.address.apartment.localeCompare(b.address.apartment,'uk',{numeric:true}))}));
+}
+// The map is a view of the directory: one building, independent of ticket count.
+function mtCompassMapObjects(source,networkPoints,passports,book){
+  const core=globalThis.MTToolsCore,raw=core.mapObjects(source,networkPoints);
+  let saved=[];try{saved=mtHomePassportRows(passports);}catch(_error){}
+  // Per render only. A second canonical match deliberately poisons that bucket.
+  const streets=new Map(),index=new Map(),exact=new Map();
+  const resolveStreet=a=>{
+    const key=JSON.stringify([a.city,a.street]);
+    if(!streets.has(key))streets.set(key,globalThis.MTTicketAddressLink?.linkResolution(book,a.city,a.street));
+    return streets.get(key);
+  };
+  const identity=a=>mtHomeIdentity(a,book,resolveStreet);
+  for(const row of saved){
+    const id=identity(row);
+    exact.set(mtHomePassportKey(row),row);
+    index.set(id,index.has(id)?{ambiguous:true}:{row});
+  }
+  const houses=mtHomeDirectoryRows(source,saved,book,identity),byId=new Map(houses.map(h=>[identity(h.address),h]));
+  const positions=new Map(),identities=new Map();
+  for(const ticket of source||[]){
+    if(ticket.nodeWorkPointId||globalThis.MTTicketIncident?.is(ticket))continue;
+    const valid=mtHomePassportAddress(ticket);if(!valid)continue;
+    const folded=mtHomePassportKey(valid);
+    if(!identities.has(folded))identities.set(folded,identity(valid));
+    const id=identities.get(folded);if(!byId.has(id))continue;
+    if(!positions.has(id))positions.set(id,[]);positions.get(id).push(ticket);
+  }
+  const result=raw.filter(item=>item.kind!=='home'||!byId.has(identity(item)));
+  for(const [id,house] of byId){
+    const match=index.get(id)||{row:exact.get(mtHomePassportKey(house.address))};
+    const explicit=!match.ambiguous&&match.row?core.explicitCoordinates(match.row):null;
+    const newest=core.latestPosition(positions.get(id)||[]);
+    const point=explicit||(newest&&(core.explicitCoordinates(newest)||core.parseCoordinates(newest.geoLink)));
+    if(!point)continue;
+    result.push({kind:'home',id,category:'apartment',...house.address,...point,name:core.addressLabel(house.address),passport:true,profiles:house.apartments.map(a=>({id:core.profileId(a.address),address:core.addressLabel(a.address),apartment:a.address.apartment}))});
+  }
+  return result;
+}
+function mtHomePhotoOwnerRecords(value){
+  try{return mtHomePassportRows(value).filter(row=>row.photoKeys?.length).map(row=>({photos:row.photoKeys}));}catch(_error){return [];}
+}
+function mtHomeDirectory(){
+  try{return mtHomeDirectoryRows(tickets,mtHomePassportRows(settings.homePassports),settings.addressBook);}
+  catch(_e){return mtHomeDirectoryRows(tickets,[],settings.addressBook);}
+}
+// Canonical labels only for uniquely resolved address-book entries. Never create or rewrite cities/streets.
+function mtHomeDirectoryNavRows(rows,book){
+  return rows.map(item=>{
+    const {address}=item,link=globalThis.MTTicketAddressLink?.linkResolution(book,address.city,address.street);
+    const city=link?.cityId&&book?.cities?.find(c=>c.id===link.cityId);
+    const street=link?.streetId&&book?.streets?.find(x=>x.id===link.streetId);
+    return {...item,cityKey:city?'id:'+city.id:'text:'+addrHistoryKey(address.city),
+      streetKey:street?'id:'+street.id:'text:'+addrHistoryKey(address.street),
+      cityLabel:city?.name||address.city,streetLabel:street?.name||address.street};
+  }).sort((a,b)=>[a.cityLabel,a.streetLabel,a.address.house].join(' ').localeCompare([b.cityLabel,b.streetLabel,b.address.house].join(' '),'uk',{numeric:true}));
+}
+function mtHomeDirectoryEntry(address){
+  const valid=mtHomePassportAddress(address);
+  if(!valid)return null;
+  const key=mtHomeIdentity(valid,settings.addressBook);
+  return mtHomeDirectory().find(row=>mtHomeIdentity(row.address,settings.addressBook)===key)||null;
+}
+function mtHomePassportEligible(address){
+  if(!mtHomePassportAddress(address))return false;
+  try{return !!mtHomeDirectoryEntry(address);}catch(_e){return false;}
+}
+// Never guess between conflicting positions or copy coordinates across different houses.
+function mtHomeGeoPrefill(address,source=tickets,passports=settings.homePassports,book=settings.addressBook){
+  const apt=addrHistoryKey(address?.apartment);
+  const key=mtHomeIdentity(address,book);
+  if(!key||!apt||apt==='(без кв.)'||!globalThis.MTToolsCore)return null;
+  const core=globalThis.MTToolsCore,coords=t=>core.explicitCoordinates(t)||core.parseCoordinates(t?.geoLink);
+  const related=(source||[]).filter(t=>!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t)&&mtHomeIdentity(t,book)===key);
+  const own=core.latestPosition(related.filter(t=>addrHistoryKey(t.apartment)===apt&&t.geoSource!=='house'));
+  const make=(point,origin)=>({geoLat:point.lat,geoLng:point.lng,geoLink:core.googleMapsUrl(point),geoSource:origin,geoRecordedAt:null,geoAccuracy:null});
+  if(own)return make(coords(own),'house');
+  try{
+    const row=mtHomePassportLookup(address,mtHomePassportRows(passports),book).row;
+    if(row&&coords(row))return make(coords(row),'house');
+  }catch(_e){return null;}
+  const unique=new Map();
+  for(const t of related){
+    if(!addrHistoryKey(t.apartment)||t.geoSource==='house')continue;
+    const point=coords(t);
+    if(point)unique.set(point.lat.toFixed(5)+','+point.lng.toFixed(5),point);
+  }
+  return unique.size===1?make(unique.values().next().value,'house'):null;
+}
+function mtCompassHouseIcon(apartmentBuilding){return apartmentBuilding?'🏢':'🏠';}
+function mtHomePassportButtonHtml(address){
+  const valid=mtHomePassportAddress(address);
+  if(!valid||!mtHomePassportEligible(address))return '';
+  let saved=false;
+  try{saved=!!mtHomePassportLookup(valid,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),typeof settings==='undefined'?null:settings.addressBook).row;}catch(_e){}
+  return `<button type="button" class="btn btn-block home-passport-btn" data-house-passport="${escapeHtml(JSON.stringify({...valid,apartment:address.apartment||''}))}"><span>🏢 Паспорт будинку</span><small>${saved?'Є дані':'Додати'}</small><span aria-hidden="true">›</span></button>`;
+}
+function addrIncidentRows(ticket){
+  if(!globalThis.MTTicketIncident?.is(ticket))return [];
+  const incident=MTTicketIncident.normalize(ticket.massIncident);
+  if(!incident.city)return [];
+  return incident.rows.map(row=>({city:incident.city,street:row.street,house:row.house,apartment:row.apartment}));
+}
 function buildAddressTree(order){
-  const tree = new Map(); // city -> Map(street -> Set(house))
-  tickets.forEach((t,index)=>{
-    const city = (t.city||'').trim();
-    const street = (t.street||'').trim();
+  const tree=new Map();
+  function add(city,street,house,index){
+    if(!city||!street)return;
     if(order){
-      if(order.level==='city')order.latest.set(city,index);
+      if(order.level==='city')order.latest.set(city,Math.max(order.latest.get(city)??-1,index));
       if(city===order.city){
-        if(order.level==='street')order.latest.set(street,index);
-        if(order.level==='house'&&street===order.street)order.latest.set((t.house||'').trim()||'(без номера)',index);
+        if(order.level==='street')order.latest.set(street,Math.max(order.latest.get(street)??-1,index));
+        if(order.level==='house'&&street===order.street)order.latest.set(house,Math.max(order.latest.get(house)??-1,index));
       }
     }
-    if(!city || !street) return;
-    if(!tree.has(city)) tree.set(city, new Map());
-    const streetsMap = tree.get(city);
-    if(!streetsMap.has(street)) streetsMap.set(street, new Set());
-    streetsMap.get(street).add((t.house||'').trim() || '(без номера)');
+    if(!tree.has(city))tree.set(city,new Map());
+    const streets=tree.get(city);
+    if(!streets.has(street))streets.set(street,new Set());
+    streets.get(street).add(house);
+  }
+  // Keep existing ordinary address spelling and grouping. Add incident-only
+  // addresses in a second pass, preferring unambiguous existing labels.
+  tickets.forEach((t,i)=>{
+    if(!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t))add((t.city||'').trim(),(t.street||'').trim(),(t.house||'').trim()||'(без номера)',i);
   });
+  const existing=(values,label)=>{
+    if(values.has(label))return label;
+    const matches=[...values.keys()].filter(v=>addrHistoryKey(v)===addrHistoryKey(label));
+    return matches.length===1?matches[0]:label;
+  };
+  tickets.forEach((t,i)=>addrIncidentRows(t).forEach(row=>{
+    const city=existing(tree,row.city),streets=tree.get(city)||new Map(),street=existing(streets,row.street);
+    const house=existing(streets.get(street)||new Set(),row.house);
+    add(city,street,house,i);
+  }));
+  // Keep a saved house reachable even if its last historical ticket was deleted.
+  try{
+    for(const row of mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports)){
+      const city=existing(tree,row.city),streets=tree.get(city)||new Map(),street=existing(streets,row.street);
+      add(city,street,existing(streets.get(street)||new Set(),row.house),-1);
+    }
+  }catch(_e){} // Invalid imports must not block the ordinary address navigator.
   return tree;
 }
 
 function getApartmentGroupsForHouse(city, street, house){
-  const list = tickets.filter(t=>
-    (t.city||'').trim()===city &&
-    (t.street||'').trim()===street &&
-    ((t.house||'').trim() || '(без номера)')===house
-  );
-  const groups = new Map(); // apartmentKey -> [tickets]
-  list.forEach(t=>{
-    const key = ticketApartmentKey(t);
-    if(!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(t);
+  const groups=new Map();
+  const seen=new Map();
+  function add(key,t){
+    if(!groups.has(key)){groups.set(key,[]);seen.set(key,new Set());}
+    // Legacy records may have no ID: never collapse distinct records into "undefined".
+    const id=t.id==null||t.id===''?t:String(t.id);
+    if(!seen.get(key).has(id)){groups.get(key).push(t);seen.get(key).add(id);}
+  }
+  tickets.forEach(t=>{
+    if(t.nodeWorkPointId||globalThis.MTTicketIncident?.is(t))return;
+    if((t.city||'').trim()===city&&(t.street||'').trim()===street&&((t.house||'').trim()||'(без номера)')===house)
+      add(ticketApartmentKey(t),t);
   });
+  const matchAddress=row=>addrHistoryKey(row.city)===addrHistoryKey(city)&&addrHistoryKey(row.street)===addrHistoryKey(street)&&addrHistoryKey(row.house)===addrHistoryKey(house);
+  tickets.forEach(t=>addrIncidentRows(t).filter(matchAddress).forEach(row=>{
+    const key=ticketApartmentKey(row);
+    const matching=[...groups.keys()].filter(k=>addrHistoryKey(k)===addrHistoryKey(key));
+    add(groups.has(key)?key:matching.length===1?matching[0]:key,t);
+  }));
   return groups;
 }
 
+function mtHomeApartmentTickets(address){
+  const book=settings.addressBook,id=mtHomeIdentity(address,book),apt=addrHistoryKey(address.apartment),seen=new Set();
+  if(!id||!apt)return [];
+  const same=a=>mtHomeIdentity(a,book)===id&&(addrHistoryKey(a.apartment)||'(без кв.)')===apt;
+  return tickets.filter(t=>{
+    if(t.nodeWorkPointId)return false;
+    const match=globalThis.MTTicketIncident?.is(t)?addrIncidentRows(t).some(same):same(t);
+    if(!match)return false;
+    const key=t.id==null||t.id===''?t:String(t.id);
+    if(seen.has(key))return false;seen.add(key);return true;
+  });
+}
 function addrNavBreadcrumbHtml(){
   const crumbs = [`<span class="chip addr-nav-crumb" data-crumb="city" style="cursor:pointer;">🧭 Усі міста</span>`];
   if(addrNavState.city) crumbs.push(`<span class="chip addr-nav-crumb" data-crumb="street" style="cursor:pointer;">${escapeHtml(addrNavState.city)}</span>`);
@@ -57,7 +305,7 @@ function addrNavTitle(){
 }
 
 function addrProfileSummaryButtonHtml(list, addrLabel, dataAttrs){
-  const named = list.filter(t=>t.clientName || t.phone);
+  const named = list.filter(t=>!globalThis.MTTicketIncident?.is(t)&&(t.clientName || t.phone));
   const primary = named[0] || null;
   const name = primary && primary.clientName ? primary.clientName : 'Ім’я невідоме';
   const phone = primary && primary.phone ? primary.phone : '';
@@ -72,11 +320,12 @@ function addrProfileSummaryButtonHtml(list, addrLabel, dataAttrs){
     </button>`;
 }
 
-function addrAbonentProfileHtml(list, keySuffix=''){
+function addrAbonentProfileHtml(history, keySuffix='', ticketCardsHtml='', address={}){
+  const list=history.filter(t=>!globalThis.MTTicketIncident?.is(t));
   // NEW: шапка тепер завжди показується (адреса й кількість заявок відомі
   // завжди) — раніше вона повністю зникала, якщо жодна заявка ще не мала
   // заповненого ПІБ/телефону, що і виглядало як "профіль десь загубився".
-  const named = list.filter(t=>t.clientName || t.phone); // list вже відсортовано від новіших до старіших
+  const named = list.filter(t=>!globalThis.MTTicketIncident?.is(t)&&(t.clientName || t.phone)); // list вже відсортовано від новіших до старіших
   const primary = named[0] || null;
   const seen = primary ? new Set([`${primary.clientName||''}|${primary.phone||''}`]) : new Set();
   const others = [];
@@ -86,7 +335,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
   });
   // NEW: повна адреса — першим рядком у профілі, крупніше за ПІБ (адреса тут
   // головний орієнтир, ПІБ — другорядний підпис)
-  const first = list[0] || {};
+  const first = list[0] || address;
   const addrLine = [first.city, first.street, first.house ? `${first.house}` : '', first.apartment ? `кв. ${first.apartment}` : ''].filter(Boolean).join(', ');
   // NEW: фото абонента — не зберігаємо його додатково на телефоні "про
   // всяк випадок": кнопка підвантажує знімки лише за запитом (з локального
@@ -123,9 +372,10 @@ function addrAbonentProfileHtml(list, keySuffix=''){
   // NEW: додаткові телефони абонента (окрім основного) — рівня профілю, як
   // і решта полів; беремо з найсвіжішої заявки, де вони вказані.
   const extraPhonesTicket = list.find(t=>t.extraPhones && t.extraPhones.length);
-  const extraPhonesHtml = (extraPhonesTicket && extraPhonesTicket.extraPhones.length)
-    ? `<div style="margin-bottom:4px;">${extraPhonesTicket.extraPhones.map(p=>`<a href="tel:${escapeHtml(p)}" style="display:inline-block; margin-right:12px; color:var(--accent); text-decoration:none;">📞 ${escapeHtml(p)}</a>`).join('')}</div>`
-    : '';
+  const phones = [primary?.phone, ...(extraPhonesTicket?.extraPhones || [])].filter(Boolean);
+  const phonesHtml = phones.length
+    ? `<div class="abonent-phones">${phones.map(p=>`<a href="tel:${escapeHtml(p)}" class="abonent-phone">📞 ${escapeHtml(p)}</a>`).join('')}</div>`
+    : '<div class="abonent-name">📞 телефон не вказано</div>';
   // NEW: примітка про абонента (не про конкретний візит — та примітка
   // (masterNote) лишається в кожній заявці окремо) — теж рівня профілю.
   // Тепер має власну кнопку редагування — не треба заходити в повне
@@ -138,7 +388,7 @@ function addrAbonentProfileHtml(list, keySuffix=''){
         <span style="white-space:pre-wrap;">📝 ${escapeHtml(noteVal)}</span>
         <button type="button" class="btn btn-sm abonent-note-edit-btn" data-ids="${noteIdsJson}" data-note="${escapeHtml(noteVal)}" title="Редагувати примітку" style="flex-shrink:0;">✏️</button>
       </div>`
-    : `<button type="button" class="btn btn-sm abonent-note-edit-btn" data-ids="${noteIdsJson}" data-note="" style="margin-top:8px;">📝 Додати примітку</button>`;
+    : `<button type="button" class="btn btn-sm abonent-note-edit-btn abonent-note-add" data-ids="${noteIdsJson}" data-note="">📝 Додати примітку</button>`;
   // NEW: кнопки "Договір" і "Перейти" (геолокація) тепер тут, на рівні
   // профілю — а не дублюються в кожній картці заявки нижче
   const mapPointTicket=globalThis.MTToolsCore?.latestPosition?.(list);
@@ -147,21 +397,21 @@ function addrAbonentProfileHtml(list, keySuffix=''){
   // додати/виправити прямо з профілю — застосовується одразу до ВСІХ
   // заявок за цією адресою, як і решта полів профілю.
   const geoIdsJson = escapeHtml(JSON.stringify(list.map(t=>t.id)));
-  const geoEditBtnHtml = `<button type="button" class="btn btn-sm abonent-geo-edit-btn" data-ids="${geoIdsJson}" data-geo-link="${escapeHtml(geoTicket ? geoTicket.geoLink : '')}" title="${geoTicket ? 'Редагувати посилання Google Maps' : 'Додати геолокацію'}" style="${geoTicket ? '' : 'flex:1;'}">${geoTicket ? '✏️ Посилання' : '📍 Додати геолокацію'}</button>`;
-  const mapPointBtnHtml = `<button type="button" class="btn btn-sm abonent-map-point-btn" data-ids="${geoIdsJson}" style="flex:1;">${mapPointTicket?'📍 На карті / Уточнити':'📍 Додати / Уточнити точку'}</button>`;
+  const geoEditBtnHtml = `<button type="button" class="btn btn-sm abonent-geo-edit-btn" data-ids="${geoIdsJson}" data-geo-link="${escapeHtml(geoTicket ? geoTicket.geoLink : '')}" title="${geoTicket ? 'Редагувати посилання Google Maps' : 'Додати геолокацію'}" >${geoTicket ? '✏️ Посилання' : '📍 Додати геолокацію'}</button>`;
+  const mapPointBtnHtml = `<button type="button" class="btn btn-sm abonent-map-point-btn" data-ids="${geoIdsJson}" title="Вибрати або уточнити точку на карті">${mapPointTicket?'📍 На карті':'📍 Додати точку'}</button>`;
   const actionBtnsHtml = `
-    <div class="row wrap" style="gap:8px; margin-top:8px;">
+    <div class="abonent-action-grid">
       <!-- NEW: раніше кнопка "Договір" з'являлась лише за наявності номера
            договору — але showDogovor() і так коректно показує картку/QR і
            без нього (просто без рядка "№ ..."). Якщо номер невідомий (лише
            логін/пароль від диспетчера, без офіційного номера) — кнопка
            тепер теж доступна, щоб абонент міг відсканувати ті ж дані. -->
-      ${acctTicket ? `<button type="button" class="btn btn-sm contract-ticket-btn" data-id="${acctTicket.id}" style="flex:1;">📜 Договір</button>` : ''}
-      ${geoTicket ? `<a href="${escapeHtml(MTToolsCore.googleMapsUrl(geoTicket))}" target="_blank" rel="noopener" class="btn btn-sm" style="flex:1; text-decoration:none; text-align:center;">🗺️ Google Maps</a>` : ''}
+      ${acctTicket ? `<button type="button" class="btn btn-sm contract-ticket-btn" data-id="${escapeHtml(acctTicket.id)}">📜 Договір</button>` : ''}
+      ${geoTicket ? `<a href="${escapeHtml(MTToolsCore.googleMapsUrl(geoTicket))}" target="_blank" rel="noopener" class="btn btn-sm">🗺️ Google Maps</a>` : ''}
       ${geoEditBtnHtml}
       ${mapPointBtnHtml}
     </div>`;
-  const diagnosticsHtml = typeof toolsProfileDiagnosticsHtml==='function' ? toolsProfileDiagnosticsHtml(list) : '';
+  const diagnosticsHtml = list.length&&typeof toolsProfileDiagnosticsHtml==='function' ? toolsProfileDiagnosticsHtml(list) : '';
   // NEW: редагування ПІБ/телефону/адреси/логіна/пароля/договору просто в
   // профілі — застосовується одразу до ВСІХ заявок за цією адресою (додає,
   // де не було, виправляє, де було). Дані пакуємо в один data-атрибут, щоб
@@ -183,27 +433,35 @@ function addrAbonentProfileHtml(list, keySuffix=''){
     clientName: editData.clientName, phone: editData.phone,
     login: editData.login, accountTicketKey: editData.accountTicketKey, contractNumber: editData.contractNumber
   };
+  const tabId = name=>`abonentTab-${name}${keySuffix}`;
+  const panelId = name=>`abonentPanel-${name}${keySuffix}`;
+  const tabs = [['tickets',`Заявки ${history.length}`],['data','Дані'],['diagnostics','Діагностика'],['photos',`Фото${photoEntries.length?' '+photoEntries.length:''}`]];
+  const tabHtml = tabs.map(([name,label])=>`<button type="button" class="btn abonent-tab${name==='tickets'?' active':''}" role="tab" id="${tabId(name)}" aria-selected="${name==='tickets'}" aria-controls="${panelId(name)}" data-abonent-tab="${name}">${escapeHtml(label)}</button>`).join('');
+  const panel = (name,html)=>`<section role="tabpanel" id="${panelId(name)}" aria-labelledby="${tabId(name)}" data-abonent-panel="${name}"${name==='tickets'?'':' hidden'}>${html}</section>`;
+  const extraWarning = others.length ? `<div class="abonent-warning">⚠️ Раніше тут також траплялось: ${others.map(o=>escapeHtml([o.clientName,o.phone].filter(Boolean).join(' · '))).join('; ')} — можливо, інший абонент</div>` : '';
   return `
     ${typeof toolsMapReturnButtonHtml==='function'?toolsMapReturnButtonHtml():''}
-    <div class="card abonent-profile-card" style="margin-bottom:12px; padding:14px;">
-      <div class="row between" style="align-items:flex-start; gap:8px;">
-        <div style="font-size:17px; font-weight:700; margin-bottom:4px;">📍 ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
-        <div style="display:flex; gap:6px; flex-shrink:0;">
-          <button type="button" class="btn btn-sm abonent-new-ticket-btn" data-prefill="${escapeHtml(JSON.stringify(newTicketPrefill))}" title="Створити заявку на цю адресу">➕</button>
-          <button type="button" class="btn btn-sm abonent-edit-btn" data-profile="${escapeHtml(JSON.stringify(editData))}" title="Редагувати дані абонента">✏️</button>
+    <div class="abonent-profile">
+      <div class="card abonent-profile-card">
+        <div class="abonent-heading">
+          <div class="abonent-address"><span aria-hidden="true">${mtCompassHouseIcon(mtHomePassportEligible(first))}</span> ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
+          ${list.length?`<button type="button" class="btn btn-sm abonent-edit-btn" data-profile="${escapeHtml(JSON.stringify(editData))}" title="Редагувати дані абонента" aria-label="Редагувати дані абонента">✏️</button>`:''}
         </div>
+        <div class="abonent-name">👤 ${escapeHtml(primary && primary.clientName ? primary.clientName : 'Ім’я невідоме')}</div>
+        ${phonesHtml}
+        ${extraWarning}
+        ${mtHomePassportButtonHtml(first)}
       </div>
-      <div style="font-size:13.5px; font-weight:600; color:var(--text-dim); margin-bottom:4px;">👤 ${escapeHtml(primary && primary.clientName ? primary.clientName : 'Ім’я невідоме')}</div>
-      ${primary && primary.phone ? `<a href="tel:${escapeHtml(primary.phone)}" style="display:inline-block; margin-bottom:4px; color:var(--accent); text-decoration:none;">📞 ${escapeHtml(primary.phone)}</a>` : `<div style="font-size:12.5px; color:var(--text-faint); margin-bottom:4px;">📞 телефон не вказано</div>`}
-      ${extraPhonesHtml}
-      ${acctHtml}
-      ${noteHtml}
-      ${actionBtnsHtml}
-      ${diagnosticsHtml}
-      ${photoBtnHtml}
-      <div style="font-size:12.5px; color:var(--text-dim); margin-top:8px;">🗓️ Заявок за цією адресою: ${list.length}</div>
-      ${others.length ? `<div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-2); border:1px dashed var(--text-dim); font-size:12.5px; color:var(--text-dim);">⚠️ Раніше тут також траплялось: ${others.map(o=>escapeHtml([o.clientName,o.phone].filter(Boolean).join(' · '))).join('; ')} — можливо, інший абонент</div>` : ''}
+      <div class="abonent-tabs" role="tablist" aria-label="Кабінет абонента">${tabHtml}</div>
+      <div class="abonent-panels">
+        ${panel('tickets',`<div class="ticket-list">${ticketCardsHtml}</div>`)}
+        ${panel('data',`<div class="card abonent-extra">${list.length?acctHtml+noteHtml+actionBtnsHtml+(typeof toolsAddressNodeHtml==='function'?toolsAddressNodeHtml(first):''):'Дані абонента ще не додані. Створіть звичайну заявку для цієї адреси.'}</div>`)}
+        ${panel('diagnostics',`<div class="card abonent-extra">${diagnosticsHtml||'<div class="empty-state">Діагностика недоступна</div>'}</div>`)}
+        ${panel('photos',`<div class="card abonent-extra">${photoBtnHtml}</div>`)}
+      </div>
+      <div class="abonent-footer"><button type="button" class="btn btn-accent btn-block abonent-new-ticket-btn" data-prefill="${escapeHtml(JSON.stringify(newTicketPrefill))}">＋ Нова заявка</button></div>
     </div>`;
+
 }
 
 function addrNavResultsAreaHtml(){
@@ -213,54 +471,55 @@ function addrNavResultsAreaHtml(){
   const latest=new Map();
   const tree=buildAddressTree({...addrNavState,latest});
   const byNewest=(a,b)=>latest.get(b)-latest.get(a);
-  let bodyHtml = addrNavBreadcrumbHtml();
+  let bodyHtml = addrNavState.level==='tickets' ? '' : addrNavBreadcrumbHtml();
 
   if(addrNavState.level==='city'){
     const cities = [...tree.keys()].filter(matches).sort(byNewest);
     bodyHtml += cities.length ? cities.map(city=>`
       <button type="button" class="btn btn-block addr-nav-city-btn" data-city="${escapeHtml(city)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span>${escapeHtml(city)}</span><span style="opacity:.6; font-weight:400;">${tree.get(city).size} вул. ›</span>
+        <span>🏙️ ${escapeHtml(city)}</span><span style="opacity:.6; font-weight:400;">${tree.get(city).size} вул. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;"><div class="es-icon">🗺️</div>${query?'Населених пунктів не знайдено':'Ще немає заявок зі структурованою адресою'}</div>`;
   } else if(addrNavState.level==='street'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
     const streets = [...streetsMap.keys()].filter(matches).sort(byNewest);
     bodyHtml += streets.length ? streets.map(street=>`
       <button type="button" class="btn btn-block addr-nav-street-btn" data-street="${escapeHtml(street)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span>${escapeHtml(street)}</span><span style="opacity:.6; font-weight:400;">${streetsMap.get(street).size} буд. ›</span>
+        <span>🛣️ ${escapeHtml(street)}</span><span style="opacity:.6; font-weight:400;">${streetsMap.get(street).size} буд. ›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Вулиць не знайдено</div>`;
   } else if(addrNavState.level==='house'){
     const streetsMap = tree.get(addrNavState.city) || new Map();
     const houses = [...(streetsMap.get(addrNavState.street) || new Set())].filter(matches).sort(byNewest);
+    const book=typeof settings==='undefined'?null:settings.addressBook;
+    let buildings=new Set();try{buildings=new Set(mtHomeDirectoryRows(tickets,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),book).map(row=>mtHomeIdentity(row.address,book)));}catch(_error){}
     bodyHtml += houses.length ? houses.map(house=>`
       <button type="button" class="btn btn-block addr-nav-house-btn" data-house="${escapeHtml(house)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span>буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
+        <span><span aria-hidden="true">${mtCompassHouseIcon(buildings.has(mtHomeIdentity({...addrNavState,house},book)))}</span> буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Будинків не знайдено</div>`;
   } else if(addrNavState.level==='profiles'){
     // NEW: у будинку кілька квартир з різними абонентами — показуємо список
     // профілів (не одразу картки), тап на профіль веде всередину до нього.
     const groups = getApartmentGroupsForHouse(addrNavState.city, addrNavState.street, addrNavState.house);
     const position=new Map(tickets.map((t,i)=>[t,i]));
-    const newest=list=>position.get(list[list.length-1]);
+    const newest=list=>Math.max(-1,...list.map(t=>position.get(t)??-1));
     const entries = [...groups.entries()].filter(([apartment])=>matches(apartment)).sort((a,b)=>{
       return newest(b[1])-newest(a[1]);
     });
+    bodyHtml += mtHomePassportButtonHtml(addrNavState);
     bodyHtml += entries.length ? entries.map(([aptKey, aptList])=>{
       const addrLabel = aptKey!=='(без кв.)' ? `кв. ${aptKey}` : `буд. ${addrNavState.house}`;
-      return addrProfileSummaryButtonHtml(aptList, addrLabel, `data-apartment="${escapeHtml(aptKey)}"`);
+      return addrProfileSummaryButtonHtml(aptList, (aptKey==='(без кв.)'?'🏠 ':'🚪 ')+addrLabel, `data-apartment="${escapeHtml(aptKey)}"`);
     }).join('') : `<div class="empty-state" style="padding:24px 10px;">Профілів не знайдено</div>`;
   } else if(addrNavState.level==='tickets'){
     // NEW: "профіль абонента" (ім'я/телефон/скільки разів були) один раз
     // згори, а картки під ним — уже без дублювання цих даних, лише що робили.
     // Фільтруємо і за квартирою теж — інакше різні абоненти в одному будинку
     // змішувались би в один профіль.
-    const list = tickets.filter(t=>
-      (t.city||'').trim()===addrNavState.city &&
-      (t.street||'').trim()===addrNavState.street &&
-      ((t.house||'').trim() || '(без номера)')===addrNavState.house &&
-      ticketApartmentKey(t)===addrNavState.apartment
-    ).sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
-    bodyHtml += list.length
-      ? addrAbonentProfileHtml(list) + `<div class="ticket-list">${list.map(t=>renderTicketCard(t, {workOnly:true})).join('')}</div>`
+    const list = (addrNavState.passportCanonical?mtHomeApartmentTickets(addrNavState):getApartmentGroupsForHouse(addrNavState.city,addrNavState.street,addrNavState.house).get(addrNavState.apartment)||[])
+      .sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
+    let hasPassport=false;
+    try{hasPassport=!!mtHomePassportLookup(addrNavState,mtHomePassportRows(settings.homePassports),settings.addressBook).row;}catch(_e){}
+    bodyHtml += list.length||hasPassport
+      ? addrAbonentProfileHtml(list,'',list.map(t=>renderTicketCard(t,{workOnly:true})).join(''),{city:addrNavState.city,street:addrNavState.street,house:addrNavState.house==='(без номера)'?'':addrNavState.house,apartment:addrNavState.apartment==='(без кв.)'?'':addrNavState.apartment})
       : `<div class="empty-state" style="padding:24px 10px;">Заявок не знайдено</div>`;
   }
 
@@ -287,7 +546,7 @@ function buildCalendarGridHtml({year, month, tickets, selectedDate, todayStr, fo
     const isToday = dateStr===todayStr;
     const isSelected = dateStr===selectedDate;
     const hasTickets = counts[dateStr] > 0;
-    html += `<div class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasTickets?'<span class="dot"></span>':''}</div>`;
+    html += `<button type="button" aria-pressed="${isSelected}" aria-label="${dateStr}" class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasTickets?'<span class="dot"></span>':''}</button>`;
   }
   return html;
 }
@@ -369,7 +628,7 @@ function renderShiftHistory(){
     // справді зафіксував розбіжність із сервером для цієї зміни.
     const conflict=typeof getEntityConflict==='function'?getEntityConflict('shift',s.id):null;
     const conflictBtn=conflict?`<button type="button" class="shift-conflict-btn" data-id="${escapeHtml(String(s.id))}" title="Оберіть, яку версію зберегти">⚠️ Конфлікт</button>`:'';
-    return `<div class="shift-row" data-id="${s.id}"><div><div class="sr-main">${escapeHtml(s.date)} · ${s.hours} год</div><div class="sr-sub">${escapeHtml(s.coworker)}${earned>0?` · ${fmtMoney(earned)}`:''}</div></div><div class="shift-row-actions">${conflictBtn}<button type="button" class="delete-shift-btn" data-id="${s.id}">✕</button></div></div>`;
+    return `<div class="shift-row" data-id="${s.id}"><div><div class="sr-main">${escapeHtml(s.date)} · ${s.hours} год</div><div class="sr-sub">${escapeHtml(s.coworker)}${earned>0?` · ${fmtMoney(earned)}`:''}</div></div><div class="shift-row-actions">${conflictBtn}<button type="button" class="delete-shift-btn" aria-label="Видалити зміну" data-id="${s.id}">✕</button></div></div>`;
   }).join('');
 }
 
@@ -434,9 +693,9 @@ function naryadItemDate(n, formatDateValue, today=formatDateValue(new Date())){
 function naryadQueueItemHtml(n, ticketList, escapeHtmlValue, label=''){
   const hasLinkedTicket = !!n.ticketId && ticketList.some(t=>String(t.id)===String(n.ticketId));
   return `
-    <div class="card" style="margin-bottom:10px; padding:12px 14px; ${n.done ? 'opacity:.55;' : ''}">
+    <div class="card" style="margin-bottom:10px; padding:12px 14px;">
       ${label ? `<strong style="display:block;margin-bottom:6px;color:var(--accent)">${escapeHtmlValue(label)}</strong>` : ''}
-      <div style="white-space:pre-wrap; font-size:13.5px; ${n.done ? 'text-decoration:line-through;' : ''}">${escapeHtmlValue(n.text)}</div>
+      <div style="white-space:pre-wrap; font-size:13.5px; ${n.done ? 'text-decoration:line-through;color:var(--text-dim);' : ''}">${escapeHtmlValue(n.text)}</div>
       <div style="font-size:12px; color:var(--text-dim); margin:4px 0 8px;">додано ${escapeHtmlValue(n.createdAt||'')}</div>
       <div class="row" style="gap:6px; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm naryad-queue-done-btn" data-id="${n.id}">${n.done ? '↩️ Повернути' : '✅ Виконано'}</button>
@@ -444,7 +703,7 @@ function naryadQueueItemHtml(n, ticketList, escapeHtmlValue, label=''){
         ${n.done ? '' : `<button type="button" class="btn btn-sm naryad-queue-edit-btn" data-id="${n.id}">✏️ Редагувати</button>`}
         ${hasLinkedTicket ? `<button type="button" class="btn btn-sm naryad-queue-edit-ticket-btn" data-ticket-id="${n.ticketId}">✏️ Редагувати заявку</button>` : ''}
         <button type="button" class="btn btn-sm naryad-queue-reschedule-btn" data-id="${n.id}">🔁 Перенести</button>
-        <button type="button" class="btn btn-sm btn-danger naryad-queue-delete-btn" data-id="${n.id}">🗑️</button>
+        <button type="button" class="btn btn-sm btn-danger naryad-queue-delete-btn" aria-label="Видалити наряд" data-id="${n.id}">🗑️</button>
       </div>
     </div>`;
 }
@@ -470,11 +729,11 @@ function naryadQueueListHtml(queue, date, ticketList, formatDateValue, escapeHtm
 /* ---- Прив'язка локальних каталогів у Налаштуваннях ---- */
 function bindSettingsCatalogControls(){
   // Матеріали: редагування назви/ціни та видалення
-  document.getElementById('matMgmtList').addEventListener('input', e=>{
+  document.getElementById('matMgmtList').addEventListener('change', e=>{
     const li = e.target.closest('.mat-label-inp');
     const pi = e.target.closest('.mat-price-inp');
     if(li){ settings.materials[Number(li.dataset.idx)].label = li.value; saveSettings(); }
-    if(pi){settings.materials[Number(pi.dataset.idx)].price=safeNonNegativeNumber(pi.value);saveSettings();}
+    if(pi){const value=mtPriceInput(pi);if(!Number.isFinite(value))return;settings.materials[Number(pi.dataset.idx)].price=value;saveSettings();}
   });
   document.getElementById('matMgmtList').addEventListener('click', e=>{
     const rm = e.target.closest('.remove-mat-btn'); if(!rm) return;
@@ -487,7 +746,7 @@ function bindSettingsCatalogControls(){
     const priceEl = document.getElementById('newMatPrice');
     const label = nameEl.value.trim();
     if(!label){ showToast('Введіть назву матеріалу'); return; }
-    const price=safeNonNegativeNumber(priceEl.value);
+    const price=mtPriceInput(priceEl);if(!Number.isFinite(price))return;
     const id = 'mat_'+Date.now();
     settings.materials.push({id, label, price});
     ensureCatalogTags(); // NEW: одразу створює тег з такою ж назвою
@@ -532,11 +791,11 @@ function bindSettingsCatalogControls(){
   });
 
   // NEW: Типи кабелів — редагування назви/ціни, видалення, додавання
-  document.getElementById('cableMgmtList').addEventListener('input', e=>{
+  document.getElementById('cableMgmtList').addEventListener('change', e=>{
     const li = e.target.closest('.cable-label-inp');
     const pi = e.target.closest('.cable-price-inp');
     if(li){ settings.cableTypes[Number(li.dataset.idx)].label = li.value; saveSettings(); }
-    if(pi){settings.cableTypes[Number(pi.dataset.idx)].pricePerMeter=safeNonNegativeNumber(pi.value);saveSettings();}
+    if(pi){const value=mtPriceInput(pi);if(!Number.isFinite(value))return;settings.cableTypes[Number(pi.dataset.idx)].pricePerMeter=value;saveSettings();}
   });
   document.getElementById('cableMgmtList').addEventListener('click', e=>{
     const rm = e.target.closest('.remove-cable-btn'); if(!rm) return;
@@ -549,7 +808,7 @@ function bindSettingsCatalogControls(){
     const priceEl = document.getElementById('newCablePrice');
     const label = nameEl.value.trim();
     if(!label){ showToast('Введіть назву кабелю'); return; }
-    const pricePerMeter=safeNonNegativeNumber(priceEl.value);
+    const pricePerMeter=mtPriceInput(priceEl);if(!Number.isFinite(pricePerMeter))return;
     const id = 'cable_'+Date.now();
     settings.cableTypes.push({id, label, pricePerMeter});
     saveSettings(); renderCableMgmtList();
@@ -561,11 +820,11 @@ function bindSettingsCatalogControls(){
   });
 
   // Роботи з переліку: редагування назви/ціни та видалення
-  document.getElementById('workMgmtList').addEventListener('input', e=>{
+  document.getElementById('workMgmtList').addEventListener('change', e=>{
     const li = e.target.closest('.work-label-inp');
     const pi = e.target.closest('.work-price-inp');
     if(li){ settings.workTypes[Number(li.dataset.idx)].label = li.value; saveSettings(); }
-    if(pi){settings.workTypes[Number(pi.dataset.idx)].price=safeNonNegativeNumber(pi.value);saveSettings();}
+    if(pi){const value=mtPriceInput(pi);if(!Number.isFinite(value))return;settings.workTypes[Number(pi.dataset.idx)].price=value;saveSettings();}
   });
   document.getElementById('workMgmtList').addEventListener('click', e=>{
     const rm = e.target.closest('.remove-work-btn'); if(!rm) return;
@@ -578,7 +837,7 @@ function bindSettingsCatalogControls(){
     const priceEl = document.getElementById('newWorkPrice');
     const label = nameEl.value.trim();
     if(!label){ showToast('Введіть назву роботи'); return; }
-    const price=safeNonNegativeNumber(priceEl.value);
+    const price=mtPriceInput(priceEl);if(!Number.isFinite(price))return;
     const id = 'work_'+Date.now();
     settings.workTypes.push({id, label, price});
     ensureCatalogTags(); // NEW: одразу створює тег з такою ж назвою
@@ -794,6 +1053,268 @@ function mergePresetWorksWithCatalog(saved, catalog){
   }));
 }
 
+/* Mass incident: one ordinary compatibility record, no changes to other tickets. */
+(function(root){
+  const MAX_ROWS=40, MAX_NOTE=3500;
+  const clean=(v,max)=>String(v??'').replace(/[\r\n\u0000-\u001f]/g,' ').trim().replace(/\s+/g,' ').slice(0,max);
+  const norm=v=>String(v??'').toLocaleLowerCase('uk').replace(/[’‘ʼ]/g,"'").replace(/[\s,]+/g,' ').trim();
+  const label=r=>[r.street,r.house,r.apartment?'кв. '+r.apartment:''].filter(Boolean).join(' ');
+  const key=r=>[r.street,r.house,r.apartment].map(norm).join('|');
+  const is=t=>t?.type==='Інше'&&t.massIncident?.version===1&&Array.isArray(t.massIncident.rows);
+  const empty=()=>({version:1,city:'',cause:'',work:'',rows:[]});
+  function normalize(v){
+    const src=v?.version===1?v:empty(),rows=[];
+    for(const raw of Array.isArray(src.rows)?src.rows:[]){
+      if(!raw||typeof raw!=='object')continue;
+      const row={street:clean(raw.street,100),house:clean(raw.house,25),apartment:clean(raw.apartment,25),done:raw.done===true,ticketIds:[...new Set((Array.isArray(raw.ticketIds)?raw.ticketIds:[]).filter(x=>typeof x==='string'||typeof x==='number').map(String).filter(x=>x.length>0&&x.length<=128))]};
+      if(!row.street||!row.house)continue;
+      const existing=rows.find(r=>key(r)===key(row));
+      if(existing){existing.ticketIds=[...new Set(existing.ticketIds.concat(row.ticketIds))];existing.done=existing.done&&row.done;}
+      else rows.push(row);
+    }
+    return {version:1,city:clean(src.city,100),cause:clean(src.cause,250),work:String(src.work??'').trim().slice(0,1200),rows};
+  }
+  function add(v,raw,ticketId){
+    const next=normalize(v),row={street:clean(raw.street,100),house:clean(raw.house,25),apartment:clean(raw.apartment,25),done:false,ticketIds:[]};
+    if(!row.street||!row.house)return {ok:false,reason:'address',value:next};
+    const id=ticketId==null?'':String(ticketId);
+    if(id&&next.rows.some(r=>r.ticketIds.includes(id)))return{ok:false,reason:'linked',value:next};
+    const match=next.rows.find(r=>key(r)===key(row));
+    if(match){if(!id)return {ok:false,reason:'duplicate',value:next};match.ticketIds.push(id);return {ok:true,value:next};}
+    if(next.rows.length>=MAX_ROWS)return {ok:false,reason:'limit',value:next};
+    if(id)row.ticketIds.push(id);
+    next.rows.push(row);return {ok:true,value:next};
+  }
+  function counts(v){const rows=normalize(v).rows,done=rows.filter(r=>r.done).length;return {total:rows.length,done,left:rows.length-done};}
+  function note(v){
+    const a=normalize(v),c=counts(a);
+    return ['🚨 Масова аварія — '+(c.total>0&&!c.left?'відновлено':'у роботі'),a.city?'Населений пункт: '+a.city:'','Адреси ('+c.done+'/'+c.total+' відновлено):',...a.rows.map(r=>(r.done?'✅ ':'⏳ ')+label(r)),a.cause?'Причина: '+a.cause:'',a.work?'Виконані роботи: '+a.work:''].filter(Boolean).join('\n');
+  }
+  function search(t,q){
+    if(!is(t))return false;
+    const a=normalize(t.massIncident),terms=norm(q).split(' ').filter(Boolean);
+    return terms.length>0&&a.rows.some(r=>{const hay=norm(a.city+' '+label(r));return terms.every(term=>hay.includes(term));});
+  }
+  const directoryKey=v=>String(v??'').normalize('NFC').trim().toLocaleLowerCase('uk').replace(/[’‘ʼ]/g,"'").replace(/[–—‑]/g,'-').replace(/\s+/g,' ');
+  const names=item=>[item.name,...(Array.isArray(item.aliases)?item.aliases:[])].map(directoryKey);
+  function addressDirectory(settings,kind,city=''){
+    const book=settings?.addressBook;
+    const cities=Array.isArray(book?.cities)?book.cities.filter(c=>c?.active===true):[...new Set(settings?.cities||[])].map(name=>({name,aliases:[]}));
+    if(kind==='city')return cities;
+    const found=cities.filter(c=>names(c).includes(directoryKey(city)));
+    if(found.length!==1)return [];
+    if(Array.isArray(book?.streets))return book.streets.filter(s=>s?.active===true&&s.cityId===found[0].id);
+    return [...new Set(settings?.streets?.[found[0].name]||[])].map(name=>({name,aliases:[]}));
+  }
+  function addressChoices(settings,kind,city,query){
+    const q=directoryKey(query),items=addressDirectory(settings,kind,city);
+    const prefix=items.filter(i=>names(i).some(n=>n.startsWith(q)));
+    const rest=items.filter(i=>!prefix.includes(i)&&names(i).some(n=>n.includes(q)));
+    return [...new Set(prefix.concat(rest).map(i=>i.name))].slice(0,40);
+  }
+  function canonicalAddress(settings,kind,city,value){
+    const q=directoryKey(value);if(!q)return '';
+    const found=addressDirectory(settings,kind,city).filter(i=>names(i).includes(q));
+    return found.length===1?found[0].name:'';
+  }
+  const api={is,empty,normalize,add,counts,note,search,key,label,addressChoices,canonicalAddress,MAX_ROWS,MAX_NOTE};
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  root.MTTicketIncident=Object.freeze(api);
+})(typeof window!=='undefined'?window:globalThis);
+
+/* Cable sheath marks: exact arithmetic; no automatic billing adjustments. */
+(function(root){
+  const MAX=50;
+  const mark=value=>{
+    const v=String(value??'').trim().replace(',','.');
+    if(v==='')return null;
+    if(!/^\d{1,8}(?:\.\d{1,3})?$/.test(v))return NaN;
+    return Math.round(Number(v)*1000);
+  };
+  function calculate({start,end,direction='auto',plan}={}){
+    const s=mark(start),e=mark(end),p=mark(plan);
+    if([s,e,p].some(Number.isNaN)||!['auto','up','down'].includes(direction)||p===0)return {ok:false,error:'invalid'};
+    if(s===null)return {ok:false,error:'start'};
+    const actual=e===null?null:Math.abs(e-s);
+    const inferred=e===null||e===s?'auto':e>s?'up':'down';
+    if(direction!=='auto'&&inferred!=='auto'&&direction!==inferred)return {ok:false,error:'direction'};
+    const dir=direction==='auto'?inferred:direction;
+    const target=p===null||dir==='auto'?null:dir==='up'?s+p:s-p;
+    if(target!==null&&target<0)return {ok:false,error:'negative'};
+    return {ok:true,start:s/1000,end:e===null?null:e/1000,direction:dir,actual:actual===null?null:actual/1000,plan:p===null?null:p/1000,target:target===null?null:target/1000,
+      remaining:p===null||actual===null?null:Math.max(0,p-actual)/1000,over:p===null||actual===null?null:Math.max(0,actual-p)/1000};
+  }
+  function billing(actual,mode='none',amount=''){
+    const a=mark(actual),v=mark(amount);
+    if(a===null||Number.isNaN(a)||a<=0)return {ok:false};
+    if(mode==='none')return {ok:true,paid:0,free:a/1000};
+    if(mode==='all')return {ok:true,paid:a/1000,free:0};
+    if(v===null||Number.isNaN(v))return {ok:false};
+    if(mode==='freeLimit'){const paid=Math.max(0,a-v);return {ok:true,paid:paid/1000,free:(a-paid)/1000};}
+    if(mode==='manual'&&v<=a)return {ok:true,paid:v/1000,free:(a-v)/1000};
+    return {ok:false};
+  }
+  function fiberCount(value){
+    const text=String(value??'').trim();
+    if(!text)return null;
+    return /^\d{1,4}$/.test(text)&&Number(text)>0?Number(text):NaN;
+  }
+  function records(ticket){
+    if(!Array.isArray(ticket?.cableMeasurements))return [];
+    return ticket.cableMeasurements.flatMap(row=>{
+      if(!row||typeof row!=='object'||typeof row.id!=='string'||!row.id||row.id.length>128||!['up','down'].includes(row.direction))return [];
+      const r=calculate({start:row.start,end:row.end,direction:row.direction});
+      if(!r.ok||!(r.actual>0))return [];
+      const b=billing(r.actual,'manual',row.billableMeters??0);
+      const fibers=fiberCount(row.fiberCount);
+      return [{id:row.id,start:r.start,end:r.end,direction:r.direction,meters:r.actual,billableMeters:b.ok?b.paid:0,kind:String(row.kind??'').trim().slice(0,100),...(Number.isInteger(fibers)?{fiberCount:fibers}:{}),recordedAt:typeof row.recordedAt==='string'?row.recordedAt.slice(0,40):''}];
+    });
+  }
+  // Incomplete measurements are separate: no metres, billing or history until completed.
+  function pendingRecords(ticket){
+    if(!Array.isArray(ticket?.cablePendingMeasurements))return [];
+    const seen=new Set(records(ticket).map(row=>row.id)),rows=[];
+    for(const row of ticket.cablePendingMeasurements){
+      if(!row||typeof row!=='object'||typeof row.id!=='string'||!row.id||row.id.length>128||seen.has(row.id))continue;
+      const r=calculate({start:row.start}),fibers=fiberCount(row.fiberCount);
+      if(!r.ok||Number.isNaN(fibers))continue;
+      seen.add(row.id);rows.push({id:row.id,start:r.start,kind:String(row.kind??'').trim().slice(0,100),...(Number.isInteger(fibers)?{fiberCount:fibers}:{}),recordedAt:typeof row.recordedAt==='string'?row.recordedAt.slice(0,40):''});
+      if(rows.length>=MAX)break;
+    }
+    return rows;
+  }
+  function savePending(ticket,row){
+    if(!row?.id||records(ticket).some(r=>r.id===row.id))return false;
+    const list=pendingRecords(ticket),next=pendingRecords({cablePendingMeasurements:[row]});
+    if(next.length!==1)return false;
+    const previous=list.findIndex(r=>r.id===row.id);
+    if(previous<0&&list.length+records(ticket).length>=MAX)return false;
+    if(previous<0)list.push(next[0]);else list[previous]=next[0];
+    ticket.cablePendingMeasurements=list;return true;
+  }
+  function completePending(ticket,row,strategy){
+    if(!pendingRecords(ticket).some(r=>r.id===row.id))return {ok:false,reason:'missing'};
+    const result=addWithBilling(ticket,row,strategy);
+    if(result.ok)ticket.cablePendingMeasurements=pendingRecords(ticket).filter(r=>r.id!==row.id);
+    return result;
+  }
+  function add(ticket,row){
+    const list=records(ticket);
+    if(!row?.id||list.length+pendingRecords(ticket).filter(r=>r.id!==row.id).length>=MAX||list.some(r=>r.id===row.id))return false;
+    const next=records({cableMeasurements:[row]});if(next.length!==1)return false;
+    ticket.cableMeasurements=list.concat(next);return true;
+  }
+  function paidTotal(ticket,kind){return Math.round(records(ticket).filter(r=>r.kind===kind).reduce((n,r)=>n+r.billableMeters,0)*1000)/1000;}
+  function billingTarget(ticket,kind,paid,strategy='measured'){
+    const matches=(Array.isArray(ticket.cables)?ticket.cables:[]).filter(c=>c.label===kind);
+    if(matches.length!==1)return {ok:false,reason:'kind'};
+    const before=Number(matches[0].meters||0);
+    const after=Math.round(((strategy==='append'?before:paidTotal(ticket,kind))+paid)*1000)/1000;
+    if(!Number.isFinite(before)||before<0||!Number.isFinite(after)||after<0||after>1e8)return {ok:false,reason:'invalid'};
+    return {ok:true,before,after,cable:matches[0]};
+  }
+  function addWithBilling(ticket,row,strategy=row.billableMeters>0?'measured':'record'){
+    const r=calculate({start:row.start,end:row.end,direction:row.direction}),b=r.ok?billing(r.actual,'manual',row.billableMeters??0):{ok:false};
+    if(!b.ok||!['measured','append','record'].includes(strategy)||strategy==='record'&&b.paid>0)return {ok:false,reason:'invalid'};
+    const target=strategy==='record'?null:billingTarget(ticket,row.kind,b.paid,strategy);
+    if(target&&!target.ok)return target;
+    if(records(ticket).some(r=>r.id===row.id))return {ok:false,reason:'duplicate'};
+    if(!add(ticket,{...row,billableMeters:b.paid}))return {ok:false,reason:'limit'};
+    if(target)target.cable.meters=target.after;
+    return {ok:true,paid:b.paid,changed:!!target};
+  }
+  const format=v=>String(v).replace('.',',');
+  const description=r=>[r.kind,Number.isInteger(r.fiberCount)?r.fiberCount+' волокон':'',format(r.start)+' → '+format(r.end)+' ('+(r.direction==='up'?'↑':'↓')+')',format(r.meters)+' м фактично','до оплати '+format(r.billableMeters??0)+' м'].filter(Boolean).join(' · ');
+  // Standalone measurements stay separate from tickets and billing.
+  const HISTORY_MAX=5000;
+  function historyRows(standalone,tickets,addressOf){
+    const rows=[],linkedIds=new Set();
+    for(const ticket of tickets||[]){
+      for(const record of records(ticket)){
+        linkedIds.add(record.id);
+        rows.push({...record,key:JSON.stringify(['ticket',String(ticket.id),record.id]),address:addressOf(ticket)||'Адреса не вказана',date:ticket.date||'',linked:true});
+      }
+    }
+    const seen=new Set();
+    for(const record of records({cableMeasurements:standalone})){
+      if(linkedIds.has(record.id)||seen.has(record.id))continue;
+      seen.add(record.id);
+      rows.push({...record,key:JSON.stringify(['standalone',record.id]),address:'Без прив’язки до заявки',date:'',linked:false});
+    }
+    return rows.sort((a,b)=>(Date.parse(b.recordedAt)||0)-(Date.parse(a.recordedAt)||0));
+  }
+  let historyFormatter;
+  const historyDate=row=>{
+    const date=new Date(row.recordedAt);
+    return row.recordedAt&&Number.isFinite(date.getTime())?(historyFormatter??=new Intl.DateTimeFormat('uk-UA',{dateStyle:'short',timeStyle:'short'})).format(date):row.date||'Без дати';
+  };
+  function historyText(rows){
+    const total=rows.reduce((sum,row)=>sum+Math.round(row.meters*1000),0)/1000;
+    return ['📏 Заміри кабелю ('+rows.length+')',...rows.map(row=>historyDate(row)+' · '+row.address+'\n'+description(row)),'Разом фактично: '+format(total)+' м'].join('\n\n');
+  }
+  // Strict, single-command grammar. Never interpret a conversation as a mark.
+  const voiceWords=Object.create(null);
+  for(const [n,words] of [
+    [0,'ноль нуль'],[1,'один одна одне одно'],[2,'два две дві'],[3,'три'],[4,'чотири четыре'],[5,"п'ять пять"],[6,'шість шесть'],[7,'сім семь'],[8,'вісім восемь'],[9,"дев'ять девять"],
+    [10,'десять'],[11,'одинадцять одиннадцать'],[12,'дванадцять двенадцать'],[13,'тринадцять тринадцать'],[14,'чотирнадцять четырнадцать'],[15,"п'ятнадцять пятнадцать"],[16,'шістнадцять шестнадцать'],[17,'сімнадцять семнадцать'],[18,'вісімнадцять восемнадцать'],[19,"дев'ятнадцять девятнадцать"],
+    [20,'двадцять двадцать'],[30,'тридцять тридцать'],[40,'сорок'],[50,"п'ятдесят пятьдесят"],[60,'шістдесят шестьдесят'],[70,'сімдесят семьдесят'],[80,'вісімдесят восемьдесят'],[90,"дев'яносто девяносто"],
+    [100,'сто'],[200,'двісті двести'],[300,'триста'],[400,'чотириста четыреста'],[500,"п'ятсот пятьсот"],[600,'шістсот шестьсот'],[700,'сімсот семьсот'],[800,'вісімсот восемьсот'],[900,"дев'ятсот девятьсот"],[1000,'тисяча тисячі тисяч тысяча тысячи тысяч']
+  ])for(const word of words.split(' '))voiceWords[word]=n;
+  function voiceCommand(raw){
+    let s=String(raw??'').normalize('NFC').toLowerCase().replace(/[’ʼ`]/g,"'").replace(/\s+/g,' ').trim().replace(/[.!?]+$/,'').trim();
+    if(/^(?:(?:яка|какая|скажи|назви|назови)\s+)?(?:кінцева мітка|последняя метка|конечная метка|до якої мітки|до какой метки)$/.test(s))return {type:'target'};
+    if(/^(?:скільки залишилось|скільки залишилося|сколько осталось|залишок|остаток)$/.test(s))return {type:'remaining'};
+    if(/^(?:стоп|зупинись|остановись)$/.test(s))return {type:'stop'};
+    s=s.replace(/^(?:(?:поточна|кінцева|текущая|последняя)\s+)?(?:мітка|метка)\s*[:=]?\s*/,'').replace(/^(?:зараз|сейчас)\s+/,'').replace(/\s+(?:м|метр|метра|метров|метри|метрів)$/,'');
+    if(/^\d{1,8}(?:[.,]\d{1,3})?$/.test(s))return {type:'mark',mark:Number(s.replace(',','.'))};
+    const words=s.split(' ');if(!s||words.length>8)return null;
+    // Keep ordinary number words authoritative; only then try shorthand groups.
+    const nums=words.map(w=>voiceWords[w]);
+    const cardinal=arr=>{if(!arr.length)return 0;if(arr.includes(0))return arr.length===1?0:null;let total=0,last=Infinity;for(const n of arr){if(!Number.isInteger(n)||n>=1000||n>=last||last!==Infinity&&n>=100||last<20||last<100&&n>=10)return null;total+=n;last=n;}return total;};
+    const i=nums.indexOf(1000);let value=null;
+    if(i>=0){
+      if(nums.some(n=>!Number.isInteger(n))||nums.lastIndexOf(1000)!==i)return null;
+      const lead=i===0?1:cardinal(nums.slice(0,i)),tail=cardinal(nums.slice(i+1));if(lead===null||lead===0||tail===null)return null;
+      return {type:'mark',mark:lead*1000+tail};
+    }
+    if(nums.every(Number.isInteger)){value=cardinal(nums);if(value!==null)return {type:'mark',mark:value};}
+    const digit=w=>/^\d$/.test(w)?w:Number.isInteger(voiceWords[w])&&voiceWords[w]<10?String(voiceWords[w]):null;
+    const digits=words.map(digit);
+    if(digits.every(x=>x!==null))return {type:'mark',mark:Number(digits.join(''))};
+    // A chunk can be a printed number, a normal cardinal, or explicitly spoken digits.
+    const group=part=>{
+      if(!part.length)return null;
+      if(part.length===1&&/^\d{1,3}$/.test(part[0]))return part[0];
+      const d=part.map(digit);if(d.every(x=>x!==null)&&d.length<=3)return d.join('');
+      const n=cardinal(part.map(w=>voiceWords[w]));return n===null?null:String(n);
+    };
+    const candidates=new Set();
+    for(let split=1;split<words.length;split++){
+      const head=group(words.slice(0,split)),tail=group(words.slice(split));
+      if(head&&tail&&/^[1-9]\d{0,2}$/.test(head)&&/^\d{2,3}$/.test(tail)&&head.length+tail.length>=3&&head.length+tail.length<=5)candidates.add(head+tail);
+    }
+    // "тринадцать пять пятнадцать": a middle single digit between two pairs.
+    // Only use this pattern if a two-group reading was not possible.
+    if(!candidates.size)for(let a=1;a<words.length-1;a++)for(let b=a+1;b<words.length;b++){
+      const first=group(words.slice(0,a)),middle=group(words.slice(a,b)),last=group(words.slice(b));
+      if(first&&/^[1-9]\d$/.test(first)&&middle&&/^\d$/.test(middle)&&last&&/^\d{2}$/.test(last))candidates.add(first+middle+last);
+    }
+    if(candidates.size!==1)return null;
+    return {type:'mark',mark:Number([...candidates][0])};
+  }
+  function voiceReply(result,lang,type='mark'){
+    const ru=lang==='ru-RU',n=v=>String(v).replace('.',',');
+    if(!result?.ok||result.target===null)return ru?'Проверь начальную метку, длину и направление.':'Перевір початкову мітку, довжину та напрямок.';
+    if(type==='target')return (ru?'Конечная метка: ':'Кінцева мітка: ')+n(result.target)+'.';
+    if(result.actual===null)return ru?'Назови текущую метку.':'Назви поточну мітку.';
+    const prefix=(ru?'Метка ':'Мітка ')+n(result.end)+'. ';
+    if(result.over>0)return prefix+(ru?'Превышение: ':'Перевищення: ')+n(result.over)+(ru?' метров.':' метрів.');
+    if(result.remaining===0)return prefix+(ru?'Готово. Нужная длина достигнута.':'Готово. Потрібну довжину досягнуто.');
+    return prefix+(ru?'Осталось ':'Залишилось ')+n(result.remaining)+(ru?' метров.':' метрів.');
+  }
+  root.MTCableMeter=Object.freeze({calculate,billing,records,pendingRecords,savePending,completePending,add,addWithBilling,paidTotal,billingTarget,format,description,voiceCommand,voiceReply,historyRows,historyDate,historyText,fiberCount,HISTORY_MAX,MAX});
+})(typeof window!=='undefined'?window:globalThis);
+
 ;
 // js/ticket-editor-core.js
 /* Pre-app ticket editor state factory. */
@@ -845,6 +1366,35 @@ function blankCalcState(){
   function profileId(source){
     const p=profileParts(source);
     return JSON.stringify([p.city,p.street,p.house,p.apartment]);
+  }
+  // Separate address links do not alter ticket history. No proximity or alias inference.
+  function nodeAddress(source={}){
+    const p=profileParts(source);
+    if(!p.city||!p.street||!p.house||p.house==='(без номера)')return null;
+    if(p.apartment==='(без кв.)')p.apartment='';
+    return Object.values(p).every(v=>v.length<=240)?p:null;
+  }
+  function nodeLinks(value){
+    if(value===undefined)return [];
+    if(!Array.isArray(value)||value.length>5000)throw Error('INVALID_ADDRESS_NODE_LINKS');
+    const result=[],seen=new Set();
+    value.forEach(row=>{
+      if(!row||typeof row!=='object'||Array.isArray(row)||!['city','street','house','apartment','pointId'].every(k=>typeof row[k]==='string'))throw Error('INVALID_NODE_LINK');
+      const address=nodeAddress(row),pointId=text(row.pointId);
+      if(!address||!pointId||pointId.length>240)throw Error('INVALID_NODE_LINK');
+      const key=profileId(address);
+      if(seen.has(key))throw Error('DUPLICATE_NODE_LINK');
+      seen.add(key);result.push({...address,pointId});
+    });return result;
+  }
+  function nodeLinkFor(value,address){
+    const p=nodeAddress(address);
+    return p?nodeLinks(value).find(row=>profileId(row)===profileId(p))||null:null;
+  }
+  function setNodeLink(value,address,pointId=''){
+    const p=nodeAddress(address);if(!p)throw Error('INVALID_NODE_ADDRESS');
+    const rows=nodeLinks(value).filter(row=>profileId(row)!==profileId(p));if(pointId)rows.push({...p,pointId:String(pointId)});
+    return nodeLinks(rows);
   }
   function houseId(source){
     const p=profileParts(source);
@@ -904,7 +1454,7 @@ function blankCalcState(){
   function listProfiles(tickets=[]){
     const groups=new Map();
     tickets.forEach((ticket,index)=>{
-      if(!ticket||!text(ticket.city)||!text(ticket.street))return;
+      if(!ticket||ticket.nodeWorkPointId||!text(ticket.city)||!text(ticket.street))return;
       const id=profileId(ticket);
       if(!groups.has(id))groups.set(id,{id,...profileParts(ticket),address:addressLabel(ticket),tickets:[],newestIndex:index});
       const group=groups.get(id);group.tickets.push(ticket);group.newestIndex=Math.max(group.newestIndex,index);
@@ -1183,7 +1733,7 @@ function blankCalcState(){
     return value.flatMap((item,index)=>{const known=Date.parse(text(item?.createdAt)||text(item?.updatedAt)),fallback=new Date(Number.isFinite(known)?known:index);const point=normalizeNetworkPoint(item,fallback);return point?[point]:[];});
   }
 
-  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
+  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,nodeAddress,nodeLinks,nodeLinkFor,setNodeLink,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
 });
 
 ;
@@ -1864,6 +2414,7 @@ function blankCalcState(){
   function categoryFor(item){return CATEGORY_META[item?.category]?item.category:'Інше';}
   function markerLabel(item){
     if(item?.kind==='network')return item.name||item.type||'Точка мережі';
+    if(item?.passport)return item.name||'Будинок';
     const profile=item?.profiles?.[0];
     return profile?.address||[item?.city,item?.street,item?.house].filter(Boolean).join(', ')||'Будинок';
   }
@@ -2137,6 +2688,7 @@ function blankCalcState(){
     if(!container)return null;
     destroyMap();
     const statusNode=options.statusNode||null;
+    if(categories.includes(options.initialView?.focusCategory))selected.add(options.initialView.focusCategory);
     if(requestedEngine(options)==='maplibre'){
       if(root.MTToolsMapLibreAdapter?.mount){
         const mounted=root.MTToolsMapLibreAdapter.mount(container,objects,{...options,selectedCategories:selected});
@@ -2174,7 +2726,8 @@ function blankCalcState(){
     });
     bindFilters(options.filterRoot);
     applyFilters(options.filterRoot);
-    if(savedView)map.setView([savedView.lat,savedView.lng],savedView.zoom);
+    if(options.initialView)map.setView([options.initialView.lat,options.initialView.lng],options.initialView.zoom||17);
+    else if(savedView)map.setView([savedView.lat,savedView.lng],savedView.zoom);
     else if(bounds.length===1)map.setView(bounds[0],16);
     else if(bounds.length>1)map.fitBounds(bounds,{padding:[24,24],maxZoom:17});
     else map.setView(DEFAULT_CENTER,6);
@@ -2681,6 +3234,7 @@ function blankCalcState(){
         const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
         if(!response.ok) return {status:'unknown'};
         const data=response.body; const state=data&&data.state;
+        if(mutation.restoreCheck&&state&&Number.isSafeInteger(state.revision)&&state.revision===mutation.revision-1)return {status:'previous',state};
         if(!state||Number(state.revision)!==Number(mutation.revision)) return {status:'unknown'};
         const expectedFingerprint=await semanticFingerprint(mutation);
         if(state.fingerprint===expectedFingerprint || state.fingerprint===await semanticFingerprint(outgoingMutation(mutation))) return {status:'applied',state};
@@ -2819,9 +3373,11 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
         // ідемпотентно. Ack лише за точного збігу revision+fingerprint (це
         // саме наша мутація, не чужа правка); розбіжність за однакової
         // ревізії — конфлікт; «невідомо» — звичайний POST-шлях нижче.
-        if(item.attempted&&typeof this.transport.verifyStrict==='function'){
+        let verifiedPrevious=false;
+        if((item.attempted||item.restoreCheck)&&typeof this.transport.verifyStrict==='function'){
           let probe=null;
           try{probe=await this.transport.verifyStrict(item);}catch(_probeError){probe=null;}
+          verifiedPrevious=probe?.status==='previous'&&probe.state?.revision===item.revision-1;
           if(probe&&probe.state&&probe.status==='applied'){
             await this.commitReceipt(item,probe.state,true);
             this.resetBackoff();
@@ -2832,6 +3388,10 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
             failedEntities.add(key);
             return;
           }
+        }
+        // Never replay restored work when a receipt could have been lost.
+        if(item.restoreCheck&&!verifiedPrevious){
+          this.lastFailureCode='RESTORE_REVIEW';failedEntities.add(key);return;
         }
         const request=this.transport.send(item);
         const tracked=(async()=>{

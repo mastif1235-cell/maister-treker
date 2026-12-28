@@ -1,4 +1,8 @@
 // js/reports-domain.js
+function mtReportChronology(a,b){
+  const day=t=>{const n=parseDateStrict(t.date).getTime();return Number.isFinite(n)?n:9e15;};
+  return day(a)-day(b)||String(a.time||'').localeCompare(String(b.time||''))||String(a.id).localeCompare(String(b.id));
+}
 /* Canonical report/export/import maintenance workflows. */
 
 function openExportModal(){
@@ -30,7 +34,7 @@ function openExportModal(){
 function downloadExport(format, includeStats, hidePhones, safe=true){
   const md = format==='md';
   let out = md ? `# Реєстр заявок — Майстер-Трекер\n\n` : `РЕЄСТР ЗАЯВОК — МАЙСТЕР-ТРЕКЕР\n\n`;
-  const sorted = [...tickets].sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
+  const sorted = [...tickets].sort(mtReportChronology);
   sorted.forEach(t=>{
     if(safe){
       const kind=['Ремонт','Підключення','Інше','Монтаж','Діагностика'].includes(t.type)?t.type:'Інше';
@@ -321,21 +325,26 @@ async function renderReport(range){
   // v91.32: усі періоди рахуються від якоря mtReportState.anchor (за замовчуванням
   // — обрана дата заявок). Сам якір ←/→ зсувають; розрахунки сум не змінено.
   const anchorStr = mtReportState.anchor || currentTicketDate;
-  const ref = parseDate(anchorStr);
+  const ref = parseDateStrict(anchorStr);
   let list;
   let title;
   if(range==='day'){
     list = ticketsForDate(anchorStr); title = `за ${anchorStr}`;
   } else if(range==='week'){
     const start = new Date(ref); start.setDate(start.getDate() - 6);
-    list = tickets.filter(t=>{ const d=parseDate(t.date); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
+    list = tickets.filter(t=>{ const d=parseDateStrict(t.date); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='month'){
     list = tickets.filter(t=>isSameMonth(t.date, ref)); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='year'){
-    list=tickets.filter(t=>reportParseDate(t.date)?.getFullYear()===ref.getFullYear());
+    list=tickets.filter(t=>parseDateStrict(t.date).getFullYear()===ref.getFullYear());
     title='за '+reportPeriodLabel(range,anchorStr);
   } else {
     list = [...tickets]; title = 'за весь час';
+  }
+  const invalidCount=tickets.filter(t=>!Number.isFinite(parseDateStrict(t.date).getTime())).length;
+  if(invalidCount){
+    list=list.filter(t=>Number.isFinite(parseDateStrict(t.date).getTime()));
+    title+=' · Без дійсної дати поза звітом: '+invalidCount;
   }
   const navRow=document.getElementById('reportNavRow');
   if(navRow)navRow.style.display = range==='all' ? 'none' : 'flex';
@@ -355,7 +364,7 @@ async function renderReport(range){
     }
     return;
   }
-  list = list.sort((a,b)=> parseDate(a.date)-parseDate(b.date) || (a.time||'').localeCompare(b.time||''));
+  list = list.sort(mtReportChronology);
   const totals = calculateTicketReportTotals(list);
   const full = document.getElementById('reportFullToggle')?.checked;
   const unknownLimit=8;
@@ -441,11 +450,15 @@ function showAppsScriptModal(){
 
 function bindSettingsScreen(){
   bindSettingsLocalListsControls();
+  document.getElementById('mtCableVoiceLanguageSetting')?.addEventListener('change',e=>{
+    const prior=settings.cableMeterVoiceLanguage;settings.cableMeterVoiceLanguage=e.target.value==='uk-UA'?'uk-UA':'ru-RU';
+    try{if(saveSettings()===false)throw Error('storage');}catch{settings.cableMeterVoiceLanguage=prior;e.target.value=prior==='uk-UA'?'uk-UA':'ru-RU';showToast('Не вдалося зберегти мову лічильника.');}
+  });
   document.getElementById('backfillAddrBtn').addEventListener('click', backfillAddressDictionariesFromTickets);
   bindSettingsCoworkerControls();
 
-  document.getElementById('hourlyRateInput').addEventListener('input', e=>{
-    settings.hourlyRate = Number(e.target.value)||0; saveSettings(); renderShiftStats();
+  document.getElementById('hourlyRateInput').addEventListener('change', e=>{
+    const rate=mtPriceInput(e.target);if(!Number.isFinite(rate))return;settings.hourlyRate = rate; saveSettings(); renderShiftStats();
   });
   /* NEW (💰 Ціни): старий блок «Ціни за замовчуванням» прибрано з екрана —
      він дублював ті самі три ціни, що й розділ «💰 Ціни», і було незрозуміло,
@@ -455,6 +468,17 @@ function bindSettingsScreen(){
   document.getElementById('themeSwitch').addEventListener('change', e=>{
     settings.theme = e.target.checked ? 'dark' : 'light';
     saveSettings(); applyTheme();
+  });
+  document.getElementById('winterThemeSwitch')?.addEventListener('change',e=>{
+    const prior=settings.winterThemeEnabled;
+    settings.winterThemeEnabled=e.target.checked===true;
+    try{
+      if(saveSettings()===false)throw Error('storage');
+    }catch(_error){
+      settings.winterThemeEnabled=prior;
+      showToast('Не вдалося зберегти тему.');
+    }
+    applyTheme();
   });
   // NEW: захист входу
   document.getElementById('appLockToggle').addEventListener('change', async e=>{
@@ -612,7 +636,7 @@ function bindSettingsScreen(){
     const oldShifts=shifts,oldTickets=tickets;
     const retained=deletedTickets.concat(typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]);
     try{
-      const draft=JSON.parse(localStorage.getItem('ticketDraft')||'null');
+      const draft=await readTicketDraft();
       if(draft?.state)retained.push(draft.state);
     }catch(_error){showToast('Перевірте чернетку перед очищенням');return;}
     tickets = [];
@@ -882,7 +906,7 @@ function getConfiguredDispatchers(){
 }
 // Якщо диспетчер один — шле одразу йому. Якщо два — питає, кому саме
 // (конкретному або обом), через маленьку модалку з кнопками-іменами.
-function chooseDispatcherAndSend(sendFn){
+function chooseDispatcherAndSend(sendFn,restore=null){
   const list = getConfiguredDispatchers();
   if(!settings.tgBotToken || !list.length){ showToast('Спочатку вкажіть токен бота і Chat ID хоча б одного диспетчера в Налаштуваннях'); return; }
   if(list.length===1){ sendFn([list[0].chatId]); return; }
@@ -891,18 +915,18 @@ function chooseDispatcherAndSend(sendFn){
       ${list.map((d,i)=>`<button type="button" class="btn btn-block dispatcher-choice-btn" data-idx="${i}">✈️ ${escapeHtml(d.name || ('Диспетчер '+(i+1)))}</button>`).join('')}
       <button type="button" class="btn btn-accent btn-block" id="dispatcherChoiceAllBtn">✈️ Обом одразу</button>
     </div>
-  `, {onOpen: (root)=>{
+  `, {onClose:restore,onBack:restore,onOpen: (root)=>{
     root.querySelectorAll('.dispatcher-choice-btn').forEach(btn=>{
-      btn.addEventListener('click', ()=>{ closeModal(); sendFn([list[Number(btn.dataset.idx)].chatId]); });
+      btn.addEventListener('click', ()=>{ closeModal(); restore?.(); sendFn([list[Number(btn.dataset.idx)].chatId]); });
     });
-    document.getElementById('dispatcherChoiceAllBtn').addEventListener('click', ()=>{ closeModal(); sendFn(list.map(d=>d.chatId)); });
+    document.getElementById('dispatcherChoiceAllBtn').addEventListener('click', ()=>{ closeModal(); restore?.(); sendFn(list.map(d=>d.chatId)); });
   }});
 }
 function dispatcherTicketText(text){
   // share-domain loads before this script. Fail closed if that contract breaks.
   return typeof dispatcherForwardText==='function' ? dispatcherForwardText(text) : '';
 }
-async function sendTicketToDispatcher(id){
+async function sendTicketToDispatcher(id,restore=null){
   const t = tickets.find(x=>String(x.id)===String(id)); if(!t) return;
   chooseDispatcherAndSend(async (chatIds)=>{
     showToast('Надсилаю диспетчеру…');
@@ -910,7 +934,7 @@ async function sendTicketToDispatcher(id){
     const results = await Promise.all(chatIds.map(id2 => sendToTelegramChat(id2, dispatcherTicketText(t.content), null, null)));
     const okCount = results.filter(r=>r.ok).length;
     showToast(okCount===chatIds.length ? '✅ Надіслано диспетчеру!' : `Надіслано ${okCount} з ${chatIds.length}: ${results.find(r=>!r.ok)?.reason||''}`);
-  });
+  },restore);
 }
 async function sendCurrentTicketToDispatcher(){
   // працює навіть якщо заявку ще не збережено — рахуємо текст прямо з форми
@@ -2087,7 +2111,7 @@ function renderShiftCalendar(){
     const isToday = dateStr===todayStr;
     const isSelected = dateStr===currentShiftDate;
     const hasShift = hoursByDate[dateStr] > 0;
-    html += `<div class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasShift?'<span class="dot"></span>':''}</div>`;
+    html += `<button type="button" aria-pressed="${isSelected}" aria-label="${dateStr}" class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasShift?'<span class="dot"></span>':''}</button>`;
   }
   grid.innerHTML = html;
 }
@@ -2136,7 +2160,8 @@ async function addShift(){
   if(shiftSaveInProgress)return;
   const input=document.getElementById('shiftHours');
   const submitted=input.value;
-  const enteredHours=Number(submitted);
+  const enteredHours=Number(String(submitted).trim().replace(',','.'));
+  if(!/^\d+(?:[.,]\d{1,3})?$/.test(String(submitted).trim())||enteredHours>48){showToast('Вкажіть години від 0 до 48');return;}
   const hours=roundWorkedHours(enteredHours);
   if(!hours||hours<=0){ showToast('Вкажіть кількість годин');return; }
   const selected=[...coworkerSelection].join(', ');
@@ -2162,7 +2187,7 @@ async function deleteShift(id){
 /* Текстовий звіт за обраний місяць — для копіювання/відправки у Viber, Telegram тощо */
 function buildShiftMonthReport(){
   const monthShifts = shifts.filter(s=>isSameMonth(s.date, statsViewDate))
-    .sort((a,b)=> parseDate(a.date)-parseDate(b.date));
+    .sort((a,b)=> parseDateStrict(a.date)-parseDateStrict(b.date)||String(a.id).localeCompare(String(b.id)));
   return formatShiftMonthText(monthShifts, statsViewDate, MONTH_NAMES);
 }
 
@@ -2174,7 +2199,7 @@ function buildShiftMonthReport(){
 function buildCurrentMonthShiftsTelegramText(){
   const now = new Date();
   const monthShifts = shifts.filter(s=>isSameMonth(s.date, now))
-    .sort((a,b)=> parseDate(a.date)-parseDate(b.date));
+    .sort((a,b)=> parseDateStrict(a.date)-parseDateStrict(b.date)||String(a.id).localeCompare(String(b.id)));
   return formatShiftMonthText(monthShifts, now, MONTH_NAMES, `оновлено: ${formatDate(new Date())} ${formatTime(new Date())}`); // NEW: видно, що повідомлення живе й актуальне, а не застигле
 }
 let shiftsTelegramSyncBusy = false;
@@ -2536,9 +2561,11 @@ async function reconcileImportedTicketAmount(){
 
 function hasUnsavedChanges(){
   if(!formTouchedByUser) return false;
+  if(typeof mtNumberErrors!=='undefined'&&mtNumberErrors.get(calcState)?.size)return true;
   const s = calcState;
   if(s.signal) return true;
   if(s.otherNote) return true;
+  if(globalThis.MTCableMeter?.records(s).length||globalThis.MTCableMeter?.pendingRecords(s).length)return true;
   if(s.city || s.address || s.street || s.house || s.clientName || s.phone) return true;
   if(s.note || s.masterNote) return true;
   if(s.photo) return true;
@@ -2570,6 +2597,102 @@ function hasUnsavedChanges(){
 
 /* ---- Автозбереження чернетки ---- */
 const DRAFT_KEY = 'ticketDraft';
+const DRAFT_RESCUE_KEY = 'ticketDraftRescueV1';
+let draftFallbackActive=false,draftWrite=Promise.resolve(true),lastDraftWarning=0,draftWriteVersion=0,draftRescueNoticeShown=false;
+function draftWarning(){
+  if(!lastDraftWarning||Date.now()-lastDraftWarning>15000){
+    lastDraftWarning=Date.now();
+    showToast('⚠️ Чернетку не збережено. Перевірте вільне місце; не закривайте застосунок.');
+  }
+}
+function draftRescueTransaction(mode,value){
+  if(typeof ticketsDb==='undefined'||!ticketsDb)return Promise.resolve({ok:false});
+  return new Promise(resolve=>{
+    try{
+      const tx=ticketsDb.transaction(TICKETS_STORE,mode),store=tx.objectStore(TICKETS_STORE);
+      const req=mode==='readonly'?store.get(DRAFT_RESCUE_KEY):value===undefined?store.delete(DRAFT_RESCUE_KEY):store.put(value,DRAFT_RESCUE_KEY);
+      tx.oncomplete=()=>resolve({ok:true,value:mode==='readonly'?req.result:undefined});
+      tx.onabort=tx.onerror=()=>resolve({ok:false});
+    }catch{resolve({ok:false});}
+  });
+}
+function readPrimaryTicketDraft(){
+  try{return JSON.parse(localStorage.getItem(DRAFT_KEY)||'null');}catch{return null;}
+}
+async function readTicketDraft(){
+  await draftWrite;
+  const primary=readPrimaryTicketDraft(),rescue=await draftRescueTransaction('readonly');
+  if(!rescue.ok&&(draftFallbackActive||typeof ticketsDb!=='undefined'&&ticketsDb))throw Error('DRAFT_READ_FAILED');
+  if(rescue.ok)draftFallbackActive=!!rescue.value;
+  if(rescue.value&&(!primary||Number(rescue.value.ts)>=Number(primary.ts)))return rescue.value.draft||null;
+  return primary;
+}
+function writeTicketDraft(draft,reconcile=false){
+  const ts=Math.max(Date.now(),Number(draft?.ts)||0),version=++draftWriteVersion;
+  let localOk=false;
+  try{
+    if(draft===null)localStorage.removeItem(DRAFT_KEY);else localStorage.setItem(DRAFT_KEY,JSON.stringify(draft));
+    localOk=true;
+  }catch{}
+  // Keep ordinary writes synchronous; use IDB only on failure or to clear an old rescue.
+  if(reconcile||!localOk||draftFallbackActive){
+    draftFallbackActive=true;
+    // Start transaction now, including visibilitychange/pagehide, rather than defer creation.
+    const work=draftRescueTransaction('readwrite',localOk?undefined:{ts,draft});
+    draftWrite=work.then(r=>{
+      if(r.ok&&localOk&&version===draftWriteVersion)draftFallbackActive=false;
+      if(r.ok&&!localOk&&draft!==null&&version===draftWriteVersion&&!draftRescueNoticeShown){draftRescueNoticeShown=true;showToast('Чернетку збережено в резервному сховищі. Локальне сховище недоступне.');}
+      if(!r.ok)draftWarning();
+      return r.ok;
+    });
+    return draftWrite;
+  }
+  draftWrite=Promise.resolve(true);
+  return draftWrite;
+}
+// Retain unfinished text separately from the numeric model. Scope it to this editor.
+const mtNumberErrors=new WeakMap();
+// Catalog rows may repeat an ID (historical price variants). mergeTicketRows
+// consumes equal IDs in order, so use the occurrence within that ID only.
+function mtRowNumberKey(kind,rows,index){
+  const id=rows[index]?.id;
+  let occurrence=0;
+  for(let i=0;i<index;i++)if(rows[i]?.id===id)occurrence++;
+  return JSON.stringify([kind,typeof id,id,occurrence]);
+}
+function mtNumberKey(el){
+  if(el.id)return el.id;
+  const d=el.dataset;
+  if(d.eqidx!=null)return mtRowNumberKey('eq',calcState.equipment,d.eqidx);
+  if(d.cabidx!=null)return mtRowNumberKey(d.ticketNumber+':cab',calcState.cables,d.cabidx);
+  if(d.pwidx!=null)return mtRowNumberKey(d.ticketNumber+':pw',calcState.presetWorks,d.pwidx);
+  return 'aw:'+el.closest('[data-awidx]')?.dataset.awidx;
+}
+function mtRememberNumber(el){
+  if(!el.dataset?.ticketNumber)return;
+  if(!mtNumberErrors.has(calcState))mtNumberErrors.set(calcState,new Map());
+  const map=mtNumberErrors.get(calcState),key=mtNumberKey(el);
+  if(Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber)))map.delete(key);
+  else map.set(key,el.value);
+}
+function mtRestoreNumberText(){
+  const map=mtNumberErrors.get(calcState);
+  if(!map?.size)return;
+  for(const el of mtDraftNumberInputs()){
+    const key=mtNumberKey(el);
+    if(map.has(key)){el.value=map.get(key);el.setAttribute('aria-invalid','true');}
+  }
+}
+function mtLegacyNumberKeys(s){
+  return ['f_rawSum','f_callFee','f_tariff',
+    ...(s.equipment||[]).map((_,i,rows)=>mtRowNumberKey('eq',rows,i)),
+    ...(s.cables||[]).flatMap((_,i,rows)=>['meters:cab','money:cab'].map(k=>mtRowNumberKey(k,rows,i))),
+    ...(s.presetWorks||[]).flatMap((_,i,rows)=>['quantity:pw','money:pw'].map(k=>mtRowNumberKey(k,rows,i))),
+    ...(s.additionalWork||[]).map((_,i)=>'aw:'+i)];
+}
+function mtDraftNumberInputs(){
+  return Array.from(document.querySelectorAll?.('#calcForm input[data-ticket-number]')||[]);
+}
 
 let draftTimer=null;
 let draftSaveIntent=null;
@@ -2578,11 +2701,11 @@ function bindDraftSaveIntent(intent){
   draftSaveIntent=intent.id;
   saveDraftToLocalStorage();
 }
-function clearRecoveredDraft(id){
+async function clearRecoveredDraft(id){
   try{
-    const draft=JSON.parse(localStorage.getItem(DRAFT_KEY));
-    if(id&&draft?.saveIntent===id)localStorage.removeItem(DRAFT_KEY);
-  }catch(_){ /* Never discard an unreadable or unrelated draft. */ }
+    const draft=await readTicketDraft();
+    if(id&&draft?.saveIntent===id)await writeTicketDraft(null);
+  }catch(_){ /* Never discard an unreadable or unrelated draft. */ draftWarning(); }
 }
 function stopDraftTimer(){
   if(draftTimer!==null)clearTimeout(draftTimer);
@@ -2601,67 +2724,107 @@ function bindDraftAutosave(){
     stopDraftTimer();
     draftTimer=setTimeout(flush,350);
   }
+  form.addEventListener('input',e=>mtRememberNumber(e.target),true);
   for(const event of ['input','change','click'])form.addEventListener(event,schedule);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
   window.addEventListener('pagehide',flush);
 }
+function mtInvalidTicketNumbers(){
+  const fields=mtDraftNumberInputs();if(!fields.length)return [];
+  const raw=ticketUsesRawEditor(calcState),other=getEffectiveType()==='Інше';
+  return fields.filter(el=>{
+    if(mtNumberErrors.get(calcState)?.has(mtNumberKey(el))){
+      el.setAttribute('aria-invalid','true');return true;
+    }
+    if(el.disabled||raw&&el.id!=='f_rawSum'||!raw&&(other||el.id==='f_rawSum'))return false;
+    const invalid=!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber));
+    el.setAttribute('aria-invalid',String(invalid));
+    return invalid;
+  });
+}
 function saveDraftToLocalStorage(){
   if(!formTouchedByUser||globalThis.MTSingleWriterLock?.canWrite?.()===false)return;
   if(!draftSaveIntent)syncFormToState(); // NEW: без цього calcState міг лишатись застарілим (не оновлювався на кожне натискання клавіші) — автозбереження раз на 30с іноді записувало старі дані, а не те, що реально введено в полях
-  if(!hasUnsavedChanges()&&!mtHasEditingId()){
-    try{localStorage.removeItem(DRAFT_KEY);}catch(_){}
-    return;
+  const invalidNumbers=mtDraftNumberInputs().filter(el=>!Number.isFinite(parseTicketNumber(el.value,el.dataset.ticketNumber)))
+    .map(el=>({key:mtNumberKey(el),value:el.value}));
+  if(!invalidNumbers.length&&!hasUnsavedChanges()&&!mtHasEditingId()){
+    return writeTicketDraft(null);
   }
-  try{
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({
-      ts: Date.now(),
-      saveIntent:draftSaveIntent||undefined,
-      editingTicketId,
-      state: calcState,
-      // Потрібно після перезапуску відрізнити фото самої збереженої заявки
-      // від фото, доданих лише до чернетки й ще не підтверджених збереженням.
-      originalPhotoKeys: calcOriginalPhotoKeys.slice()
-    }));
-  }catch(e){ /* сховище повне чи недоступне — пропускаємо, це не критично */ }
+  return writeTicketDraft({
+    ts:Date.now(),orderId:typeof naryadPendingCompletionId==='undefined'?undefined:naryadPendingCompletionId??undefined,saveIntent:draftSaveIntent||undefined,editingTicketId,state:JSON.parse(JSON.stringify(calcState)),
+    invalidNumbers,
+    originalPhotoKeys:calcOriginalPhotoKeys.slice()
+  });
 }
 
 function clearDraft(){
   draftSaveIntent=null;
   stopDraftTimer();
   formTouchedByUser=false;
-  try{localStorage.removeItem(DRAFT_KEY);}catch(_){showToast('Не вдалося прибрати локальну чернетку.');}
+  return writeTicketDraft(null);
 }
 
 // NEW: прибирає з IndexedDB фото, додані в поточному сеансі редагування,
 // але так і не збережені в жодній заявці (щоб не накопичувалось "сміття"
 // при скасуванні редагування/створення заявки з уже зробленими фото).
 function cleanupUnsavedNewPhotos(){
+  if(typeof toolsClearCalculatorDraft==='function'&&toolsClearCalculatorDraft()===false)return;
   (calcState.photos||[]).forEach(key=>{
-    if(key && String(key).startsWith('idb:') && !calcOriginalPhotoKeys.includes(key)) deletePhotoKey(key);
+    if(key && String(key).startsWith('idb:') && !calcOriginalPhotoKeys.includes(key)&&
+      (typeof toolsPhotoKeyStillUsed!=='function'||!toolsPhotoKeyStillUsed(key,null))) deletePhotoKey(key);
   });
 }
 function cleanupUnsavedDraftPhotos(draft){
+  if(typeof toolsClearCalculatorDraft==='function'&&toolsClearCalculatorDraft()===false)return;
   // Старі чернетки не мають цього списку. Не видаляємо їхні фото навмання:
   // частина з них могла належати вже збереженій заявці.
   if(!Array.isArray(draft.originalPhotoKeys)) return;
   const originalKeys = draft.originalPhotoKeys;
   (draft.state.photos||[]).forEach(key=>{
-    if(key && String(key).startsWith('idb:') && !originalKeys.includes(key)) deletePhotoKey(key);
+    if(key && String(key).startsWith('idb:') && !originalKeys.includes(key)&&
+      (typeof toolsPhotoKeyStillUsed!=='function'||!toolsPhotoKeyStillUsed(key,null))) deletePhotoKey(key);
   });
 }
 
 function mtHasEditingId(){return editingTicketId!=null && editingTicketId!=='';}
 async function restoreDraftIfAny(){
-  const raw = localStorage.getItem(DRAFT_KEY);
-  if(!raw) return;
   let draft;
-  try{ draft = JSON.parse(raw); } catch(e){ clearDraft(); return; }
+  try{draft=await readTicketDraft();}catch{draftWarning();return;}
+  if(!draft){try{if(localStorage.getItem(DRAFT_KEY))await clearDraft();}catch{draftWarning();}return;}
   if(!draft || !draft.state) { clearDraft(); return; }
+  if(draft.orderId!=null){
+    const n=mtOrder(draft.orderId),id=n?.pendingTicketId||n?.ticketId;
+    if(id&&tickets.some(t=>t.id===id)){
+      draft={...draft,editingTicketId:id,state:{...draft.state,id}};
+    }else if(n?.pendingTicketId===draft.editingTicketId&&n?.pendingTicketId&&!ticketsStorageDegraded){
+      draft={...draft,editingTicketId:null,state:{...draft.state,id:null}};
+    }
+  }
   const d = new Date(draft.ts);
   const ok = await openConfirmModal({title:'Відновити незбережену чернетку?',message:`Чернетка від ${formatDate(d)} ${formatTime(d)} буде відкрита для продовження роботи.`,confirmLabel:'Відновити'});
-  if(!ok){ cleanupUnsavedDraftPhotos(draft); clearDraft(); return; }
+  if(!ok){
+    if(await clearDraft()){
+      try{if(!await readTicketDraft()){cleanupUnsavedDraftPhotos(draft);return;}}
+      catch{draftWarning();}
+    }
+    showToast('Не вдалося підтвердити видалення чернетки. Фото залишено.');
+    return restoreDraftIfAny();
+  }
   editingTicketId = draft.editingTicketId ?? null;
   loadTicketIntoForm(draft.state);
+  if(draft.orderId!=null){
+    const n=mtOrder(draft.orderId);
+    if(n&&!n.done)naryadPendingCompletionId=n.id;
+    else showToast('Наряд відсутній або вже виконаний. Перевірте заявку.');
+  }
+  const fields=mtDraftNumberInputs();
+  const legacy=mtLegacyNumberKeys(draft.state);
+  for(const item of (Array.isArray(draft.invalidNumbers)?draft.invalidNumbers:[])){
+    const key=item?.key??legacy[item?.i],field=fields.find(el=>mtNumberKey(el)===key);
+    if(field&&typeof item.value==='string'){field.value=item.value;mtRememberNumber(field);}
+    else showToast('Поле чернетки відсутнє в каталозі. Перевірте суми.');
+  }
+  if(typeof computeTotal==='function')computeTotal();
   formTouchedByUser = true; // відновлена чернетка вже містить незбережені користувацькі зміни
   if(Array.isArray(draft.originalPhotoKeys)) calcOriginalPhotoKeys = draft.originalPhotoKeys.slice();
   if(mtHasEditingId()){
@@ -2730,6 +2893,23 @@ function resetCalcForm(presetDate, overrides){
   formTouchedByUser = false; // програмні defaults/render не є користувацькою правкою
 }
 
+function mtEditorCableRows(ticket){
+  const state={...ticket};
+  if(!state.cables || !state.cables.length){
+    // NEW: сумісність із зовсім старими заявками — переносимо старі окремі поля
+    // UTP/Оптика (якщо були) у новий динамічний список кабелів; для заявок, де
+    // просто не було вибрано жодного кабелю, дає той самий (порожній) результат
+    state.cables = getCableTypesConfig().map(c=>({id:c.id, label:c.label, meters:0, pricePerMeter:c.pricePerMeter}));
+    const utp = state.cables.find(c=>c.id==='utp');
+    if(utp && state.utpMeters) { utp.meters = Number(state.utpMeters)||0; utp.pricePerMeter = Number(state.utpPrice)||utp.pricePerMeter; }
+    const optic = state.cables.find(c=>c.id==='optic');
+    if(optic && state.opticMeters) { optic.meters = Number(state.opticMeters)||0; optic.pricePerMeter = Number(state.opticPrice)||optic.pricePerMeter; }
+  } else {
+    state.cables = mergeCablesWithCatalog(state.cables, getCableTypesConfig());
+  }
+  return state.cables;
+}
+
 function loadTicketIntoForm(t){
   calcState = JSON.parse(JSON.stringify(t)); // глибока копія, щоб не мутувати реєстр до збереження
   // Старі заявки не мають окремої базової ціни. Беремо їхнє фактичне
@@ -2758,18 +2938,7 @@ function loadTicketIntoForm(t){
   // ще зберігався весь каталог із checked:false (просто нічого не зміниться).
   calcState.equipment = mergeEquipmentWithCatalog(calcState.equipment, getEquipmentConfig());
   calcState.presetWorks = mergePresetWorksWithCatalog(calcState.presetWorks, getWorkTypesConfig());
-  if(!calcState.cables || !calcState.cables.length){
-    // NEW: сумісність із зовсім старими заявками — переносимо старі окремі поля
-    // UTP/Оптика (якщо були) у новий динамічний список кабелів; для заявок, де
-    // просто не було вибрано жодного кабелю, дає той самий (порожній) результат
-    calcState.cables = getCableTypesConfig().map(c=>({id:c.id, label:c.label, meters:0, pricePerMeter:c.pricePerMeter}));
-    const utp = calcState.cables.find(c=>c.id==='utp');
-    if(utp && calcState.utpMeters) { utp.meters = Number(calcState.utpMeters)||0; utp.pricePerMeter = Number(calcState.utpPrice)||utp.pricePerMeter; }
-    const optic = calcState.cables.find(c=>c.id==='optic');
-    if(optic && calcState.opticMeters) { optic.meters = Number(calcState.opticMeters)||0; optic.pricePerMeter = Number(calcState.opticPrice)||optic.pricePerMeter; }
-  } else {
-    calcState.cables = mergeCablesWithCatalog(calcState.cables, getCableTypesConfig());
-  }
+  calcState.cables=mtEditorCableRows(calcState);
   // якщо в збереженій заявці немає додаткових робіт — все одно показуємо
   // одне порожнє поле для вводу, а не порожній список з кнопкою "+"
   calcState.additionalWork = (calcState.additionalWork && calcState.additionalWork.length)
@@ -2832,7 +3001,7 @@ function fillFormFromState(){
   typeField.querySelector('[value="Імпорт"]').hidden = !imported;
   const incident=globalThis.MTTicketIncident?.is(calcState);
   const incidentOption=typeField.querySelector('[value="Масова аварія"]');
-  if(incidentOption){incidentOption.hidden=!incident;incidentOption.disabled=!incident;}
+  if(incidentOption){const available=incident||mtCanOfferIncidentType();incidentOption.hidden=!available;incidentOption.disabled=!available;}
   typeField.disabled = imported||incident;
   typeField.value = incident?'Масова аварія':calcState._voiceDirectoryOnly ? (calcState.type||'') : (calcState.type||'Підключення');
   mtCloseIncidentAddressMenus();
@@ -2886,6 +3055,7 @@ function fillFormFromState(){
   updateCallFeeLabel();
   renderEquipmentList();
   renderCablesList(); // NEW: динамічний список кабелів замість фіксованих UTP/Оптика
+  if(typeof mtRenderCableMeasurements==='function')mtRenderCableMeasurements();
   renderPresetWorksList();
   renderAdditionalWorkList();
   renderCalcTagChips();
@@ -2894,6 +3064,7 @@ function fillFormFromState(){
   renderGeoBadge();
   if(typeof toolsRenderTicketNetworkLinks==='function')toolsRenderTicketNetworkLinks();
   computeTotal();
+  mtRefreshIncidentTypeLock();
 }
 
 function updateOnuSignalCustomVisibility(focusCustom=false){
@@ -3037,6 +3208,7 @@ function toggleTypeOtherField(){
   document.getElementById('calcMacCard').classList.toggle('hidden', other || raw);
   document.getElementById('calcPricingBlocks').classList.toggle('hidden', other || raw);
   document.getElementById('f_payment').required = !other && calcState.type !== 'Імпорт';
+  if(typeof toolsNodeWorkEditorHint==='function')toolsNodeWorkEditorHint();
 }
 // NEW: підставляє ціну виклику/підключення за замовчуванням при зміні типу
 // заявки — але тільки якщо майстер ще не ввів своє значення вручну.
@@ -3091,6 +3263,7 @@ function applyDefaultCallFee(){
   });
   calcState.callFee=effectiveFee;
   document.getElementById('f_callFee').value = effectiveFee;
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
   computeTotal();
 }
 
@@ -3100,6 +3273,7 @@ function applyDefaultTariff(){
   if(!tariffIsAutoDefault || ticketUsesRawEditor(calcState)) return;
   // NEW (💰 Ціни): тариф теж враховує індивідуальну ціну населеного пункту.
   document.getElementById('f_tariff').value = pricingAutofillFor(getEffectiveType()).tariff;
+  if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
   computeTotal();
 }
 
@@ -3181,17 +3355,17 @@ function syncFormToState(){
   const cred = parseCredentials(document.getElementById('f_credRaw').value);
   calcState.login = cred.login;
   calcState.password = cred.password;
-  calcState.date = document.getElementById('f_date').value.trim() || formatDate(new Date());
+  calcState.date = document.getElementById('f_date').value.trim();
   calcState.time = document.getElementById('f_time').value.trim() || formatTime(new Date());
   if(!Object.prototype.hasOwnProperty.call(calcState,'baseCallFee')){
-    calcState.baseCallFee=safeNonNegativeNumber(document.getElementById('f_callFee').value);
+    calcState.baseCallFee=ticketNumberValue(document.getElementById('f_callFee').value);
   }
   calcState.callFee=effectiveTicketCallFee({
     ...calcState,
     type:calcState.type,
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
   });
-  calcState.tariff=safeNonNegativeNumber(document.getElementById('f_tariff').value);
+  calcState.tariff=ticketNumberValue(document.getElementById('f_tariff').value);
   calcState.payment = document.getElementById('f_payment').value;
   // NEW: для "Змішана" cashAmount/cardAmount і так вже актуальні — їх
   // рахує й одразу пише в calcState сам renderMixedPaymentItems() при
@@ -3213,7 +3387,7 @@ function syncFormToState(){
   // і правки в цих двох полях губились при випадковому закритті застосунку.
   if(ticketUsesRawEditor(calcState)){
     calcState.content = readRawTicketText();
-    calcState.sum=safeNonNegativeNumber(document.getElementById('f_rawSum').value);
+    calcState.sum=ticketNumberValue(document.getElementById('f_rawSum').value);
   }
   if(globalThis.MTTicketIncident?.is(calcState)) mtSyncIncidentEditor();
   // geoLink вже синхронізується через setGeoLink
@@ -3314,7 +3488,7 @@ async function mtCommitProfile(ids,edit){
   }finally{mtProfileWriting=false;}
 }
 
-function openAbonentGeoEditModal(ids, currentLink){
+function openAbonentGeoEditModal(ids, currentLink,returnTo=renderAddressNav){
   openModal(currentLink ? '✏️ Геолокація абонента' : '📍 Додати геолокацію', `
     <div style="font-size:13px; color:var(--text-dim); margin-bottom:10px;">
       Відкрий Google Maps → постав мітку → Поділитися → Копіювати посилання → встав нижче. Застосується до всіх заявок за цією адресою (${ids.length} шт.).
@@ -3329,14 +3503,14 @@ function openAbonentGeoEditModal(ids, currentLink){
       ${currentLink ? `<button type="button" class="btn btn-danger" id="abonentGeoClearBtn" style="flex:1;">🗑️ Прибрати</button>` : ''}
       <button type="button" class="btn btn-accent" id="abonentGeoSaveBtn" style="flex:2;">✅ Зберегти</button>
     </div>
-  `, {onClose: renderAddressNav, onOpen: ()=>{
+  `, {onClose:returnTo,onBack:returnTo,onOpen: ()=>{
     document.getElementById('abonentGeoOpenMapsBtn').onclick = ()=> window.open('https://www.google.com/maps', '_blank');
-    document.getElementById('abonentGeoRefineBtn').onclick = ()=> openAbonentMapPointPicker(ids);
+    document.getElementById('abonentGeoRefineBtn').onclick = ()=> openAbonentMapPointPicker(ids,returnTo);
     const clearBtn = document.getElementById('abonentGeoClearBtn');
     if(clearBtn) clearBtn.onclick = async()=>{
       if(!await mtCommitProfile(ids,t=>{t.geoLink='';t.geoLat=null;t.geoLng=null;Object.assign(t,MTToolsCore.geoStamp(null));}))return;
       showToast('Геолокацію прибрано');
-      renderAddressNav();
+      returnTo();
     };
     document.getElementById('abonentGeoSaveBtn').onclick = async()=>{
       const raw = document.getElementById('abonentGeoPasteInput').value.trim();
@@ -3358,7 +3532,7 @@ function openAbonentGeoEditModal(ids, currentLink){
         return;
       }
       showToast('✅ Геолокацію збережено');
-      renderAddressNav();
+      returnTo();
     };
   }});
 }
@@ -3366,25 +3540,25 @@ function openAbonentGeoEditModal(ids, currentLink){
 /* NEW: редагування примітки про абонента прямо з профілю — окремо від
    повного "Редагувати абонента", щоб не заходити всередину заради одного
    поля. Так само застосовується одразу до всіх заявок за цією адресою. */
-function openAbonentNoteEditModal(ids, currentNote){
+function openAbonentNoteEditModal(ids, currentNote,returnTo=renderAddressNav){
   openModal(currentNote ? '✏️ Примітка про абонента' : '📝 Додати примітку', `
     <div class="field"><textarea id="abonentNoteEditInput" placeholder="Наприклад: землячка з Кураховки" style="min-height:100px;">${escapeHtml(currentNote||'')}</textarea></div>
     <div class="row" style="gap:8px; margin-top:10px;">
       ${currentNote ? `<button type="button" class="btn btn-danger" id="abonentNoteClearBtn" style="flex:1;">🗑️ Прибрати</button>` : ''}
       <button type="button" class="btn btn-accent" id="abonentNoteSaveBtn" style="flex:2;">✅ Зберегти</button>
     </div>
-  `, {onClose: renderAddressNav, onOpen: ()=>{
+  `, {onClose:returnTo,onBack:returnTo,onOpen: ()=>{
     const clearBtn = document.getElementById('abonentNoteClearBtn');
     if(clearBtn) clearBtn.onclick = async()=>{
       if(!await mtCommitProfile(ids,t=>{t.abonentNote='';}))return;
       showToast('Примітку прибрано');
-      renderAddressNav();
+      returnTo();
     };
     document.getElementById('abonentNoteSaveBtn').onclick = async()=>{
       const val = document.getElementById('abonentNoteEditInput').value.trim();
       if(!await mtCommitProfile(ids,t=>{t.abonentNote=val;}))return;
       showToast('✅ Примітку збережено');
-      renderAddressNav();
+      returnTo();
     };
   }});
 }
@@ -3444,7 +3618,21 @@ async function saveTicketFromForm(e){
   const saveBtnOriginalText = saveBtn.textContent;
   saveBtn.textContent = '⏳ Збереження...';
   try{
+  const invalidNumbers=mtInvalidTicketNumbers();
+  if(invalidNumbers.length){
+    for(let parent=invalidNumbers[0].parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+    invalidNumbers[0].focus();showToast('Перевірте виділені числа: допустимі невід’ємні значення, кількість більша за 0, можна дробову.');return;
+  }
   syncFormToState();
+  if(!editingTicketId&&calcState.geoSource==='house'&&typeof mtHomeGeoPrefill==='function'){
+    Object.assign(calcState,mtHomeGeoPrefill(calcState)||{geoLink:'',geoLat:null,geoLng:null,geoSource:null,geoRecordedAt:null,geoAccuracy:null});
+    renderGeoBadge();
+  }
+  if(typeof parseDateStrict==='function'){
+    const date=parseDateStrict(calcState.date);
+    if(!Number.isFinite(date.getTime())){showToast('Оберіть дійсну дату заявки');document.getElementById('f_dateNative')?.focus();return;}
+    calcState.date=formatDate(date);
+  }
   if(!mtEditingTargetPresent())return;
   if(globalThis.MTTicketIncident?.is(calcState)){
     const a=calcState.massIncident;
@@ -3598,7 +3786,13 @@ async function saveTicketFromForm(e){
   } else {
     const createdAtMs=Date.now();calcState.createdAtMs=createdAtMs;calcState.createdAt=new Date(createdAtMs).toISOString();
     // UUID identifies the ticket; creation/order time is stored separately above.
-    calcState.id = MTSyncEngineRuntime.uuid();
+    const order=typeof naryadPendingCompletionId!=='undefined'&&naryadPendingCompletionId!=null?mtOrder(naryadPendingCompletionId):null;
+    const nextId=order?.pendingTicketId||MTSyncEngineRuntime.uuid();
+    if(typeof naryadPendingCompletionId!=='undefined'&&naryadPendingCompletionId!=null&&
+      (tickets.some(t=>t.id===nextId)||!mtReserveOrder(naryadPendingCompletionId,nextId))){
+      showToast('Перевірте наряд і місце у сховищі. Заявку не створено.');return;
+    }
+    calcState.id = nextId;
     const newTicket = JSON.parse(JSON.stringify(calcState));
     delete newTicket._voiceDirectoryOnly;
     delete newTicket._voiceReview;
@@ -3631,8 +3825,15 @@ async function saveTicketFromForm(e){
     await deleteUnreferencedTicketPhotos([{photos:prevPhotoKeys}],deletedTickets.concat(owners));
   }
   showToast(successMessage);
+  if(savedTicketRef && naryadPendingCompletionId!=null){
+    if(!mtFinishOrder(naryadPendingCompletionId,savedTicketRef.id))showToast('Заявку записано. Статус наряду буде відновлено при запуску.');
+    naryadPendingCompletionId=null;
+    updateNaryadQueueBtn();
+  }
+
   // Clear both drafts after durable save, before waiting on the report queue.
-  clearDraft();
+  const cleared=await clearDraft();
+  if(cleared===false)showToast('Заявку записано, але чернетку не видалено. Не зберігайте її повторно.');
   if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
   // Independent report outbox starts only AFTER durable local persistence.
   // Its own bounded failures must never block the form or legacy sync.
@@ -3668,25 +3869,15 @@ async function saveTicketFromForm(e){
     // restores the Таблиця Д channel and sends — no Settings visit required.
     try{const ensure=globalThis.MTDispatcherReport&&globalThis.MTDispatcherReport.ensureChannel;if(typeof ensure==='function'){const p=ensure();if(p&&typeof p.catch==='function')p.catch(()=>{});}}catch(_){/* auto-resume must never break a save */}
   }
-  if(savedTicketRef && naryadPendingCompletionId){
-    const naryad = naryadQueue.find(n=>String(n.id)===String(naryadPendingCompletionId));
-    if(naryad){
-      if(!naryad.done){naryad.completedAt=Date.now();naryad.completedDay=naryadItemDate(naryad,formatDate);}
-      naryad.done = true;
-      // Зберігаємо стабільний зв'язок із щойно створеною заявкою. До цього
-      // моменту черга містила лише сирий текст наряду, тому після перезапуску
-      // застосунку без цього поля безпечно відкрити заявку на редагування було неможливо.
-      naryad.ticketId = savedTicketRef.id;
-      saveNaryadQueue();
-      updateNaryadQueueBtn();
-    }
-    naryadPendingCompletionId = null;
-  }
   if(savedTicketRef) backupTicketToTelegram(savedTicketRef); // NEW: фонова резервна копія тексту/фото в Telegram (не блокує збереження)
 
   currentTicketDate = calcState.date;
   resetCalcForm();
+  const listReturn=typeof appNavigationPeek==='function'?appNavigationPeek():null;
   appNavigationDrop('ticket-editor');
+  if(listReturn?.key==='ticket-editor'&&listReturn.state?.date===currentTicketDate&&Array.isArray(listReturn.state.tags)){
+    listReturn.restore(listReturn.state);return;
+  }
   returnAfterTicketEdit();
   renderTicketsScreen();
   }finally{
@@ -3697,6 +3888,109 @@ async function saveTicketFromForm(e){
 }
 
 /* UI for the opt-in incident editor. Existing tickets are read-only links. */
+// An incident can be discarded by changing type only when it is a new,
+// genuinely empty draft. Read the live controls too: the draft autosave is
+// debounced, so a just-entered address or cause might not be in calcState yet.
+// Offer the fourth type for new, ordinary drafts too. A saved subscriber
+// ticket has its own history, money and synchronization identity: never
+// convert it into a group incident in place.
+function mtCanOfferIncidentType(){
+  return !mtHasEditingId()&&(calcState.id==null||calcState.id==='')&&!ticketUsesRawEditor(calcState)&&
+    !calcState._voiceDirectoryOnly&&['Підключення','Ремонт','Інше'].includes(calcState.type);
+}
+function mtCanEnterIncident(){
+  if(!mtCanOfferIncidentType()||naryadPendingCompletionId)return false;
+  const incompatible=['f_client','f_phone','f_mac','f_signalPreset','f_signalCustom','f_credRaw','f_contractManual',
+    'f_note','f_masterNote','f_otherNote','f_payment'];
+  if(incompatible.some(id=>String(document.getElementById(id)?.value||'').trim()))return false;
+  if(calcState.clientName||calcState.phone||calcState.login||calcState.password||calcState.contractNumber||
+    calcState.abonentNote||calcState.extraPhones?.length||calcState.content||calcState.sum||calcState.note||calcState.masterNote||
+    calcState.photo||calcState.photos?.length||calcState.tgPhotoFileId||calcState.tgPhotoFileIds?.length||
+    calcState.networkPointIds?.length||calcState.diagnosticHistory?.length||calcState.macAddress||calcState.signal||
+    calcState.presetWorks?.some(w=>w.checked)||calcState.cables?.some(c=>Number(c.meters)>0)||
+    calcState.additionalWork?.some(w=>w.desc||w.sum)||globalThis.MTCableMeter?.records(calcState).length||
+    globalThis.MTCableMeter?.pendingRecords(calcState).length||mtInvalidTicketNumbers().length)return false;
+  // The connection form preselects one catalog ONU; this is a default, not
+  // a paid item entered by the user. Never discard changed price/quantity.
+  const catalog=getEquipmentConfig();
+  if((calcState.equipment||[]).some(e=>e.checked&&!(calcState.type==='Підключення'&&isTicketOnuEquipment(e)&&
+    Number(e.qty??1)===1&&Number(e.consumption_qty??1)===1&&catalog.some(c=>c.id===e.id&&Number(c.price)===Number(e.price)))))return false;
+  if((!feeIsAutoDefault&&Number(calcState.baseCallFee||calcState.callFee))||(!tariffIsAutoDefault&&Number(document.getElementById('f_tariff').value)))return false;
+  return true;
+}
+function mtEnterIncidentFromOrdinary(){
+  const field=document.getElementById('f_type');
+  if(!mtCanEnterIncident()){
+    field.value=calcState.type;
+    showToast('Масова аварія доступна для нової заявки без даних абонента, робіт чи оплати.');
+    return false;
+  }
+  const value=id=>document.getElementById(id).value.trim();
+  const city=value('f_city'),pending={street:value('f_street'),house:value('f_house'),apartment:value('f_apartment')};
+  if(city.length>100||pending.street.length>100||pending.house.length>25||pending.apartment.length>25){
+    field.value=calcState.type;showToast('Адреса задовга для масової аварії. Скоротіть її.');return false;
+  }
+  // Keep the same editor session, date, photos/geo ownership and draft.
+  // The regular address becomes a visible pending first row, not a duplicate
+  // subscriber or silently discarded address.
+  field.value='Інше';
+  applyDefaultTypeTag();
+  calcState.massIncident={...MTTicketIncident.empty(),city};
+  calcState._incidentPending=pending;
+  for(const id of ['f_city','f_street','f_house','f_apartment'])document.getElementById(id).value='';
+  calcState.city=calcState.street=calcState.house=calcState.apartment=calcState.address='';
+  delete calcState.cityId;delete calcState.streetId;
+  field.value='Масова аварія';
+  mtFillIncidentEditor();
+  toggleTypeOtherField();updateCallFeeLabel();
+  feeIsAutoDefault=true;tariffIsAutoDefault=true;
+  applyDefaultCallFee();applyDefaultTariff();
+  formTouchedByUser=true;
+  saveDraftToLocalStorage();
+  mtRefreshIncidentTypeLock();
+  return false; // handled; do not run the ordinary-type handler again
+}
+function mtCanSwitchEmptyIncident(){
+  if(!globalThis.MTTicketIncident?.is(calcState)||mtHasEditingId()||(calcState.id!=null&&calcState.id!=='')||calcState.cloudImported||naryadPendingCompletionId)return false;
+  if(calcState.massIncident.rows.length||calcState.photo||calcState.photos?.length||calcState.tgPhotoFileId||calcState.tgPhotoFileIds?.length)return false;
+  const fields=['incidentCity','incidentCause','incidentWork','incidentStreet','incidentHouse','incidentFlat',
+    'f_city','f_street','f_house','f_apartment','f_client','f_phone','f_mac','f_signalPreset','f_signalCustom','f_credRaw','f_contractManual','f_note','f_masterNote','f_payment'];
+  if(fields.some(id=>String(document.getElementById(id)?.value||'').trim()))return false;
+  // Hidden fields can contain a prefilled/recovered draft, rather than a
+  // brand-new incident. Protect that information as well.
+  if(calcState.networkPointIds?.length||calcState.diagnosticHistory?.length||
+    calcState.abonentNote||calcState.extraPhones?.length||calcState.content||calcState.sum||calcState.masterNote||calcState.note||
+    calcState.equipment?.some(e=>e.checked)||calcState.presetWorks?.some(w=>w.checked)||
+    calcState.cables?.some(c=>Number(c.meters)>0)||calcState.additionalWork?.some(w=>w.desc||w.sum)||
+    globalThis.MTCableMeter?.records(calcState).length||globalThis.MTCableMeter?.pendingRecords(calcState).length)return false;
+  const note=String(document.getElementById('f_otherNote')?.value||'').trim();
+  return !note||note===MTTicketIncident.note(MTTicketIncident.empty());
+}
+function mtRefreshIncidentTypeLock(){
+  if(!globalThis.MTTicketIncident?.is(calcState))return;
+  const field=document.getElementById('f_type');
+  if(field)field.disabled=!mtCanSwitchEmptyIncident();
+}
+function mtHandleIncidentTypeChange(){
+  const field=document.getElementById('f_type'),next=field.value;
+  if(!globalThis.MTTicketIncident?.is(calcState))return next==='Масова аварія'?mtEnterIncidentFromOrdinary():true;
+  if(next==='Масова аварія')return false;
+  if(!['Підключення','Ремонт','Інше'].includes(next)||!mtCanSwitchEmptyIncident()){
+    field.value='Масова аварія';
+    mtRefreshIncidentTypeLock();
+    showToast('Змінити тип можна лише в новій порожній аварії.');
+    return false;
+  }
+  delete calcState.massIncident;
+  delete calcState._incidentPending;
+  calcState.otherNote='';
+  document.getElementById('f_otherNote').value='';
+  mtCloseIncidentAddressMenus();
+  const option=field.querySelector('[value="Масова аварія"]');
+  if(option){option.hidden=false;option.disabled=false;}
+  field.disabled=false;
+  return true;
+}
 function mtSyncIncidentEditor(){
   const a=MTTicketIncident.normalize(calcState.massIncident);
   const v=id=>document.getElementById(id)?.value||'';
@@ -3707,6 +4001,7 @@ function mtSyncIncidentEditor(){
   // No primary subscriber address: avoid populating an unrelated abonent profile.
   calcState.city='';calcState.address='';calcState.street='';calcState.house='';calcState.apartment='';
   delete calcState.cityId;delete calcState.streetId;
+  mtRefreshIncidentTypeLock();
 }
 function mtRenderIncidentRows(){
   const a=calcState.massIncident,root=document.getElementById('incidentRows');
@@ -3719,14 +4014,15 @@ function mtRenderIncidentRows(){
     const text=document.createElement('div');text.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';
     text.textContent=MTTicketIncident.label(row);
     if(row.ticketIds.length){const meta=document.createElement('small');meta.style.cssText='display:block;color:var(--text-dim)';meta.textContent='Прив’язано заявок: '+row.ticketIds.length;text.append(meta);}
-    const status=document.createElement('button');status.type='button';status.className='btn btn-sm '+(row.done?'':'btn-ghost');status.style.cssText='min-height:44px;flex-shrink:0';
+    const status=document.createElement('button');status.type='button';status.className='btn btn-sm incident-state '+(row.done?'':'btn-ghost');status.style.cssText='min-height:44px;flex-shrink:0';
     status.textContent=row.done?'✅ Відновлено':'⏳ Очікує';status.setAttribute('aria-label',MTTicketIncident.label(row)+': '+status.textContent);
-    status.onclick=()=>{mtSyncIncidentEditor();calcState.massIncident.rows[index].done=!calcState.massIncident.rows[index].done;formTouchedByUser=true;mtRenderIncidentRows();};
-    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm';remove.style.minHeight='44px';remove.textContent='×';remove.setAttribute('aria-label','Від’єднати '+MTTicketIncident.label(row));
+    status.onclick=()=>{mtSyncIncidentEditor();calcState.massIncident.rows[index].done=!calcState.massIncident.rows[index].done;formTouchedByUser=true;mtRenderIncidentRows();root.querySelectorAll('.incident-state')[index]?.focus({preventScroll:true});};
+    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm incident-remove';remove.style.minHeight='44px';remove.textContent='×';remove.setAttribute('aria-label','Від’єднати '+MTTicketIncident.label(row));
     remove.onclick=async()=>{if(!await openConfirmModal({title:'Прибрати адресу?',message:'Адреса зникне тільки з цієї аварії. Пов’язані заявки не видаляються.',confirmLabel:'Прибрати'}))return;mtSyncIncidentEditor();calcState.massIncident.rows.splice(index,1);formTouchedByUser=true;mtRenderIncidentRows();mtRenderIncidentChoices();saveDraftToLocalStorage();};
     line.append(text,status,remove);root.append(line);
   });
   if(!total){const hint=document.createElement('div');hint.className='ticket-voice-hint';hint.textContent='Адрес поки немає.';root.append(hint);}
+  mtRefreshIncidentTypeLock();
 }
 function mtIncidentAdd(raw,id){
   if(!mtIncidentChooseCity()){showToast('Оберіть населений пункт з довідника.');return false;}
@@ -3755,7 +4051,7 @@ function mtFillIncidentEditor(){
   $('incidentAdd').classList.toggle('hidden',!Object.values(pending).some(Boolean));
   $('incidentLinkSearch').value='';
   $('incidentShowAdd').onclick=()=>{if(!mtIncidentChooseCity()){showToast('Спочатку оберіть місто з довідника.');$('incidentCity').focus();mtRenderIncidentAddressMenu('city');return;}$('incidentAdd').classList.remove('hidden');$('incidentStreet').focus();};
-  $('incidentCancelAdd').onclick=()=>{mtCloseIncidentAddressMenus();for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;};
+  $('incidentCancelAdd').onclick=()=>{mtCloseIncidentAddressMenus();for(const id of ['incidentStreet','incidentHouse','incidentFlat'])$(id).value='';$('incidentAdd').classList.add('hidden');formTouchedByUser=true;mtRefreshIncidentTypeLock();};
   $('incidentAddManual').onclick=async()=>{
     if(!mtIncidentChooseCity()){showToast('Оберіть населений пункт з довідника.');return;}
     const street=$('incidentStreet').value.trim(),house=$('incidentHouse').value.trim(),apartment=$('incidentFlat').value.trim();
@@ -3818,9 +4114,10 @@ function mtBindIncidentAddressMenus(){
 // js/ticket-editor-financial.js
 /* Editor totals and mixed-payment presentation. Classic-script API; no initialization. */
 function computeTotal(){
+  if(mtInvalidTicketNumbers().length){document.getElementById('calcTotal').textContent='Перевірте числа';return NaN;}
   let calculation;
   if(ticketUsesRawEditor(calcState)){ // NEW: для відновленої з хмари заявки сума вводиться вручну
-    calculation=calculateTicketTotal({cloudImported:true,rawSum:safeNonNegativeNumber(document.getElementById('f_rawSum').value)});
+    calculation=calculateTicketTotal({cloudImported:true,rawSum:ticketNumberValue(document.getElementById('f_rawSum').value)});
     document.getElementById('calcTotal').textContent = fmtMoney(calculation.total);
     return calculation.total;
   }
@@ -3838,8 +4135,8 @@ function computeTotal(){
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0,
     payment: paymentEl ? paymentEl.value : '',
     baseCallFee:ticketBaseCallFee(calcState),
-    callFee:safeNonNegativeNumber(document.getElementById('f_callFee').value),
-    tariff:safeNonNegativeNumber(document.getElementById('f_tariff').value),
+    callFee:ticketNumberValue(document.getElementById('f_callFee').value),
+    tariff:ticketNumberValue(document.getElementById('f_tariff').value),
     equipment: calcState.equipment,
     cables: calcState.cables,
     additionalWork: calcState.additionalWork,
@@ -3861,8 +4158,8 @@ function buildMixedPaymentItems(){
     type: getEffectiveType(),
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0,
     baseCallFee:ticketBaseCallFee(calcState),
-    callFee: safeNonNegativeNumber(document.getElementById('f_callFee').value),
-    tariff: Number(document.getElementById('f_tariff').value)||0,
+    callFee: ticketNumberValue(document.getElementById('f_callFee').value),
+    tariff: ticketNumberValue(document.getElementById('f_tariff').value),
     equipment: calcState.equipment, cables: calcState.cables,
     presetWorks: calcState.presetWorks, additionalWork: calcState.additionalWork
   });
@@ -3901,8 +4198,8 @@ function renderMixedPaymentItems(){
   // на відміну від ручного вводу двох чисел, де легко помилитись.
   const cash = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='cash' ? it.amount : 0), 0);
   const card = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='card' ? it.amount : 0), 0);
-  calcState.cashAmount = cash;
-  calcState.cardAmount = card;
+  calcState.cashAmount = mtMoney(cash);
+  calcState.cardAmount = mtMoney(card);
   const hint = document.getElementById('mixedPaymentHint');
   if(hint) hint.innerHTML = `💵 Готівка: <b>${fmtMoney(cash)}</b> · 💳 Безготівка: <b>${fmtMoney(card)}</b>`;
 }
@@ -4264,6 +4561,7 @@ function handlePhotoFile(file,onAttached){
           const id = session.track.getSettings().deviceId;
           const remember = id && id === session.userSelectedId;
           handlePhotoFile(new File([blob], 'camera.jpg', {type: 'image/jpeg'}), () => {
+            if(typeof mtRefreshIncidentTypeLock==='function')mtRefreshIncidentTypeLock();
             if (remember) {
               try { localStorage.setItem(preferenceKey, id); }
               catch (_error) { /* The photo is already attached. */ }
@@ -4299,7 +4597,8 @@ function handlePhotoFile(file,onAttached){
 /* Canonical ticket list, trash, calendar and mutation workflows. */
 
 function ticketsForDate(dateStr){
-  return tickets.filter(t=>t.date===dateStr).sort((a,b)=> (a.time||'').localeCompare(b.time||''));
+  const day=parseDateStrict(dateStr).getTime();
+  return tickets.filter(t=>parseDateStrict(t.date).getTime()===day).sort((a,b)=> (a.time||'').localeCompare(b.time||''));
 }
 // NEW: порядковий номер заявки за день (1, 2, 3...) — рахуємо за хронологією
 // (час створення в межах дня), незалежно від того, як зараз відсортований/
@@ -4321,7 +4620,16 @@ function refreshTicketCardDom(id){
   });
   document.querySelectorAll(`.ticket-card[data-id="${id}"]`).forEach(el=>{
     const workOnly = el.dataset.workonly === '1'; // NEW: не втрачаємо режим "тільки робота" (профіль абонента) при фоновому оновленні
-    el.outerHTML = renderTicketCard(t, {workOnly});
+    if(workOnly&&el.querySelector('.abonent-ticket-summary[aria-expanded="true"]')){
+      const holder=document.createElement('div');
+      holder.innerHTML=renderTicketCard(t,{workOnly});
+      const next=holder.firstElementChild;
+      next.querySelector('.tc-details')?.classList.remove('tc-collapsed');
+      const summary=next.querySelector('.abonent-ticket-summary');
+      summary?.setAttribute('aria-expanded','true');
+      summary?.setAttribute('aria-label','Згорнути заявку');
+      el.replaceWith(next);
+    }else el.outerHTML = renderTicketCard(t, {workOnly});
   });
 }
 /* Ключ для сортування заявок за датою+часом (а не за порядком створення) —
@@ -4627,8 +4935,8 @@ function toggleTicketCardPhoto(btn, scopeEl){
 }
 // NEW: тап по мініатюрі в розгорнутому списку фото заявки — показує це фото
 // на весь екран (просте модальне вікно, без зайвих кнопок)
-function openTicketPhotoFullscreen(src){
-  openModal('Фото', `<img src="${src}" style="width:100%; border-radius:10px;">`, {});
+function openTicketPhotoFullscreen(src,returnTo=null){
+  openModal('Фото', `<img src="${src}" style="width:100%; border-radius:10px;">`, returnTo?{onClose:returnTo,onBack:returnTo}:{});
 }
 async function deleteTicket(id){
   if(!await openConfirmModal({title:'Видалити цю заявку?',message:'Заявку буде прибрано зі списку та з Google-таблиці. Відновити її можна буде з кошика (Налаштування → Кошик).',confirmLabel:'Видалити',danger:true})) return false;
@@ -4694,7 +5002,7 @@ function referencedTicketPhotoKeys(records){
 async function deleteUnreferencedTicketPhotos(expiredTickets,retainedTrash){
   // A photo key can be shared by legacy records. Keep it while any live ticket
   // or retained trash item still refers to it.
-  const liveRecords=(typeof tickets!=='undefined'&&Array.isArray(tickets)?tickets:[]).concat(retainedTrash||[]);
+  const liveRecords=(typeof tickets!=='undefined'&&Array.isArray(tickets)?tickets:[]).concat(retainedTrash||[],typeof toolsPhotoOwnerRecords==='function'?toolsPhotoOwnerRecords():[]);
   const retainedKeys=referencedTicketPhotoKeys(liveRecords);
   const candidates=[...new Set((expiredTickets||[]).flatMap(ticketPhotoKeys))].filter(key=>!retainedKeys.has(key));
   const results=await Promise.all(candidates.map(async key=>{
@@ -4861,11 +5169,18 @@ function renderDeletedTicketsList(){
   }).join('');
 }
 
-function leaveTicketEditorGuard(){
+async function leaveTicketEditorGuard(){
   syncFormToState();
   const message=editingTicketId?'Скасувати редагування? Незбережені зміни буде втрачено.':'Повернутись назад? Введені у заявку дані буде втрачено.';
   if(hasUnsavedChanges()&&!confirm(message))return false;
-  cleanupUnsavedNewPhotos();clearDraft();resetCalcForm(currentTicketDate);return true;
+  const session=formSessionId;
+  const form=document.getElementById('calcForm');
+  form.inert=true;
+  try{
+    if(await clearDraft()===false){formTouchedByUser=true;return false;}
+    if(session!==formSessionId)return false;
+    cleanupUnsavedNewPhotos();resetCalcForm(currentTicketDate);return true;
+  }finally{form.inert=false;}
 }
 function openTicketEditorFromList(id){
   const listState={date:currentTicketDate,query:searchQuery,tags:[...activeFilterTags],limit:ticketListRenderLimit,scrollTop:document.querySelector('main.screens')?.scrollTop||0};
@@ -4878,6 +5193,7 @@ function openTicketEditorFromList(id){
   editReturnAddrState=null;editTicket(id);
 }
 function editTicket(id){
+  editReturnNodeState=null;editReturnAddrState=null;
   const t = tickets.find(x=>String(x.id)===String(id)); // NEW
   if(!t) return;
   loadTicketIntoForm(t);
@@ -5119,6 +5435,7 @@ function bindTicketsScreen(){
 }
 
 function bindCalculatorScreen(){
+  document.getElementById('ticketCableMeterBtn')?.addEventListener('click',()=>mtOpenCableMeter(true));
   // <details> у деяких мобільних браузерах може змінювати scrollTop
   // прокручуваного контейнера після розкриття великого блоку. Нативний
   // toggle не потребує перерендеру, тому зберігаємо позицію до його дії та
@@ -5145,14 +5462,14 @@ function bindCalculatorScreen(){
   // NEW: будь-яка реальна взаємодія з полями форми (а не автопідстановка з
   // наряду/профілю) позначає форму як "торкнуту руками" — від цього залежить,
   // чи вважати її чернеткою (див. formTouchedByUser і saveDraftToLocalStorage)
-  document.getElementById('calcForm').addEventListener('input', ()=>{ formTouchedByUser = true; });
-  document.getElementById('calcForm').addEventListener('change', ()=>{ formTouchedByUser = true; });
+  document.getElementById('calcForm').addEventListener('input', ()=>{ formTouchedByUser = true; mtRefreshIncidentTypeLock(); });
+  document.getElementById('calcForm').addEventListener('change', ()=>{ formTouchedByUser = true; mtRefreshIncidentTypeLock(); });
   document.getElementById('calcForm').addEventListener('click', event=>{
     if(event.target.closest('.mixed-item-toggle,.photo-remove,.aw-remove,[data-calctag],[data-master-letter],[data-address-suggestion]')) formTouchedByUser = true;
   });
   // Автоматично виділяємо весь вміст числового поля при фокусі —
   // щоб не доводилось вручну видаляти «0» перед введенням ціни
-  document.querySelectorAll('#calcForm input[type="number"]').forEach(el=>{
+  document.querySelectorAll('#calcForm input[type="number"], #calcForm input[data-ticket-number]').forEach(el=>{
     el.addEventListener('focus', ()=> el.select());
   });
   ['f_callFee','f_tariff'].forEach(id=>{
@@ -5171,7 +5488,7 @@ function bindCalculatorScreen(){
     renderMixedPaymentItems();
   });
   document.getElementById('f_phone').addEventListener('input', formatPhoneInput);
-  document.getElementById('f_type').addEventListener('change', ()=>{ applyDefaultTypeTag(); toggleTypeOtherField(); updateCallFeeLabel(); applyDefaultCallFee(); applyDefaultTariff(); });
+  document.getElementById('f_type').addEventListener('change', ()=>{ if(!mtHandleIncidentTypeChange())return; applyDefaultTypeTag(); toggleTypeOtherField(); updateCallFeeLabel(); applyDefaultCallFee(); applyDefaultTariff(); });
   document.getElementById('f_signalPreset').addEventListener('change', ()=> updateOnuSignalCustomVisibility(true));
   // NEW: при зміні міста — одразу підвантажуємо підказки вулиць саме для цього міста
   // NEW: підказка клієнта за адресою — якщо на цю ж адресу вже була заявка,
@@ -5193,7 +5510,7 @@ function findPreviousTicketAtAddress(city, street, house, apartment){
     (t.clientName || t.phone || t.login || t.password || t.contractNumber)
   );
   if(!matches.length) return null;
-  matches.sort((a,b)=> ticketSortKey(b) - ticketSortKey(a));
+  matches.sort((a,b)=> ticketSortKey(b) - ticketSortKey(a) || String(b.id).localeCompare(String(a.id)));
   return matches[0];
 }
 function maybeSuggestClientFromAddress(){
@@ -5234,6 +5551,21 @@ function maybeSuggestClientFromAddress(){
     });
     document.getElementById('skipAddrClientBtn').addEventListener('click', closeModal);
   }});
+}
+function mtApplyHouseGeoFromFields(){
+  if(editingTicketId||calcState.nodeWorkPointId||globalThis.MTTicketIncident?.is(calcState)||calcState.geoLink||calcState.geoLat!=null)return;
+  const address=Object.fromEntries(['city','street','house','apartment'].map(k=>[k,document.getElementById('f_'+k).value.trim()]));
+  const geo=mtHomeGeoPrefill(address);if(geo){Object.assign(calcState,geo);renderGeoBadge();}
+}
+for(const key of ['city','street','house','apartment']){
+  const field=document.getElementById('f_'+key);
+  field.addEventListener('input',()=>{
+    if(!editingTicketId&&calcState.geoSource==='house'){
+      Object.assign(calcState,{geoLink:'',geoLat:null,geoLng:null,geoSource:null,geoRecordedAt:null,geoAccuracy:null});
+      renderGeoBadge();
+    }
+  });
+  field.addEventListener('blur',mtApplyHouseGeoFromFields);
 }
 document.getElementById('f_house').addEventListener('blur', maybeSuggestClientFromAddress);
 document.getElementById('f_apartment').addEventListener('blur', maybeSuggestClientFromAddress); // NEW: якщо адресу вже вбито, а квартиру дописали останньою
@@ -5311,7 +5643,7 @@ if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocomplete
   // NEW: як тільки майстер сам щось ввів у поле ціни виклику — більше не чіпаємо його автоматично
   document.getElementById('f_callFee').addEventListener('input', event=>{
     feeIsAutoDefault = false;
-    calcState.baseCallFee=safeNonNegativeNumber(event.target.value);
+    calcState.baseCallFee=ticketNumberValue(event.target.value);
   }, {capture:true});
   document.getElementById('f_tariff').addEventListener('input', ()=>{ tariffIsAutoDefault = false; }, {capture:true});
   /* NEW (💰 Ціни): зміна населеного пункту переобчислює автопідставлену суму —
@@ -5410,14 +5742,14 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     const file = e.target.files && e.target.files[0];
     if(file){
       if((calcState.photos||[]).length >= 3) showToast('Максимум 3 фото на заявку');
-      else handlePhotoFile(file);
+      else handlePhotoFile(file,mtRefreshIncidentTypeLock);
     }
     e.target.value = '';
   });
   if(f_photoInputEl) f_photoInputEl.addEventListener('change', e=>{
     const files = Array.from(e.target.files || []);
     const remaining = 3 - (calcState.photos||[]).length;
-    files.slice(0, remaining).forEach(handlePhotoFile);
+    files.slice(0, remaining).forEach(file=>handlePhotoFile(file,mtRefreshIncidentTypeLock));
     if(files.length > remaining && remaining>0) showToast(`Додано лише ${remaining} з ${files.length} — максимум 3 фото на заявку`);
     else if(remaining<=0 && files.length) showToast('Максимум 3 фото на заявку');
     e.target.value = '';
@@ -5445,6 +5777,7 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     calcState.photos.splice(idx, 1);
     calcState.photo = calcState.photos[0] || null; // NEW: перше фото — і далі дублюється у старе поле photo
     renderPhotoPreview();
+    mtRefreshIncidentTypeLock();
   });
   document.getElementById('macScanBtn').addEventListener('click', startMacScan);
   document.getElementById('macScanCloseBtn').addEventListener('click', stopMacScan);
@@ -5482,15 +5815,15 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   });
   document.getElementById('equipmentList').addEventListener('input', e=>{
     const price = e.target.closest('.eq-price');
-    if(price){ calcState.equipment[Number(price.dataset.eqidx)].price=safeNonNegativeNumber(price.value);applyDefaultCallFee();updateEquipmentSummary(); }
+    if(price){ calcState.equipment[Number(price.dataset.eqidx)].price=ticketNumberValue(price.value);applyDefaultCallFee();updateEquipmentSummary(); }
   });
 
   // NEW: обробники для динамічного списку кабелів
   document.getElementById('cablesList').addEventListener('input', e=>{
     const metersEl = e.target.closest('.cab-meters');
     const priceEl = e.target.closest('.cab-price');
-    if(metersEl){calcState.cables[Number(metersEl.dataset.cabidx)].meters=safeNonNegativeNumber(metersEl.value);computeTotal();updateCablesSummary();}
-    if(priceEl){calcState.cables[Number(priceEl.dataset.cabidx)].pricePerMeter=safeNonNegativeNumber(priceEl.value);computeTotal();updateCablesSummary();}
+    if(metersEl){calcState.cables[Number(metersEl.dataset.cabidx)].meters=ticketNumberValue(metersEl.value,'meters');computeTotal();updateCablesSummary();}
+    if(priceEl){calcState.cables[Number(priceEl.dataset.cabidx)].pricePerMeter=ticketNumberValue(priceEl.value);computeTotal();updateCablesSummary();}
   });
 
   document.getElementById('presetWorksList').addEventListener('change', e=>{
@@ -5505,8 +5838,8 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   document.getElementById('presetWorksList').addEventListener('input', e=>{
     const qty = e.target.closest('.pw-qty');
     const price = e.target.closest('.pw-price');
-    if(qty){calcState.presetWorks[Number(qty.dataset.pwidx)].qty=safeWorkQuantity(qty.value);computeTotal();}
-    if(price){calcState.presetWorks[Number(price.dataset.pwidx)].price=safeNonNegativeNumber(price.value);computeTotal();}
+    if(qty){calcState.presetWorks[Number(qty.dataset.pwidx)].qty=ticketNumberValue(qty.value,'quantity',1);computeTotal();}
+    if(price){calcState.presetWorks[Number(price.dataset.pwidx)].price=ticketNumberValue(price.value);computeTotal();}
   });
 
   document.getElementById('addWorkBtn').addEventListener('click', ()=>{
@@ -5518,7 +5851,7 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     const idx = Number(row.dataset.awidx);
     if(e.target.classList.contains('aw-desc')) calcState.additionalWork[idx].desc = e.target.value;
     if(e.target.classList.contains('aw-sum')) {
-      calcState.additionalWork[idx].sum=safeNonNegativeNumber(e.target.value);
+      calcState.additionalWork[idx].sum=ticketNumberValue(e.target.value);
       computeTotal();
       const sum=calcState.additionalWork.reduce((s,w)=>s+safeNonNegativeNumber(w.sum),0);
       document.getElementById('additionalWorkSummary').textContent = `— ${calcState.additionalWork.length}, ${fmtMoney(sum)}`;
@@ -5527,6 +5860,12 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
   document.getElementById('additionalWorkList').addEventListener('click', e=>{
     const removeBtn = e.target.closest('.aw-remove'); if(!removeBtn) return;
     const idx = Number(removeBtn.closest('[data-awidx]').dataset.awidx);
+    const errors=mtNumberErrors.get(calcState);
+    if(errors){
+      const rows=calcState.additionalWork.map((_,i)=>errors.get('aw:'+i));
+      rows.forEach((_,i)=>errors.delete('aw:'+i));rows.splice(idx,1);
+      rows.forEach((raw,i)=>{if(raw!==undefined)errors.set('aw:'+i,raw);});
+    }
     calcState.additionalWork.splice(idx,1);
     // Ключі змішаної оплати для додаткових робіт залежать від індексу aw_N.
     // Після видалення рядка зсуваємо ключі наступних робіт разом зі списком,
@@ -5608,8 +5947,9 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     // пошуку) — текст підтвердження підбираємо залежно від того, що з двох
     const confirmMsg = editingTicketId ? 'Скасувати редагування? Незбережені зміни буде втрачено.' : 'Повернутись назад? Введені у заявку дані буде втрачено.';
     if(hasUnsavedChanges() && !await openConfirmModal({title:'Скасувати незбережені зміни?',message:confirmMsg,confirmLabel:'Не зберігати',danger:true})) return;
+    if(await clearDraft()===false){formTouchedByUser=true;return;}
     cleanupUnsavedNewPhotos(); // NEW: не лишати в IndexedDB фото, зроблені в цьому сеансі, якщо заявку скасовано
-    clearDraft(); resetCalcForm(currentTicketDate); returnAfterTicketEdit();
+    resetCalcForm(currentTicketDate); returnAfterTicketEdit();
   });
 }
 

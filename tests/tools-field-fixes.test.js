@@ -12,7 +12,7 @@ assert.match(map,/map\.panTo\(\[point\.lat,point\.lng\]/);assert.match(map,/scro
 assert.match(map,/title:'Новий об’єкт'\}\)\.addTo\(layer\)/);assert.match(map,/draggable:true/,'3 temporary marker is draggable');
 assert.doesNotMatch(domain,/await toolsSendNetworkPointTelegram\(normalized/,'never transmit on save');
 assert.match(map,/userLayer=root\.L\.layerGroup/);assert.match(map,/const layer=root\.L\.layerGroup\(\)\.addTo\(map\)/,'5 GPS and working marker use separate layers');
-assert.match(domain,/toolsMapReturnButtonHtml\(\)[\s\S]*appBackButtonHtml\('Назад до карти'\)/);assert.match(address,/toolsMapReturnButtonHtml/);assert.match(addressDomain,/toolsReturnFromProfileToMap/,'6 profile uses the common Back path to return to map');
+assert.match(domain,/toolsMapReturnButtonHtml\(\)[\s\S]*appBackButtonHtml\('Назад до карти'\)/);assert.match(address,/toolsMapReturnButtonHtml/);assert.match(domain,/appNavigationPush\('map-profile'/);assert.match(require('node:fs').readFileSync('js/ui-orchestration.js','utf8'),/data-app-back/);
 assert.match(map,/savedView=\{lat:center\.lat,lng:center\.lng,zoom:map\.getZoom\(\)\}/);assert.match(map,/const selected=new Set\(categories\)/,'7 viewport and filters remain in map runtime');
 assert.match(domain,/toolsSendNetworkPointTelegram[\s\S]*sendToTelegramChat\(chatId,text/,'8 network point reuses existing Telegram transport');
 assert.match(domain,/options.manual!==true/,'manual action required');

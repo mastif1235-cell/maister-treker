@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8').replace(/\r\n/g,'\n');
 const source=read('js/ticket-profile-editor.js'),html=read('index.html');
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('// NEW: редагування')).trim()).digest('hex'),
-  'b807239b03820c611689b8a27f5eb024cc9efe59ea337321036f73ebfb9ecb6b');
+  'f6c02e9b886f33aae904fb89431483f6e8f27742dad609e6c3e9eb4b8076134a');
 assert.doesNotMatch(read('js/ticket-address-domain.js'),/function showEditAbonentProfile\(/);
 assert.ok(html.indexOf('src="js/ticket-profile-editor.js"')>html.indexOf('src="js/ticket-address-domain.js"'));
 assert.equal((read('sw.js').match(/'\.\/js\/ticket-profile-editor\.js'/g)||[]).length,1);

@@ -37,9 +37,9 @@ function naryadItemDate(n, formatDateValue, today=formatDateValue(new Date())){
 function naryadQueueItemHtml(n, ticketList, escapeHtmlValue, label=''){
   const hasLinkedTicket = !!n.ticketId && ticketList.some(t=>String(t.id)===String(n.ticketId));
   return `
-    <div class="card" style="margin-bottom:10px; padding:12px 14px; ${n.done ? 'opacity:.55;' : ''}">
+    <div class="card" style="margin-bottom:10px; padding:12px 14px;">
       ${label ? `<strong style="display:block;margin-bottom:6px;color:var(--accent)">${escapeHtmlValue(label)}</strong>` : ''}
-      <div style="white-space:pre-wrap; font-size:13.5px; ${n.done ? 'text-decoration:line-through;' : ''}">${escapeHtmlValue(n.text)}</div>
+      <div style="white-space:pre-wrap; font-size:13.5px; ${n.done ? 'text-decoration:line-through;color:var(--text-dim);' : ''}">${escapeHtmlValue(n.text)}</div>
       <div style="font-size:12px; color:var(--text-dim); margin:4px 0 8px;">додано ${escapeHtmlValue(n.createdAt||'')}</div>
       <div class="row" style="gap:6px; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm naryad-queue-done-btn" data-id="${n.id}">${n.done ? '↩️ Повернути' : '✅ Виконано'}</button>
@@ -47,7 +47,7 @@ function naryadQueueItemHtml(n, ticketList, escapeHtmlValue, label=''){
         ${n.done ? '' : `<button type="button" class="btn btn-sm naryad-queue-edit-btn" data-id="${n.id}">✏️ Редагувати</button>`}
         ${hasLinkedTicket ? `<button type="button" class="btn btn-sm naryad-queue-edit-ticket-btn" data-ticket-id="${n.ticketId}">✏️ Редагувати заявку</button>` : ''}
         <button type="button" class="btn btn-sm naryad-queue-reschedule-btn" data-id="${n.id}">🔁 Перенести</button>
-        <button type="button" class="btn btn-sm btn-danger naryad-queue-delete-btn" data-id="${n.id}">🗑️</button>
+        <button type="button" class="btn btn-sm btn-danger naryad-queue-delete-btn" aria-label="Видалити наряд" data-id="${n.id}">🗑️</button>
       </div>
     </div>`;
 }

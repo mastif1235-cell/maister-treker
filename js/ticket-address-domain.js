@@ -219,7 +219,7 @@ globalThis.addEventListener?.('resize', positionFieldSheet);
 
 // Головний список — з навігацією по днях (як і на екрані "Заявки"), щоб
 // можна було глянути наперед чи назад, не виходячи звідси.
-function showNaryadQueue(date,all=false){
+function showNaryadQueue(date,all=false,scroll=0){
   if(pruneCompletedNaryads()) saveNaryadQueue();
   let viewDate = date || currentTicketDate;
 
@@ -261,6 +261,7 @@ function showNaryadQueue(date,all=false){
       refresh();
     });
     refresh();
+    if(scroll)rootEl.scrollTop=scroll;
     document.getElementById('naryadQueuePrevDayBtn').addEventListener('click', ()=>{ viewDate = shiftDate(viewDate,-1); refresh(); });
     document.getElementById('naryadQueueNextDayBtn').addEventListener('click', ()=>{ viewDate = shiftDate(viewDate,1); refresh(); });
     // NEW: поле вводу — окрема "на весь екран" модалка (див. showAddNaryadModal
@@ -325,8 +326,22 @@ function showNaryadQueue(date,all=false){
         if(!n) return;
         // Позначку "виконано" ставимо після збереження заявки, а не тут:
         // форму можна закрити без збереження, і тоді наряд має лишитися в черзі.
+        if(n.pendingTicketId&&tickets.some(t=>t.id===n.pendingTicketId)){
+          if(mtFinishOrder(n.id,n.pendingTicketId)){refresh();updateNaryadQueueBtn();}
+          return;
+        }
+        if(n.pendingTicketId&&ticketsStorageDegraded){showToast('Дочекайтесь відновлення заявок');return;}
         const prefill = naryadPrefill(n.text, settings);
-        showTicketTypePicker(type=> startNewTicketFlow(type, prefill, null, n.id), ()=> showNaryadQueue(viewDate));
+        const scroll=rootEl.scrollTop,origin=document.querySelector('.tab-btn.active')?.dataset.tab||'tickets';
+        const restore=()=>showNaryadQueue(viewDate,all,scroll);
+        showTicketTypePicker(type=>{
+          startNewTicketFlow(type,prefill,null,n.id);
+          const back=()=>{editReturnNodeState=null;switchTab(origin);restore();};
+          editReturnNodeState=back;
+          appNavigationPush('ticket-editor',back,{},leaveTicketEditorGuard);
+          const cancel=document.getElementById('cancelEditBtn');
+          cancel.textContent='⬅ Назад до нарядів';cancel.classList.remove('hidden');
+        },restore);
       }
     });
   }});
@@ -613,7 +628,7 @@ function showTicketTypePicker(onPick, onCancel, {voice=false}={}){
 // показуємо кнопку "Назад" замість "Скасувати редагування", бо це нова
 // заявка, а не редагування наявної.
 function startNewTicketFlow(type, prefill, returnState, naryadIdToComplete){
-  editReturnNodeState=null;
+  editReturnNodeState=null;editReturnAddrState=null;
   closeModal(); // на випадок, якщо запуск стався з модалки пошуку/профілю
   const seeded=prefill||{};
   if(type!=='Масова аварія'&&!seeded.nodeWorkPointId&&!seeded.geoLink&&seeded.geoLat==null){
@@ -708,7 +723,7 @@ function openHomeDirectory(query='',fromCompass=false,scope={},previous=null,scr
     onOpen:body=>{
       positionFieldSheet();bindCompassTabs(body);
       const input=body.querySelector('#homeDirectorySearch'),root=body.querySelector('#homeDirectoryRows');
-      const captureReturn=()=>{const query=input.value,scroll=root.scrollTop;return ()=>openHomeDirectory(query,fromCompass,scope,previous,scroll);};
+      const captureReturn=()=>{const query=input.value,scroll=root.scrollTop;return Object.assign(()=>openHomeDirectory(query,fromCompass,scope,previous,scroll),{parent:previous,scope});};
       const render=()=>{
         const q=addrHistoryKey(input.value);
         if(street){
@@ -724,13 +739,20 @@ function openHomeDirectory(query='',fromCompass=false,scope={},previous=null,scr
           root.querySelectorAll('[data-house-group]').forEach(button=>button.onclick=()=>openHomeDirectory('',fromCompass,city?{cityKey:city.cityKey,streetKey:button.dataset.houseGroup}:{cityKey:button.dataset.houseGroup},captureReturn()));
         }
       };
-      body.querySelectorAll('[data-house-scope]').forEach(button=>button.onclick=()=>openHomeDirectory('',fromCompass,button.dataset.houseScope==='city'?{cityKey:city.cityKey}:{}));
+      const restoreAncestor=level=>{
+        for(let prior=previous;prior?.scope;prior=prior.parent){
+          if(level==='city'?prior.scope.cityKey===city.cityKey&&!prior.scope.streetKey:!prior.scope.cityKey)return prior();
+        }
+        if(level==='city'&&!street)return;
+        openHomeDirectory('',fromCompass,level==='city'?{cityKey:city.cityKey}:{});
+      };
+      body.querySelectorAll('[data-house-scope]').forEach(button=>button.onclick=()=>restoreAncestor(button.dataset.houseScope));
       input.oninput=()=>{root.scrollTop=0;render();};body.querySelector('#homeDirectoryClear').onclick=()=>{input.value='';root.scrollTop=0;render();input.focus();};render();root.scrollTop=scrollTop;
     }
   });
 }
 
-function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab='data'){
+function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab='data',apartmentScroll=0){
   const valid=mtHomePassportAddress(address);
   if(!valid||!mtHomePassportEligible(address))return;
   let rows,match;
@@ -752,18 +774,22 @@ function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab
       <div class="field"><label>📷 Фото будинку (до 6)</label><div id="homePassportExistingPhotos" class="tools-point-existing-photos">${photoKeys.map((key,i)=>`<div class="tools-point-existing-photo"><img data-house-photo-key="${escapeHtml(key)}" alt="Фото ${i+1}"><button type="button" class="btn btn-sm" data-house-remove-photo="${escapeHtml(key)}">✕ Прибрати</button></div>`).join('')}</div><input type="file" id="homePassportPhotos" accept="image/*" multiple></div>
       ${MT_HOME_PASSPORT_FIELDS.map(([id,label,placeholder,max])=>`<div class="field"><label for="homePassport-${id}">${escapeHtml(label)}</label><textarea id="homePassport-${id}" rows="2" maxlength="${max}" placeholder="${escapeHtml(placeholder)}">${escapeHtml(row?.[id]||'')}</textarea></div>`).join('')}
       <small class="home-passport-hint">Лише для майстра. Не передається диспетчеру. Не записуйте паролі й секретні коди доступу.</small>
-      <div class="home-passport-actions"><button type="button" class="btn" data-modal-cancel>Скасувати</button><button type="button" class="btn btn-accent" id="saveHomePassport">Зберегти</button></div>`:
+      <p role="alert" class="field-error" id="passportSaveError" hidden></p><div class="home-passport-actions"><button type="button" class="btn" data-modal-cancel>Скасувати</button><button type="button" class="btn btn-accent" id="saveHomePassport">Зберегти</button></div>`:
     `<div class="node-detail-tabs home-passport-tabs" role="tablist" aria-label="Паспорт будинку"><button type="button" class="btn" role="tab" data-passport-tab="data">Дані</button><button type="button" class="btn" role="tab" data-passport-tab="apartments">Квартири ${house?.apartments.length||0}</button><button type="button" class="btn" role="tab" data-passport-tab="photos">Фото ${photoKeys.length}</button></div><div class="home-passport-panels node-detail-panels"><section data-passport-panel="data" role="tabpanel"><div class="home-passport-actions home-passport-top-actions"><button class="btn" type="button" id="showHomeOnMap">${row?.geoLat!=null?'🗺️ На карті':'📍 Додати точку'}</button><button class="btn btn-accent" type="button" id="editHomePassport">${row?'Редагувати':'Додати паспорт'}</button></div><div class="home-passport-summary">${row?MT_HOME_PASSPORT_FIELDS.filter(([id])=>row[id]).map(([id,label])=>`<div><small>${escapeHtml(label)}</small><span>${escapeHtml(row[id])}</span></div>`).join(''):'<div class="empty-state">Ключі та технічні дані ще не додані.</div>'}
       ${row?.geoLat!=null?'<div><small>📍 Геолокація будинку</small><span>'+escapeHtml(row.geoLat+', '+row.geoLng)+'</span></div>':''}
       </div>${row?'<button class="btn btn-block" type="button" id="deleteHomePassport">Видалити паспорт</button>':''}</section>
       <section class="home-passport-apartments" data-passport-panel="apartments" role="tabpanel"><div class="row between"><strong>Квартири за заявками</strong><span>${house?.apartments.length||0}</span></div>
-      ${(house?.apartments||[]).map(item=>`<button type="button" class="btn btn-block home-directory-row home-apartment-row" data-apartment-address="${escapeHtml(JSON.stringify(item.address))}"><span><strong>🚪 Кв. ${escapeHtml(item.address.apartment)}</strong><small>${escapeHtml(item.name||'Ім’я не вказано')}${item.connected?' · Є заявка підключення':''}</small></span><span>›</span></button>`).join('')||'<small class="home-passport-hint">Заявок по квартирах більше немає.</small>'}</section>
+      ${(house?.apartments||[]).map(item=>`<button type="button" class="btn btn-block home-directory-row home-apartment-row" data-apartment-address="${escapeHtml(JSON.stringify(item.address))}"><span><strong>${item.unassigned?'📋 Без номера квартири':'🚪 Кв. '+escapeHtml(item.address.apartment)}</strong><small>${escapeHtml(item.name||'Ім’я не вказано')}${item.connected?' · Є заявка підключення':''}</small></span><span>›</span></button>`).join('')||'<small class="home-passport-hint">Заявок по квартирах більше немає.</small>'}</section>
       <section data-passport-panel="photos" role="tabpanel"><button type="button" class="btn btn-accent btn-block" id="editHomePhotos">📷 Додати або змінити фото</button><div class="tools-point-photo-grid home-passport-photo-grid">${photoKeys.map((key,i)=>`<button type="button" class="btn" data-house-photo-index="${i}"><img data-house-photo-key="${escapeHtml(key)}" alt="Фото ${i+1}"></button>`).join('')||'<div class="empty-state">Фото ще немає</div>'}</div></section></div>`;
   const commit=next=>{
     const old=settings.homePassports;
     settings.homePassports=next;
     try{if(saveSettings()===false)throw Error('STORE');}
-    catch(_error){settings.homePassports=old;showToast('Не вдалося зберегти паспорт. Спробуйте ще раз.');return false;}
+    catch(_error){settings.homePassports=old;
+      const note=document.getElementById('passportSaveError'),message='Не вдалося зберегти паспорт. Спробуйте ще раз.';
+      if(note){note.hidden=false;note.textContent=message;note.scrollIntoView({block:'nearest'});}
+      else showToast(message);
+      return false;}
     return true;
   };
   let dirty=false;
@@ -802,7 +828,8 @@ function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab
           const files=Array.from(body.querySelector('#homePassportPhotos').files||[]),keep=photoKeys.filter(key=>!removedPhotos.has(key)),added=[];
           if(keep.length+files.length>6){showToast('До шести фото будинку. Виберіть менше.');return;}
           if(!MT_HOME_PASSPORT_FIELDS.some(([id])=>next[id])&&!geoText&&!keep.length&&!files.length){showToast('Додайте дані, точку або фото.');return;}
-          saving=true;const saveButton=body.querySelector('#saveHomePassport');saveButton.disabled=true;let committed=false;
+          saving=true;const saveButton=body.querySelector('#saveHomePassport');saveButton.disabled=true;const priorLabel=saveButton.textContent;
+        saveButton.textContent='Зберігаю…';let committed=false;
           try{
             for(const file of files){const key=await toolsStoreCompressedPhoto(file);if(!key)throw Error('PHOTO_FAILED');added.push(key);}
             if(!body.isConnected)return;
@@ -815,11 +842,13 @@ function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab
             for(const key of removedPhotos){try{if(!toolsPhotoKeyStillUsed(key,null))await deletePhotoKey(key);}catch(_error){}}
             closePicker();showToast('Паспорт збережено');openHomePassport(address,false,returnTo,activeTab);
           }catch(_error){showToast('Не вдалося зберегти паспорт та фото. Повторіть спробу.');}
-          finally{saving=false;saveButton.disabled=false;if(!committed)for(const key of added){try{if(!toolsPhotoKeyStillUsed(key,null))await deletePhotoKey(key);}catch(_error){}}}
+          finally{saving=false;saveButton.disabled=false;saveButton.textContent=priorLabel;if(!committed)for(const key of added){try{if(!toolsPhotoKeyStillUsed(key,null))await deletePhotoKey(key);}catch(_error){}}}
         };
       }else{
         const select=tab=>{activeTab=tab;body.querySelectorAll('[data-passport-tab]').forEach(button=>{const active=button.dataset.passportTab===tab;button.classList.toggle('btn-accent',active);button.setAttribute('aria-selected',String(active));});body.querySelectorAll('[data-passport-panel]').forEach(panel=>panel.hidden=panel.dataset.passportPanel!==tab);};
         body.querySelectorAll('[data-passport-tab]').forEach(button=>button.onclick=()=>select(button.dataset.passportTab));select(activeTab);
+        const apartmentPanel=body.querySelector('[data-passport-panel="apartments"]');
+        if(apartmentScroll&&apartmentPanel)apartmentPanel.scrollTop=apartmentScroll;
         body.querySelector('#editHomePassport').onclick=()=>openHomePassport(address,true,returnTo,activeTab);
         body.querySelector('#editHomePhotos').onclick=()=>openHomePassport(address,true,returnTo,'photos');
         body.querySelectorAll('[data-house-photo-index]').forEach(btn=>btn.onclick=()=>toolsOpenLocalPhotoViewer(photoKeys,Number(btn.dataset.housePhotoIndex),()=>openHomePassport(address,false,returnTo,'photos'),'Фото будинку'));
@@ -833,7 +862,8 @@ function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab
         };
         body.querySelectorAll('[data-apartment-address]').forEach(button=>button.onclick=()=>{
           const target=JSON.parse(button.dataset.apartmentAddress);
-          appNavigationPush('address-house-passport',()=>openHomePassport(address,false,returnTo,'apartments'));
+          const position=apartmentPanel?.scrollTop||0;
+          appNavigationPush('address-house-passport',()=>openHomePassport(address,false,returnTo,'apartments',position));
           addrNavState={level:'tickets',...target,passportCanonical:true};addrNavSearchQuery='';renderAddressNav();
         });
         const deleteBtn=body.querySelector('#deleteHomePassport');
@@ -910,12 +940,20 @@ function attachAddressNavHandlers(rootEl){
       profile.querySelectorAll('[data-abonent-panel]').forEach(panel=>{panel.hidden=panel.dataset.abonentPanel!==target;});
       return;
     }
-    const backToMapBtn=e.target.closest('.abonent-back-map-btn');
-    if(backToMapBtn&&typeof toolsReturnFromProfileToMap==='function'){toolsReturnFromProfileToMap();return;}
     const crumb = e.target.closest('.addr-nav-crumb');
     if(crumb){
-      pushAddressNavigation();
       const to = crumb.dataset.crumb;
+      for(let i=appNavigationStack.length-1;i>=0;i--){
+        const step=appNavigationStack[i];
+        if(step.key!=='address-level')break;
+        if(step.state.addrNavState?.level===to){
+          // A breadcrumb opens the entire level. Ordinary Back restores its filter.
+          step.state.query="";step.state.scrollTop=0;
+          appNavigationStack.splice(i+1);
+          appNavigationBack();return;
+        }
+      }
+      pushAddressNavigation();
       if(to==='city') addrNavState = {level:'city', city:null, street:null, house:null, apartment:null};
       else if(to==='street'){ addrNavState.level='street'; addrNavState.street=null; addrNavState.house=null; addrNavState.apartment=null; }
       else if(to==='house'){ addrNavState.level='house'; addrNavState.house=null; addrNavState.apartment=null; }
@@ -1010,8 +1048,9 @@ function attachAddressNavHandlers(rootEl){
     if(diagnosticsBtn){
       let ids=[];
       try{ids=JSON.parse(diagnosticsBtn.dataset.ids||'[]');}catch(_e){ids=[];}
+      const restore=captureCompassAddressReturn(),origin=document.querySelector('.tab-btn.active')?.dataset.tab||'tickets';
       closeModal();
-      openToolsDiagnosticsFromProfile(ids);
+      openToolsDiagnosticsFromProfile(ids,restore,origin);
       return;
     }
     // NEW: "➕ Заявка" в профілі — та сама форма створення заявки, але з уже
@@ -1068,9 +1107,9 @@ function attachAddressNavHandlers(rootEl){
       closeModal();editTicket(editBtn.dataset.id);editReturnAddrState=null;editReturnNodeState=back;appNavigationPush('ticket-editor',back,{},leaveTicketEditorGuard);return;
     }
     const shareBtn = e.target.closest('.share-ticket-btn');
-    if(shareBtn){ shareTicket(shareBtn.dataset.id); return; }
+    if(shareBtn){ shareTicket(shareBtn.dataset.id,captureCompassAddressReturn()); return; }
     const tgBtn = e.target.closest('.tg-dispatcher-btn');
-    if(tgBtn){ sendTicketToDispatcher(tgBtn.dataset.id); return; }
+    if(tgBtn){ sendTicketToDispatcher(tgBtn.dataset.id,captureCompassAddressReturn()); return; }
     const tgOpenBtn = e.target.closest('.tg-open-btn');
     if(tgOpenBtn){ openTicketInTelegram(tgOpenBtn.dataset.id); return; }
     const retryTgBtn = e.target.closest('.retry-tg-btn');
@@ -1082,7 +1121,7 @@ function attachAddressNavHandlers(rootEl){
     const copyBtn = e.target.closest('.copy-ticket-btn');
     if(copyBtn){ copyTicketCardText(copyBtn.dataset.id); return; }
     const dgBtn = e.target.closest('.contract-ticket-btn');
-    if(dgBtn){ showDogovor(dgBtn.dataset.id); return; }
+    if(dgBtn){ showDogovor(dgBtn.dataset.id,captureCompassAddressReturn()); return; }
     const gotoProfileBtn = e.target.closest('.goto-profile-btn'); // NEW: для "loose"-заявок без структурованої адреси, показаних тут же
     if(gotoProfileBtn){ goToTicketProfile(gotoProfileBtn.dataset.id); return; }
     const delBtn = e.target.closest('.delete-ticket-btn');

@@ -11,7 +11,7 @@ function buildCalendarGridHtml({year, month, tickets, selectedDate, todayStr, fo
     const isToday = dateStr===todayStr;
     const isSelected = dateStr===selectedDate;
     const hasTickets = counts[dateStr] > 0;
-    html += `<div class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasTickets?'<span class="dot"></span>':''}</div>`;
+    html += `<button type="button" aria-pressed="${isSelected}" aria-label="${dateStr}" class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasTickets?'<span class="dot"></span>':''}</button>`;
   }
   return html;
 }

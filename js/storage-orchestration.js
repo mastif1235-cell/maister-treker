@@ -1,7 +1,35 @@
 'use strict';
 
 // Local persistence and backup UI orchestration. Loaded after app.js.
+function mtOrder(id){return naryadQueue.find(n=>String(n.id)===String(id));}
+function mtReserveOrder(id,ticketId){
+  const n=mtOrder(id);
+  if(!n||n.done||!ticketId)return false;
+  if(n.pendingTicketId)return n.pendingTicketId===ticketId;
+  n.pendingTicketId=ticketId;
+  if(saveNaryadQueue())return true;
+  delete n.pendingTicketId;
+  return false;
+}
+function mtFinishOrder(id,ticketId){
+  const n=mtOrder(id);
+  if(!n||n.pendingTicketId!==ticketId||!tickets.some(t=>t.id===ticketId))return false;
+  const before=naryadQueue;
+  naryadQueue=before.map(row=>{
+    if(row!==n)return row;
+    const next={...n,done:true,ticketId,completedAt:Date.now(),completedDay:naryadItemDate(n,formatDate)};
+    delete next.pendingTicketId;
+    return next;
+  });
+  if(saveNaryadQueue())return true;
+  naryadQueue=before;
+  return false;
+}
+function mtRecoverOrders(){
+  for(const n of naryadQueue)if(n.pendingTicketId)mtFinishOrder(n.id,n.pendingTicketId);
+}
 function saveNaryadQueue(){
+  if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn())return false;
   try{localStorage.setItem('naryadQueue',JSON.stringify(naryadQueue));return true;}
   catch(error){
     globalThis.MTSafeError?.reportError?.(error,{scope:'naryad-queue-persist'});

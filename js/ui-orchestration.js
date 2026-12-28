@@ -39,6 +39,8 @@ function showToast(msg, ms=2200){
   el.className = 'toast';
   el.textContent = msg;
   root.appendChild(el);
+  // Read in order without covering earlier messages.
+  if(root.children.length>3)root.firstElementChild.remove();
   setTimeout(()=>{ el.remove(); }, ms);
 }
 
@@ -148,6 +150,7 @@ function bindTabBar(){
   document.addEventListener('click',event=>{if(event.target.closest('[data-app-back]')){event.preventDefault();appNavigationBack();}});
   document.querySelectorAll('.tab-btn').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
+      if(btn.classList.contains('active'))return;
       const tab = btn.dataset.tab;
       const currentlyOnCalculator = document.getElementById('screen-calculator').classList.contains('active');
       // NEW: раніше умова тут ще й перевіряла editingTicketId===null — тобто
@@ -168,6 +171,9 @@ function bindTabBar(){
         // якщо форма порожня — підставляємо поточну дату реєстру
         calcState.date = currentTicketDate;
         setDateFieldValue(calcState.date);
+      }
+      if(currentlyOnCalculator&&tab!=='calculator'){
+        editReturnNodeState=null;editReturnAddrState=null;
       }
       appNavigationClear();
       if(tab==='tools'&&typeof toolsOpenRootFromTab==='function')toolsOpenRootFromTab();

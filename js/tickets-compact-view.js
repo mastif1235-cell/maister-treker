@@ -33,10 +33,15 @@
     const id=escapeHtml(ticket.id);
     const dateTime=[ticket.date,ticket.time].filter(Boolean).join(' · ');
     const type=root.MTTicketIncident?.is(ticket)?'🚨 Масова аварія':String(ticket.type??'').trim();
+    const fullAddress=addressLabel(ticket);
+    const place=[ticket.house,ticket.apartment?'кв. '+ticket.apartment:''].filter(Boolean).join(', ');
+    const label=ticket.type!=='Інше'&&place&&fullAddress.endsWith(', '+place)
+      ? '<span>'+escapeHtml(fullAddress.slice(0,-place.length-2))+', </span><span>'+escapeHtml(place)+'</span>'
+      : escapeHtml(fullAddress);
     return `<article class="ticket-compact-card" data-id="${id}">
       <div class="ticket-compact-meta"><span>${escapeHtml(dateTime)}</span>${type?`<span class="ticket-compact-type">${escapeHtml(type)}</span>`:''}</div>
       ${ticket.type==='Інше'?'':`<span class="ticket-compact-sum tabular">${fmtMoney(ticket.sum)}</span>`}
-      <div class="ticket-compact-address">${escapeHtml(addressLabel(ticket))}</div>
+      <div class="ticket-compact-address" title="${escapeHtml(fullAddress)}">${label}</div>
       <button type="button" class="btn ticket-view-expand-btn" data-id="${id}">Розгорнути</button>
     </article>`;
   }
@@ -56,5 +61,5 @@
     button.setAttribute('aria-pressed',String(compact));
     button.classList.toggle('btn-accent',compact);
   }
-  root.MTTicketCompactView=Object.freeze({runtimeRevision:'runtime-9276',mode:()=>mode,setMode,toggleMode,toggleExpanded,isExpanded,addressLabel,renderCard,renderItem,updateModeButton});
+  root.MTTicketCompactView=Object.freeze({runtimeRevision:'runtime-9282',mode:()=>mode,setMode,toggleMode,toggleExpanded,isExpanded,addressLabel,renderCard,renderItem,updateModeButton});
 })(typeof window!=='undefined'?window:globalThis);

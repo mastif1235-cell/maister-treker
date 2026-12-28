@@ -236,7 +236,7 @@ function getConfiguredDispatchers(){
 }
 // Якщо диспетчер один — шле одразу йому. Якщо два — питає, кому саме
 // (конкретному або обом), через маленьку модалку з кнопками-іменами.
-function chooseDispatcherAndSend(sendFn){
+function chooseDispatcherAndSend(sendFn,restore=null){
   const list = getConfiguredDispatchers();
   if(!settings.tgBotToken || !list.length){ showToast('Спочатку вкажіть токен бота і Chat ID хоча б одного диспетчера в Налаштуваннях'); return; }
   if(list.length===1){ sendFn([list[0].chatId]); return; }
@@ -245,18 +245,18 @@ function chooseDispatcherAndSend(sendFn){
       ${list.map((d,i)=>`<button type="button" class="btn btn-block dispatcher-choice-btn" data-idx="${i}">✈️ ${escapeHtml(d.name || ('Диспетчер '+(i+1)))}</button>`).join('')}
       <button type="button" class="btn btn-accent btn-block" id="dispatcherChoiceAllBtn">✈️ Обом одразу</button>
     </div>
-  `, {onOpen: (root)=>{
+  `, {onClose:restore,onBack:restore,onOpen: (root)=>{
     root.querySelectorAll('.dispatcher-choice-btn').forEach(btn=>{
-      btn.addEventListener('click', ()=>{ closeModal(); sendFn([list[Number(btn.dataset.idx)].chatId]); });
+      btn.addEventListener('click', ()=>{ closeModal(); restore?.(); sendFn([list[Number(btn.dataset.idx)].chatId]); });
     });
-    document.getElementById('dispatcherChoiceAllBtn').addEventListener('click', ()=>{ closeModal(); sendFn(list.map(d=>d.chatId)); });
+    document.getElementById('dispatcherChoiceAllBtn').addEventListener('click', ()=>{ closeModal(); restore?.(); sendFn(list.map(d=>d.chatId)); });
   }});
 }
 function dispatcherTicketText(text){
   // share-domain loads before this script. Fail closed if that contract breaks.
   return typeof dispatcherForwardText==='function' ? dispatcherForwardText(text) : '';
 }
-async function sendTicketToDispatcher(id){
+async function sendTicketToDispatcher(id,restore=null){
   const t = tickets.find(x=>String(x.id)===String(id)); if(!t) return;
   chooseDispatcherAndSend(async (chatIds)=>{
     showToast('Надсилаю диспетчеру…');
@@ -264,7 +264,7 @@ async function sendTicketToDispatcher(id){
     const results = await Promise.all(chatIds.map(id2 => sendToTelegramChat(id2, dispatcherTicketText(t.content), null, null)));
     const okCount = results.filter(r=>r.ok).length;
     showToast(okCount===chatIds.length ? '✅ Надіслано диспетчеру!' : `Надіслано ${okCount} з ${chatIds.length}: ${results.find(r=>!r.ok)?.reason||''}`);
-  });
+  },restore);
 }
 async function sendCurrentTicketToDispatcher(){
   // працює навіть якщо заявку ще не збережено — рахуємо текст прямо з форми

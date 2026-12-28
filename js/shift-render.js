@@ -21,7 +21,7 @@ function renderShiftHistory(){
     // справді зафіксував розбіжність із сервером для цієї зміни.
     const conflict=typeof getEntityConflict==='function'?getEntityConflict('shift',s.id):null;
     const conflictBtn=conflict?`<button type="button" class="shift-conflict-btn" data-id="${escapeHtml(String(s.id))}" title="Оберіть, яку версію зберегти">⚠️ Конфлікт</button>`:'';
-    return `<div class="shift-row" data-id="${s.id}"><div><div class="sr-main">${escapeHtml(s.date)} · ${s.hours} год</div><div class="sr-sub">${escapeHtml(s.coworker)}${earned>0?` · ${fmtMoney(earned)}`:''}</div></div><div class="shift-row-actions">${conflictBtn}<button type="button" class="delete-shift-btn" data-id="${s.id}">✕</button></div></div>`;
+    return `<div class="shift-row" data-id="${s.id}"><div><div class="sr-main">${escapeHtml(s.date)} · ${s.hours} год</div><div class="sr-sub">${escapeHtml(s.coworker)}${earned>0?` · ${fmtMoney(earned)}`:''}</div></div><div class="shift-row-actions">${conflictBtn}<button type="button" class="delete-shift-btn" aria-label="Видалити зміну" data-id="${s.id}">✕</button></div></div>`;
   }).join('');
 }
 

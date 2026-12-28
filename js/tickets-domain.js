@@ -597,7 +597,7 @@ function openTicketEditorFromList(id){
   editReturnAddrState=null;editTicket(id);
 }
 function editTicket(id){
-  editReturnNodeState=null;
+  editReturnNodeState=null;editReturnAddrState=null;
   const t = tickets.find(x=>String(x.id)===String(id)); // NEW
   if(!t) return;
   loadTicketIntoForm(t);

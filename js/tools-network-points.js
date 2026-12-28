@@ -67,7 +67,8 @@ function toolsOpenNetworkPointEditor(id='',defaults={},options={}){
         const files=Array.from(document.getElementById('toolsPointPhoto').files||[]);
         const keys=(existing.photoKeys||[existing.photoKey]).filter(key=>key&&!removedPhotos.has(key));
         const added=[];
-        let committed=false;
+        const priorLabel=saveButton.textContent;
+        saveButton.textContent='Зберігаю…';let committed=false;
         try{
           if(keys.length+files.length>3){showToast('Об’єкт може мати до трьох фото. Виберіть менше.');return;}
           for(const file of files){
@@ -88,7 +89,7 @@ function toolsOpenNetworkPointEditor(id='',defaults={},options={}){
           for(const key of removedPhotos){try{if(!toolsPhotoKeyStillUsed(key,normalized.id))await deletePhotoKey(key);}catch(_error){showToast('Не вдалося очистити фото');}}
         }catch(_error){showToast('Не вдалося зберегти точку та фото. Повторіть спробу.');return;}
         finally{
-          saveButton.disabled=false;
+          saveButton.disabled=false;saveButton.textContent=priorLabel;
           if(!committed)for(const key of added){
             try{if(!toolsPhotoKeyStillUsed(key,null))await deletePhotoKey(key);}catch(_error){showToast('Не вдалося очистити тимчасове фото');}
           }
@@ -165,9 +166,23 @@ async function toolsDeleteNetworkPoint(id,returnTo=null){
   const previous=toolsNetworkPoints,outcome=MTToolsCore.removeNetworkPoint(previous,id);if(!outcome.removed)return false;
   const linked=MTToolsCore.ticketsForNetworkPoint(tickets,id),previousLinks=linked.map(ticket=>({ticket,ids:(ticket.networkPointIds||[]).slice()}));
   MTToolsCore.removeNetworkPointLinks(tickets,id);
-  if(linked.length&&!await saveTickets()){previousLinks.forEach(item=>item.ticket.networkPointIds=item.ids);return false;}
+  let linksSaved=false;
+  try{
+    if(linked.length){
+      if(!await saveTickets())throw Error('LINK_WRITE_FAILED');
+      linksSaved=true;
+    }
+    if(!toolsSaveNetworkPoints(outcome.points))throw Error('POINT_WRITE_FAILED');
+  }catch(_error){
+    previousLinks.forEach(item=>item.ticket.networkPointIds=item.ids);
+    if(linksSaved){
+      let restored=false;
+      try{restored=await saveTickets();}catch(_rollbackError){}
+      if(!restored)throw Error('LINK_ROLLBACK_FAILED');
+    }
+    return false;
+  }
   toolsNetworkPoints=outcome.points;
-  if(!toolsSaveNetworkPoints()){toolsNetworkPoints=previous;previousLinks.forEach(item=>item.ticket.networkPointIds=item.ids);if(linked.length)await saveTickets();return false;}
   toolsDropDeletedNetworkPointFromDraft(id);
   const photoKeys=[...new Set((outcome.removed.photoKeys||[outcome.removed.photoKey]).filter(Boolean))];
   for(const key of photoKeys){if(!toolsPhotoKeyStillUsed(key,id))await deletePhotoKey(key);}
@@ -176,9 +191,22 @@ async function toolsDeleteNetworkPoint(id,returnTo=null){
 function toolsConfirmDeleteNetworkPoint(id,returnTo=null){
   const point=toolsNetworkPoints.find(item=>String(item.id)===String(id));if(!point)return;
   const linked=MTToolsCore.ticketsForNetworkPoint(tickets,id).length;
-  openModal('Видалити об’єкт',`<p style="margin:0 0 14px;">Видалити цей об’єкт?${linked?`<br><strong>Цей об’єкт пов’язаний з ${linked} заявками.</strong> Заявки залишаться, буде видалено лише зв’язок.`:''}</p><div class="row wrap"><button type="button" class="btn btn-danger" id="toolsPointDeleteConfirmBtn" style="flex:1;">Видалити</button><button type="button" class="btn" id="toolsPointDeleteCancelBtn" style="flex:1;">Скасувати</button></div>`,{onClose:()=>toolsShowNetworkPoint(point.id,returnTo),onBack:()=>toolsShowNetworkPoint(point.id,returnTo),onOpen:()=>{
+  const subscriberCount=MTToolsCore.nodeLinks(settings.addressNodeLinks).filter(link=>link.pointId===String(id)).length;
+  openModal('Видалити об’єкт',`<p style="margin:0 0 14px;">Видалити цей об’єкт?${point.type==='Вузол'?`<br>Абонентів: ${subscriberCount}. Заявок: ${linked}. Історія робіт залишиться. Прив’язки абонентів залишаться з позначкою недоступного вузла.`:''}${linked?`<br><strong>Цей об’єкт пов’язаний з ${linked} заявками.</strong> Заявки залишаться, буде видалено лише зв’язок.`:''}</p><div class="row wrap"><button type="button" class="btn btn-danger" id="toolsPointDeleteConfirmBtn" style="flex:1;">Видалити</button><button type="button" class="btn" id="toolsPointDeleteCancelBtn" style="flex:1;">Скасувати</button></div>`,{onClose:()=>toolsShowNetworkPoint(point.id,returnTo),onBack:()=>toolsShowNetworkPoint(point.id,returnTo),onOpen:()=>{
     document.getElementById('toolsPointDeleteCancelBtn').onclick=()=>toolsShowNetworkPoint(point.id,returnTo);
-    document.getElementById('toolsPointDeleteConfirmBtn').onclick=async event=>{event.currentTarget.disabled=true;await toolsDeleteNetworkPoint(point.id,returnTo);};
+    document.getElementById('toolsPointDeleteConfirmBtn').onclick=async event=>{const btn=event.currentTarget;btn.disabled=true;
+      const warn=text=>{
+        if(!btn.isConnected)return;
+        let note=btn.parentElement.previousElementSibling;
+        if(!note?.classList.contains('field-error')){
+          note=document.createElement('div');note.className='field-error';note.setAttribute('role','alert');
+          btn.parentElement.before(note);
+        }
+        note.textContent=text;
+      };
+      try{if(!await toolsDeleteNetworkPoint(point.id,returnTo))warn('Не вдалося видалити. Спробуйте ще раз.');}
+      catch{warn('Перевірте стан об’єкта та сховища.');}
+      finally{btn.disabled=false;}};
   }});
 }
 async function toolsOpenNetworkPhotoViewer(pointId,startIndex=0,returnTo=null){
@@ -215,7 +243,7 @@ function toolsShowNetworkPoint(id,returnTo=null,activeTab='data',savedScroll=0){
   <div class="row wrap node-detail-actions"><button type="button" class="btn" id="toolsPointMapBtn">📍 Показати на карті</button><button type="button" class="btn" id="toolsPointMoveBtn">↔ Перемістити на карті</button><button type="button" class="btn" id="toolsPointRouteBtn">🗺 Маршрут</button><button type="button" class="btn" id="toolsPointEditBtn">✏️ Редагувати</button></div>
   ${point.note?`<div class="card node-detail-note">${escapeHtml(point.note)}</div>`:''}<div id="toolsPointPhotoPreview" class="tools-point-photo-grid"></div><small class="home-passport-hint">Створено: ${escapeHtml(new Date(point.createdAt).toLocaleString('uk-UA'))}<br>Оновлено: ${escapeHtml(new Date(point.updatedAt).toLocaleString('uk-UA'))}</small>
   <div class="node-detail-extra">${telegramLink?`<button type="button" class="btn btn-block" id="toolsPointTelegramOpenBtn">Відкрити в Telegram</button>`:''}<button type="button" class="btn btn-block" id="toolsPointTelegramBtn">${telegramLabel}</button><button type="button" class="btn btn-danger btn-block" id="toolsPointDeleteBtn">Видалити об’єкт</button></div>
-  </section><section data-node-panel="tickets" role="tabpanel">${history}</section>${node?'<section data-node-panel="subscribers" role="tabpanel">'+subscriberRows+'</section>':''}</div>`,{overlayClass:'node-detail-overlay',onClose:closePointDetails,onBack:returnTo?closePointDetails:appNavigationCanGoBack()?()=>appNavigationBack():closePointDetails,onOpen:async()=>{
+  </section><section data-node-panel="tickets" role="tabpanel">${history}</section>${node?'<section data-node-panel="subscribers" role="tabpanel">'+subscriberRows+'</section>':''}</div>`,{overlayClass:'node-detail-overlay',onClose:closePointDetails,onBack:(returnTo||modalNavigationKey==='tools-nodes')?closePointDetails:appNavigationCanGoBack()?()=>appNavigationBack():closePointDetails,onOpen:async()=>{
     positionFieldSheet();
     const body=document.getElementById('modalBody');
     const pickTab=tab=>{activeTab=tab;body.querySelectorAll('[data-node-tab]').forEach(button=>{const active=button.dataset.nodeTab===tab;button.classList.toggle('btn-accent',active);button.setAttribute('aria-selected',String(active));});body.querySelectorAll('[data-node-panel]').forEach(panel=>panel.hidden=panel.dataset.nodePanel!==tab);};

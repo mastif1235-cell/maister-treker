@@ -66,19 +66,19 @@ function mtHomePassportLookup(address,rows,book){
   }catch(_e){return fallback();}
 }
 // Derive houses from at least one explicitly recorded apartment; deduplicate repeated tickets.
-function mtHomeIdentity(address,book){
+function mtHomeIdentity(address,book,resolveStreet){
   const valid=mtHomePassportAddress(address);
   if(!valid)return null;
-  const link=globalThis.MTTicketAddressLink?.linkResolution(book,valid.city,valid.street);
+  const link=resolveStreet?resolveStreet(valid):globalThis.MTTicketAddressLink?.linkResolution(book,valid.city,valid.street);
   return link?.cityId&&link?.streetId?JSON.stringify([link.cityId,link.streetId,addrHistoryKey(valid.house)]):mtHomePassportKey(valid);
 }
-function mtHomeDirectoryRows(source,passports,book){
+function mtHomeDirectoryRows(source,passports,book,identity=a=>mtHomeIdentity(a,book)){
   const grouped=new Map(),identities=new Map();
   const ensure=address=>{
     const valid=mtHomePassportAddress(address);
     if(!valid)return null;
     const folded=mtHomePassportKey(valid);
-    if(!identities.has(folded))identities.set(folded,mtHomeIdentity(valid,book));
+    if(!identities.has(folded))identities.set(folded,identity(valid));
     const key=identities.get(folded);
     if(!key)return null;
     if(!grouped.has(key))grouped.set(key,{address:valid,apartments:new Map(),saved:false});
@@ -86,7 +86,10 @@ function mtHomeDirectoryRows(source,passports,book){
   };
   function add(address,ticket,ordinary){
     const apt=String(address.apartment||'').trim();
-    if(!apt||apt==='(без кв.)')return;
+    if(!apt||apt==='(без кв.)'){
+      if(ordinary){const g=ensure(address);if(g)g.unassigned=true;}
+      return;
+    }
     const group=ensure(address);if(!group)return;
     const key=addrHistoryKey(apt);
     if(!group.apartments.has(key))group.apartments.set(key,{address:{...mtHomePassportAddress(address),apartment:apt},name:'',connected:false,latest:null,ordinary:false});
@@ -102,25 +105,38 @@ function mtHomeDirectoryRows(source,passports,book){
     else add(ticket,ticket,true);
   }
   for(const row of passports||[]){const group=ensure(row);if(group)group.saved=true;}
-  return [...grouped.values()].filter(group=>group.saved||group.apartments.size>=1).map(group=>({...group,apartments:[...group.apartments.values()].sort((a,b)=>a.address.apartment.localeCompare(b.address.apartment,'uk',{numeric:true}))}));
+  return [...grouped.values()].filter(group=>group.saved||group.apartments.size>=1).map(group=>({...group,apartments:[...group.apartments.values(),...(group.unassigned?[{address:{...group.address,apartment:'(без кв.)'},unassigned:true}]:[])].sort((a,b)=>a.address.apartment.localeCompare(b.address.apartment,'uk',{numeric:true}))}));
 }
 // The map is a view of the directory: one building, independent of ticket count.
 function mtCompassMapObjects(source,networkPoints,passports,book){
   const core=globalThis.MTToolsCore,raw=core.mapObjects(source,networkPoints);
   let saved=[];try{saved=mtHomePassportRows(passports);}catch(_error){}
-  const houses=mtHomeDirectoryRows(source,saved,book),byId=new Map(houses.map(h=>[mtHomeIdentity(h.address,book),h]));
+  // Per render only. A second canonical match deliberately poisons that bucket.
+  const streets=new Map(),index=new Map(),exact=new Map();
+  const resolveStreet=a=>{
+    const key=JSON.stringify([a.city,a.street]);
+    if(!streets.has(key))streets.set(key,globalThis.MTTicketAddressLink?.linkResolution(book,a.city,a.street));
+    return streets.get(key);
+  };
+  const identity=a=>mtHomeIdentity(a,book,resolveStreet);
+  for(const row of saved){
+    const id=identity(row);
+    exact.set(mtHomePassportKey(row),row);
+    index.set(id,index.has(id)?{ambiguous:true}:{row});
+  }
+  const houses=mtHomeDirectoryRows(source,saved,book,identity),byId=new Map(houses.map(h=>[identity(h.address),h]));
   const positions=new Map(),identities=new Map();
   for(const ticket of source||[]){
     if(ticket.nodeWorkPointId||globalThis.MTTicketIncident?.is(ticket))continue;
     const valid=mtHomePassportAddress(ticket);if(!valid)continue;
     const folded=mtHomePassportKey(valid);
-    if(!identities.has(folded))identities.set(folded,mtHomeIdentity(valid,book));
+    if(!identities.has(folded))identities.set(folded,identity(valid));
     const id=identities.get(folded);if(!byId.has(id))continue;
     if(!positions.has(id))positions.set(id,[]);positions.get(id).push(ticket);
   }
-  const result=raw.filter(item=>item.kind!=='home'||!byId.has(mtHomeIdentity(item,book)));
+  const result=raw.filter(item=>item.kind!=='home'||!byId.has(identity(item)));
   for(const [id,house] of byId){
-    const match=mtHomePassportLookup(house.address,saved,book);
+    const match=index.get(id)||{row:exact.get(mtHomePassportKey(house.address))};
     const explicit=!match.ambiguous&&match.row?core.explicitCoordinates(match.row):null;
     const newest=core.latestPosition(positions.get(id)||[]);
     const point=explicit||(newest&&(core.explicitCoordinates(newest)||core.parseCoordinates(newest.geoLink)));
@@ -260,7 +276,7 @@ function getApartmentGroupsForHouse(city, street, house){
 function mtHomeApartmentTickets(address){
   const book=settings.addressBook,id=mtHomeIdentity(address,book),apt=addrHistoryKey(address.apartment),seen=new Set();
   if(!id||!apt)return [];
-  const same=a=>mtHomeIdentity(a,book)===id&&addrHistoryKey(a.apartment)===apt;
+  const same=a=>mtHomeIdentity(a,book)===id&&(addrHistoryKey(a.apartment)||'(без кв.)')===apt;
   return tickets.filter(t=>{
     if(t.nodeWorkPointId)return false;
     const match=globalThis.MTTicketIncident?.is(t)?addrIncidentRows(t).some(same):same(t);

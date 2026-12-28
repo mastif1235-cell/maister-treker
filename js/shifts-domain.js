@@ -18,7 +18,7 @@ function renderShiftCalendar(){
     const isToday = dateStr===todayStr;
     const isSelected = dateStr===currentShiftDate;
     const hasShift = hoursByDate[dateStr] > 0;
-    html += `<div class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasShift?'<span class="dot"></span>':''}</div>`;
+    html += `<button type="button" aria-pressed="${isSelected}" aria-label="${dateStr}" class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateStr}">${day}${hasShift?'<span class="dot"></span>':''}</button>`;
   }
   grid.innerHTML = html;
 }
