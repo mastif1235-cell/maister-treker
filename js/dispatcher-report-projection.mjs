@@ -17,7 +17,7 @@ export function reportPresentation(ticket,core){
   // adds to `total`, never feeds physical accounting, and is omitted when
   // missing or zero. Zero-quantity materials are not shown.
   const priceSuffix=n=>Number(n)>0?' — '+(Math.round(Number(n)*100)/100)+' грн':'';
-  let materials=[...equipment.filter(e=>e.checked!==false&&Number(e.consumption_qty??e.qty??1)>0).map(e=>core.sanitize(e.label)+' — '+(e.consumption_qty??e.qty??1)+' шт.'+priceSuffix(e.price)),...cables.filter(c=>Number(c.meters)>0).map(c=>core.sanitize(c.label)+' — '+Number(c.meters)+' м'+priceSuffix(Number(c.meters)*Number(c.pricePerMeter||0)))];
+  let materials=[...equipment.filter(e=>e.checked!==false&&Number(e.consumption_qty??e.qty??1)>0).map(e=>core.sanitize(e.label)+' — '+(e.consumption_qty??e.qty??1)+' шт.'+priceSuffix(core.lineAmount(e.priceBasis==='batch'?1:(e.qty??1),e.price??0))),...cables.filter(c=>Number(c.meters)>0).map(c=>core.sanitize(c.label)+' — '+Number(c.meters)+' м'+priceSuffix(core.lineAmount(c.meters,c.pricePerMeter||0)))];
   if((raw&&!equipment.length&&!cables.length)||(!Array.isArray(ticket.equipment)&&!Array.isArray(ticket.cables))){
     materials=lines.flatMap(line=>{
       // Exact markers emitted by buildTicketContent; no fuzzy note guessing.
@@ -26,7 +26,7 @@ export function reportPresentation(ticket,core){
       if(!match||Number(match[2].replace(',','.'))<=0)return [];
       const label=core.sanitize(match[1]);
       const qty=Number(match[2].replace(',','.')),unit=match[3].startsWith('шт')?'шт.':'м';
-      const explicit=match[5]!==undefined?Number(match[5].replace(',','.')):match[4]!==undefined?qty*Number(match[4].replace(',','.')):0;
+      const explicit=match[5]!==undefined?Number(match[5].replace(',','.')):match[4]!==undefined?core.lineAmount(qty,Number(match[4].replace(',','.'))):0;
       return label?[label+' — '+qty+' '+unit+priceSuffix(explicit)]:[];
     });
   }
@@ -54,7 +54,7 @@ export function projectWorks(ticket,core){
       const label=core.sanitizeComment(publicBackupText(source==='catalog'?w.label:w.desc,ticket.masterNote)).trim();
       if(!label)return;
       const quantity=number(w.qty,1)||1,unit_price=number(w.price,0);
-      const line_total=Math.round(number(w.sum,quantity*unit_price)*100)/100;
+      const line_total=w.sum==null||w.sum===''?core.lineAmount(quantity,unit_price):Math.round(number(w.sum,0)*100)/100;
       const id=w.id===undefined||w.id===null||w.id===''?null:String(w.id);
       // Shared explicit id + identical data can be a mirrored record. Different
       // ids or different amounts remain distinct, even with the same label.
@@ -175,6 +175,7 @@ export function projectTicket(ticket,core,now=Date.now(),overrides=HISTORICAL_ON
   const quantity=(entity,action)=>analysis.events.filter(e=>e.category==='definite'&&e.entity===entity&&(!action||e.action===action)).reduce((s,e)=>s+(e.quantity||0),0);
   const presentation=reportPresentation(projected,core);
   if(resolvedWorkType!==undefined)presentation.type=effectiveType;
+  if(ticket.amountUnknown)throw Error('UNKNOWN_AMOUNT');
   const total=Number(ticket.sum??0),payment=presentation.payment,free=payment==='Безкоштовно';
   const cash=free?0:payment==='Готівка'?total:payment==='Змішана'?Number(ticket.cashAmount||0):0;
   const card=free?0:payment==='Безготівка'?total:payment==='Змішана'?Number(ticket.cardAmount||0):0;
@@ -223,8 +224,8 @@ export function projectTicket(ticket,core,now=Date.now(),overrides=HISTORICAL_ON
   if(Array.isArray(ticket.equipment)||Array.isArray(ticket.cables)){
     const equipment=projected.equipment||[],cables=ticket.cables||[];
     if(!ticket.cloudImported||equipment.length||cables.length){
-      const entries=[...equipment.filter(e=>e.checked!==false&&Number(e.consumption_qty??e.qty??1)>0).map(e=>({label:text(e.label),quantity:Number(e.consumption_qty??e.qty??1),unit:'шт.',...(e.price!==undefined?{unit_price:Number(e.price)}:{})})),
-        ...cables.filter(c=>Number(c.meters)>0).map(c=>({label:text(c.label),quantity:Number(c.meters),unit:'м',...(c.pricePerMeter!==undefined?{unit_price:Number(c.pricePerMeter)}:{})}))].filter(e=>e.label);
+      const entries=[...equipment.filter(e=>e.checked!==false&&Number(e.consumption_qty??e.qty??1)>0).map(e=>({label:text(e.label),quantity:Number(e.consumption_qty??e.qty??1),unit:'шт.',...(e.priceBasis!=='batch'&&e.price!=null?{unit_price:Number(e.price)}:{})})),
+        ...cables.filter(c=>Number(c.meters)>0).map(c=>({label:text(c.label),quantity:Number(c.meters),unit:'м',...(c.pricePerMeter!=null?{unit_price:Number(c.pricePerMeter)}:{})}))].filter(e=>e.label);
       dto.materials_json=core.materialJSON(entries);
     }
   }

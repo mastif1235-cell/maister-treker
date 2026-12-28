@@ -22,21 +22,23 @@ function buildMonthlyEquipmentLines(list,onuStats){
   list.forEach(t=>{
     const selected=(t.equipment||[]).filter(e=>e.checked!==false);
     selected.forEach(e=>{ if(isTicketOnuEquipment(e)){const quantity=Number(e.consumption_qty??e.qty??1);if(t.type==='Підключення')onuConnection+=quantity;else if(t.type==='Ремонт')onuRepair+=quantity;}else eqCounts[e.label] = (eqCounts[e.label]||0) + safeNonNegativeNumber(e.consumption_qty??e.qty??1); });
-    (t.cables||[]).forEach(c=>{ const m = Number(c.meters)||0; if(m>0) cableMeters[c.label] = (cableMeters[c.label]||0) + m; });
-    (t.presetWorks||[]).forEach(w=>{ if(w.checked!==false) workCounts[w.label] = (workCounts[w.label]||0) + (Number(w.qty)||1); });
+    (t.cables||[]).forEach(c=>{ const m = Number(c.meters)||0; if(m>0) cableMeters[c.label] = (cableMeters[c.label]||0) + Math.round(m*1000); });
+    (t.presetWorks||[]).forEach(w=>{ if(w.checked!==false) workCounts[w.label] = (workCounts[w.label]||0) + Math.round((Number(w.qty)||1)*1000); });
   });
   const lines = [];
   if(onuStats){onuConnection=onuStats.connection;onuRepair=onuStats.repair;}
   if(list.length)lines.push(`ONU на підключеннях — ${onuConnection} шт.`,`ONU на ремонтах — ${onuRepair} шт.`);
-  Object.entries(eqCounts).sort((a,b)=>b[1]-a[1]).forEach(([label,c])=> lines.push(`${label} — ${c} шт.`));
-  Object.entries(cableMeters).sort((a,b)=>b[1]-a[1]).forEach(([label,m])=> lines.push(`${label} — ${m} м`));
-  Object.entries(workCounts).sort((a,b)=>b[1]-a[1]).forEach(([label,q])=> lines.push(`${label} — ${q} шт.`));
+  Object.entries(eqCounts).sort((a,b)=>b[1]-a[1]).forEach(([label,c])=> lines.push(`${label} — ${Math.round(c*1000)/1000} шт.`));
+  Object.entries(cableMeters).sort((a,b)=>b[1]-a[1]).forEach(([label,m])=> lines.push(`${label} — ${m/1000} м`));
+  Object.entries(workCounts).sort((a,b)=>b[1]-a[1]).forEach(([label,q])=> lines.push(`${label} — ${q/1000} шт.`));
   return lines;
 }
 
 function buildTicketReportText({list, title, full, totals, formatMoney, onuStats, unknownLimit=Infinity}){
   const {count, total, cashTotal, cardTotal} = totals;
   let text = `ЗВІТ ${title.toUpperCase()}\nЗаявок: ${count}\n💵 Готівка: ${formatMoney(cashTotal)}\n💳 Безготівка: ${formatMoney(cardTotal)}\n💰 Загалом: ${formatMoney(total)}\n`;
+  const missing=list.filter(t=>t.amountUnknown).length;
+  if(missing)text+='Сума невідома для заявок: '+missing+' (не включено)\n';
   if(totals.unallocated){
     const amount=new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(totals.unallocated);
     text += `↔ Різниця без рознесення за оплатою: ${amount} грн (не підтверджує надходження)\n`;
@@ -53,7 +55,7 @@ function buildTicketReportText({list, title, full, totals, formatMoney, onuStats
   if(full){
     list.forEach((t,i)=> text += `━━━━━━━━━━━━━━━ ${i+1} ━━━━━━━━━━━━━━━\n${t.date} ${t.time}\n${t.content || (t.type+' — '+formatMoney(t.sum))}\n\n`);
   } else {
-    list.forEach(t=> text += `${t.date} ${t.time} — ${t.type} — ${formatMoney(t.sum)}\n`);
+    list.forEach(t=> text += `${t.date} ${t.time} — ${t.type} — ${t.amountUnknown?'сума невідома':formatMoney(t.sum)}\n`);
   }
   return text;
 }

@@ -4,6 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const core=require('../js/dispatcher-report-core.js');
 const context={escapeHtml:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;'),fmtMoney:n=>Number(n||0)+' грн',formatOnuSignal:()=>'',normalizeOnuSignal:v=>v,getDailyTicketNumber:()=>1,getScriptUrl:()=>'',settings:{},buildWorkSummaryLines:()=>[]};
 context.globalThis=context;
+vm.runInNewContext(fs.readFileSync('js/finance-utils.js','utf8'),context);
 vm.runInNewContext(fs.readFileSync('js/tickets-render.js','utf8'),context);
 const dto={ticket_id:'visual-only',work_date:'2026-10-11',work_time:'12:00',work_type:'Ремонт',work_category:'repair',city:'Тестове місто',address_display:'Тестова 4',partner_display:'Майстер',materials_display:'ONU — 1 шт. — 800 грн\nUTP — 10 м — 100 грн',mac_onu:'',payment_type:'Готівка',amount:900,total:900,onu_used:1,onu_replacement:0,router_used:0,payment_cash:900,payment_cashless:0,payment_free_amount:0,payment_free_count:0,dispatcher_comment:''};
 const card=r=>core.render([r]).blocks.find(b=>b.kind==='ticket').text;

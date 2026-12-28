@@ -37,7 +37,7 @@ function downloadExport(format, includeStats, hidePhones, safe=true){
   sorted.forEach(t=>{
     if(safe){
       const kind=['Ремонт','Підключення','Інше','Монтаж','Діагностика'].includes(t.type)?t.type:'Інше';
-      out+=(md?'- ':'')+kind+' — '+fmtMoney(Number(t.sum)||0)+'\n';
+      out+=(md?'- ':'')+kind+' — '+(t.amountUnknown?'сума невідома':fmtMoney(Number(t.sum)||0))+'\n';
       return;
     }
     let content = t.content || '';
@@ -48,7 +48,7 @@ function downloadExport(format, includeStats, hidePhones, safe=true){
     out += md ? `## ${header}\n\n${content}\n\n` : `=== ${header} ===\n${content}\n\n`;
   });
   if(includeStats){
-    const totalSum = tickets.reduce((s,t)=>s+(Number(t.sum)||0),0);
+    const totalSum = tickets.reduce((s,t)=>s+Math.round((Number(t.sum)||0)*100),0)/100;
     const statsText = `Усього заявок: ${tickets.length}\nЗагальна сума: ${fmtMoney(totalSum)}\nУсього змін: ${shifts.length}\n`;
     out += md ? `## Статистика\n\n${statsText}` : `=== СТАТИСТИКА ===\n${statsText}`;
   }
@@ -114,7 +114,7 @@ async function dedupTickets(){
     showToast('Заявки з вкладеннями, замірами або зв’язками залишено');return;
   }
   const linked=new Set((typeof naryadQueue==='undefined'?[]:naryadQueue).flatMap(n=>[n.ticketId,n.pendingTicketId]).map(String));
-  for(const t of tickets)for(const r of t.massIncident?.rows||[])linked.add(String(r.ticketId));
+  for(const t of tickets)for(const r of t.massIncident?.rows||[]){for(const id of [r.ticketId,...(r.ticketIds||[])])if(id!=null)linked.add(String(id));}
   if(result.removedIds.some(id=>linked.has(String(id)))){showToast('Пов’язані заявки залишено без змін');return;}
   if(result.removedIds.length === 0){ showToast(result.ambiguousCount?'Неоднозначні дублікати залишено без змін':'Дублікатів не знайдено'); return; }
   if(!await backupLocalData())return;
@@ -184,13 +184,13 @@ async function repairCorruptedTickets(){
 }
 
 function mtBulkImportKey(t){
-  return JSON.stringify([t?.date,t?.time,String(t?.content||'').replace(/\r\n?/g,'\n').trim(),String(t?.sum??0)]);
+  return JSON.stringify([t?.date,t?.time,String(t?.content||'').replace(/\r\n?/g,'\n').trim(),t?.amountUnknown?'?':String(t?.sum??0)]);
 }
 function mtImportAmount(content){
   // The app prints «💵 ІТОГО». An invalid or conflicting total is not a free job.
   let total=null;
   for(const line of content.split(/\r?\n/)){
-    const marker=/(?:^|[^\p{L}\p{N}_])(?:ВСЬОГО|Сума|[ІИ]ТОГО)\s*:/iu.exec(line);
+    const marker=/(?:^|[^\p{L}\p{N}_])(?:(?:ВСЬОГО|Сума)(?:\s*:|\s+(?=\d))|[ІИ]ТОГО\s*:)/iu.exec(line);
     if(!marker){
       if(/(?:^|[^\p{L}\p{N}_])[ІИ]ТОГО(?:$|[^\p{L}])/iu.test(line))return null;
       continue;
@@ -199,10 +199,10 @@ function mtImportAmount(content){
     const money=amount.match(/^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:грн\.?|₴|UAH)?$/iu);
     if(!money)return null;
     const cents=Number(money[1].replace(/\s/g,''))*100+Number((money[2]||'').padEnd(2,'0'));
-    if(!Number.isSafeInteger(cents)||(total!==null&&total!==cents))return null;
+    if(cents>1e10||!Number.isSafeInteger(cents)||(total!==null&&total!==cents))return null;
     total=cents;
   }
-  return (total??0)/100;
+  return total===null?undefined:total/100;
 }
 function mtBulkImportDateIsValid(date){
   const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(date||''));
@@ -258,7 +258,8 @@ async function runBulkImport(text){
     t.date = b.date;
     t.time = timeMatch ? timeMatch[1] : '';
     t.content = content;
-    t.sum = sum;
+    t.sum = sum??null;
+    if(sum===undefined)t.amountUnknown=true;
     t.type = 'Імпорт';
     const key=mtBulkImportKey(t);
     if(existingKeys.has(key) || batchKeys.has(key)){ duplicates++; return; }

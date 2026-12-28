@@ -74,6 +74,7 @@ async function addShift(){
   const selected=[...coworkerSelection].join(', ');
   const date=currentShiftDate;
   const shift={id:MTSyncEngineRuntime.uuid(),date,hours,coworker:selected||'Сам'};
+  if(typeof settings!=='undefined'&&Number.isFinite(settings.hourlyRate))shift.hourlyRate=settings.hourlyRate;
   const message=hours!==enteredHours?`Зміну додано · округлено до ${hours} год`:'Зміну додано';
   await saveShiftFromScreen([...shifts,shift],message,'натисніть «Додати зміну» ще раз',()=>{
     if(currentShiftDate===date){
@@ -354,9 +355,16 @@ async function readCurrentShiftConflict(id){
   if(!serverShift)throw new Error('SHIFT_ROW_MISSING');
   return {state,shift:serverShift};
 }
+function mtConflictHours(raw){
+  const text=String(raw??'').trim(),hours=Number(text.replace(',','.'));
+  if(!/^\d+(?:[.,]\d+)?$/.test(text)||hours>48)throw Error('INVALID_HOURS');
+  return hours;
+}
 function shiftFromConflictServer(serverShift,current){
   const next=Object.assign({},current||{});
-  Object.assign(next,{id:String(serverShift.id),date:String(serverShift.date||''),hours:Number(serverShift.hours)||0,coworker:String(serverShift.coworker||'Сам')});
+  const date=typeof mtPayloadDate==='function'?mtPayloadDate(serverShift.date):String(serverShift.date||'');
+  if(!date)throw Error('INVALID_DATE');
+  Object.assign(next,{id:String(serverShift.id),date,hours:mtConflictHours(serverShift.hours),coworker:String(serverShift.coworker||'Сам')});
   return next;
 }
 async function acceptServerShiftConflict(id){

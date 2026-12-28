@@ -155,7 +155,8 @@
     ticket.date = cloudDate(row.date);
     ticket.time = String(row.time || '');
     ticket.content = String(row.content || '');
-    ticket.sum = row.sum ?? 0;
+    ticket.sum = row.sum ?? null;
+    if(row.sum==null||row.sum===''){ticket.sum=null;ticket.amountUnknown=true;}
     ticket.tags = Array.isArray(row.tags) ? row.tags.filter(tag=>typeof tag === 'string').slice() : [];
     ticket.photo = null;
     ticket.photos = [];
@@ -203,6 +204,7 @@
         missingPrivate.push(key);
       }
     }
+    if(ticket.amountUnknown)ticket.sum=null;
     try{normalizeTicketNumbers(ticket);}catch{return {invalid:true,reason:'INVALID_NUMBER',id};}
     ticket.date=cloudDate(ticket.date);
     if(!ticket.date)return {invalid:true,reason:'INVALID_DATE',id};
@@ -501,7 +503,7 @@
       imported.add(id);
       if(canonicalShift(localShift) === canonicalShift(parsed.shift)){ out.push(localShift); return; }
       const decision = decisions[id] || 'local';
-      if(decision === 'cloud') out.push(parsed.shift);
+      if(decision === 'cloud') out.push(localShift.hourlyRate==null?parsed.shift:{...parsed.shift,hourlyRate:localShift.hourlyRate});
       else out.push(localShift);
     });
     (Array.isArray(local) ? local : []).forEach(shift=>{ if(!imported.has(String(shift.id))) out.push(shift); });

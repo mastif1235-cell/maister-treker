@@ -17,7 +17,8 @@ function roundWorkedHours(hours){
 }
 
 function calculateShiftEarnings(hours, hourlyRate){
-  return (Number(hours)||0) * (Number(hourlyRate)||0);
+  const h=Number(hours)||0, rate=Number(hourlyRate)||0;
+  return Math.round(h*Math.round(rate*100))/100;
 }
 
 function getShiftsForMonth(shifts, refDate){
@@ -29,7 +30,8 @@ function calculateShiftMonthStats(shifts, refDate, hourlyRate){
   const totalHours = monthShifts.reduce((s,x)=>s+(Number(x.hours)||0),0);
   const count = monthShifts.length;
   const averageHours = count ? (totalHours/count) : 0;
-  const salary = totalHours * (Number(hourlyRate)||0);
+  // Keep the existing month-level rounding point. No estimated rate is persisted.
+  const salary = Math.round(monthShifts.reduce((n,s)=>n+(Number(s.hours)||0)*Math.round((Number(s.hourlyRate??hourlyRate)||0)*100),0))/100;
   return {count, totalHours, averageHours, salary};
 }
 

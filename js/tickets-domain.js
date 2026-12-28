@@ -143,14 +143,24 @@ function ticketFromConflictServer(serverTicket, current){
     if(!Object.prototype.hasOwnProperty.call(fullData,'cityId')) delete next.cityId;
     if(!Object.prototype.hasOwnProperty.call(fullData,'streetId')) delete next.streetId;
   }
+  // Optional financial fields absent on the server must not survive from the losing version.
+  const finance=['equipment','presetWorks','additionalWork','cables','cableMeasurements','cablePendingMeasurements',
+    'opticMeters','opticPrice','utpMeters','utpPrice','payment','cashAmount','cardAmount','itemPayments','baseCallFee','callFee','tariff','onuAccountingVersion'];
+  for(const key of finance)if(!fullData||!Object.hasOwn(fullData,key))delete next[key];
+  next.cloudImported=!fullData||!['equipment','cables','presetWorks','additionalWork'].some(k=>Array.isArray(fullData[k]));
+  delete next.amountUnknown;
+  if(typeof mtPayloadDate==='function'&&!mtPayloadDate(serverTicket.date))throw Error('INVALID_DATE');
+  const amount=Number(String(serverTicket.sum??'').trim().replace(',','.'));
+  if(!/^\d+(?:[.,]\d{1,2})?$/.test(String(serverTicket.sum??'').trim())||amount>1e8)throw Error('INVALID_NUMBER');
+  globalThis.MTRestoreFromSheets?.normalizeTicketNumbers?.(next);
   const note=String(serverTicket.backupNote || '');
   for(const [key,label] of [['login',/^Логін:/m],['masterNote',/^Приватна примітка майстра:/m]]){
     if(fullData && Object.prototype.hasOwnProperty.call(fullData,key) && typeof fullData[key]==='string') continue;
     next[key]=extra[key] || (label.test(note) ? '' : current?.[key] ?? '');
   }
   Object.assign(next, {
-    id:String(serverTicket.id), date:serverTicket.date, time:serverTicket.time,
-    content:serverTicket.content || '', sum:Number(serverTicket.sum)||0,
+    id:String(serverTicket.id), date:typeof mtPayloadDate==='function'?mtPayloadDate(serverTicket.date):serverTicket.date, time:serverTicket.time,
+    content:serverTicket.content || '', sum:amount,
     tags:Array.isArray(serverTicket.tags) ? serverTicket.tags.slice() : [],
     geoLink:extra.geoLink || next.geoLink || '',
     password:extra.password || next.password || ''
@@ -581,9 +591,20 @@ async function mtRestoreOne(deletedAt,restoreKey){
       restored.restoredFromDeletedAt=source.deletedAt;
       // First make the restored record durable. A failure leaves the basket entry
       // untouched, so its photos and a complete recovery path remain available.
+      const previous=tickets;
+      tickets=tickets.map(t=>{
+        if(!t.massIncident?.rows?.some(r=>[...(r.ticketIds||[]),r.ticketId].some(id=>String(id)===String(source.id))))return t;
+        const copy=JSON.parse(JSON.stringify(t));
+        for(const row of copy.massIncident.rows){
+          const replace=id=>String(id)===String(source.id)?restored.id:id;
+          if(row.ticketId!=null)row.ticketId=replace(row.ticketId);
+          if(Array.isArray(row.ticketIds))row.ticketIds=[...new Set(row.ticketIds.map(replace))];
+        }
+        return copy;
+      });
       tickets.push(restored);
       if(!await saveTickets()){
-        tickets=tickets.filter(t=>t.id!==restored.id);
+        tickets=previous;
         showToast('Не вдалося надійно відновити заявку. Запис і фото лишились у кошику.');
         return false;
       }

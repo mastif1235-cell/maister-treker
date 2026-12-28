@@ -10,7 +10,7 @@ const editor = read('js/ticket-editor-domain.js');
 const {loaded:bootModules,cached:cachedModules}=require('./helpers/startup-modules.cjs');
 // Pin the published financial block after raw edit support was shared with imports.
 assert.equal(crypto.createHash('sha256').update(source.slice(source.indexOf('function computeTotal(){')).trim()).digest('hex'),
-  '2667dd451e2171833c50a5cfeafcd88706a2e342316986b7fee281181387b2a7');
+  'efda9b2dbdbae31ad56ba21af4e1e5533799f4a498754a55db7373be37d4c76e');
 for (const name of ['computeTotal','buildMixedPaymentItems','renderMixedPaymentItems','updateMixedPaymentVisibility']) {
   assert.equal((source.match(new RegExp('function '+name+'\\(', 'g')) || []).length, 1);
   assert.doesNotMatch(editor, new RegExp('function '+name+'\\('));

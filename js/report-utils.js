@@ -8,10 +8,16 @@
 
 function calculateTicketReportTotals(tickets){
   const list = tickets||[];
-  const total = list.reduce((s,t)=>s+(Number(t.sum)||0),0);
-  const cashTotal = list.reduce((s,t)=> s + (t.payment==='Готівка' ? (Number(t.sum)||0) : t.payment==='Змішана' ? (Number(t.cashAmount)||0) : 0), 0);
-  const cardTotal = list.reduce((s,t)=> s + (t.payment==='Безготівка' ? (Number(t.sum)||0) : t.payment==='Змішана' ? (Number(t.cardAmount)||0) : 0), 0);
-  return {count:list.length, total:Number(total.toFixed(2)), cashTotal:Number(cashTotal.toFixed(2)), cardTotal:Number(cardTotal.toFixed(2)), unallocated:Number((total-cashTotal-cardTotal).toFixed(2))};
+  let total=0,cash=0,card=0;
+  const cents=v=>Math.round((Number(String(v).replace(',','.'))||0)*100);
+  for(const t of list){
+    const amount=cents(t.sum);
+    total+=amount;
+    if(t.payment==='Готівка')cash+=amount;
+    if(t.payment==='Безготівка')card+=amount;
+    if(t.payment==='Змішана'){cash+=cents(t.cashAmount);card+=cents(t.cardAmount);}
+  }
+  return {count:list.length,total:total/100,cashTotal:cash/100,cardTotal:card/100,unallocated:(total-cash-card)/100};
 }
 
 function appendTicketReportComment(reportText,comment){

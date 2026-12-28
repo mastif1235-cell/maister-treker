@@ -72,8 +72,9 @@ function mergeTicketRows(saved,catalog,project){
 function mergeEquipmentWithCatalog(saved, catalog){
   return mergeTicketRows(saved,catalog,(item,old)=>({
     id:item.id,label:old?.label??item.label,
-    price:safeNonNegativeNumber(old?.price??item.price),
+    price:old&&old.price==null?null:safeNonNegativeNumber(old?.price??item.price),
     checked:!!old && old.checked!==false,
+    ...(old?.priceBasis?{priceBasis:old.priceBasis}:{}),
     ...(old?.qty!=null?{qty:old.qty}:{}),
     ...(old?.consumption_qty!=null?{consumption_qty:old.consumption_qty}:{})
   }));
@@ -82,13 +83,13 @@ function mergeEquipmentWithCatalog(saved, catalog){
 function mergeCablesWithCatalog(saved, catalog){
   return mergeTicketRows(saved,catalog,(item,old)=>({
     id:item.id,label:old?.label??item.label,meters:safeNonNegativeNumber(old?.meters??0),
-    pricePerMeter:safeNonNegativeNumber(old?.pricePerMeter??item.pricePerMeter)
+    pricePerMeter:old&&old.pricePerMeter==null?null:safeNonNegativeNumber(old?.pricePerMeter??item.pricePerMeter)
   }));
 }
 
 function mergePresetWorksWithCatalog(saved, catalog){
   return mergeTicketRows(saved,catalog,(item,old)=>({
-    id:item.id,label:old?.label??item.label,price:safeNonNegativeNumber(old?.price??item.price),
+    id:item.id,label:old?.label??item.label,price:old&&old.price==null?null:safeNonNegativeNumber(old?.price??item.price),
     qty:safeWorkQuantity(old?.qty??1),checked:!!old && old.checked!==false
   }));
 }
@@ -106,7 +107,7 @@ function mergePresetWorksWithCatalog(saved, catalog){
     const src=v?.version===1?v:empty(),rows=[];
     for(const raw of Array.isArray(src.rows)?src.rows:[]){
       if(!raw||typeof raw!=='object')continue;
-      const row={street:clean(raw.street,100),house:clean(raw.house,25),apartment:clean(raw.apartment,25),done:raw.done===true,ticketIds:[...new Set((Array.isArray(raw.ticketIds)?raw.ticketIds:[]).filter(x=>typeof x==='string'||typeof x==='number').map(String).filter(x=>x.length>0&&x.length<=128))]};
+      const row={street:clean(raw.street,100),house:clean(raw.house,25),apartment:clean(raw.apartment,25),done:raw.done===true,ticketIds:[...new Set(([...(Array.isArray(raw.ticketIds)?raw.ticketIds:[]),raw.ticketId]).filter(x=>typeof x==='string'||typeof x==='number').map(String).filter(x=>x.length>0&&x.length<=128))]};
       if(!row.street||!row.house)continue;
       const existing=rows.find(r=>key(r)===key(row));
       if(existing){existing.ticketIds=[...new Set(existing.ticketIds.concat(row.ticketIds))];existing.done=existing.done&&row.done;}

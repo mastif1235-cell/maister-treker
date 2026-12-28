@@ -131,12 +131,14 @@ if(typeof window!=='undefined'){
   const MT_EXTERNAL_DAILY_BACKUP_DATE_KEY='externalDailyBackupDate';
   function mtBackupDownload(value,name){try{const blob=new Blob([JSON.stringify(value)],{type:'application/json;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);return true;}catch(_e){return false;}}
   function mtBackupCleanTicket(ticket,index){const source=(ticket&&typeof ticket==='object'&&!Array.isArray(ticket))?ticket:{};const clean=Object.assign(blankTicketObject(),source);
+    if(!Object.hasOwn(source,'baseCallFee')&&source.callFee!=null)clean.baseCallFee=source.callFee;
     if(globalThis.MTRestoreFromSheets?.normalizeTicketNumbers){
       try{MTRestoreFromSheets.normalizeTicketNumbers(clean);}
       catch(error){showToast('Некоректне число у копії. Відновлення зупинено.');throw error;}
     }
     if(typeof securityRuntimeSanitizeTicket!=='function')return clean;
     const result=securityRuntimeSanitizeTicket(clean,index);
+    if(source.amountUnknown||source.sum==null&&source.type==='Імпорт'){result.sum=null;result.amountUnknown=true;}
     mtRejectLoss(source,result);
     return result;
   }
@@ -260,6 +262,24 @@ if(typeof window!=='undefined'){
   // дублікатами. Перший запис зберігає свій ID, наступні дублікати отримують
   // новий унікальний ID — жодні дані не втрачаються, але після відновлення в
   // базі не може існувати двох сутностей з однаковим String(id).
+  async function mtSeparateCopies(list,kind){
+    if(!Array.isArray(list))return list;
+    const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?
+      Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;
+    const seen=new Map(),out=[],conflicts=new Set();
+    for(const row of list){
+      const id=String(row.id),key=JSON.stringify(stable({...row,id}));
+      if(!seen.has(id))seen.set(id,new Set());
+      const values=seen.get(id);
+      if(values.has(key))continue;
+      if(values.size)conflicts.add(id);
+      values.add(key);out.push(row);
+    }
+    if(conflicts.size&&!await openConfirmModal({title:'Конфлікт ID у копії',
+      message:kind+' · '+[...conflicts].slice(0,8).join(', ')+'. Рядки відрізняються. Якщо це різні роботи, підтвердьте окремий облік усіх сум і годин. Інакше скасуйте відновлення та звірте файл.',
+      confirmLabel:'Обліковувати окремо',danger:true}))return false;
+    return out;
+  }
   function mtBackupDedupeById(list,newId){
     if(!Array.isArray(list))return list;
     const seen=new Set();
@@ -364,14 +384,20 @@ if(typeof window!=='undefined'){
     if(!large&&typeof Image!=='undefined'&&!await mtCheckImages(data))return false;
     if(globalThis.MTSingleWriterLock?.warn?.()===false)return false;
     const hasTickets=Array.isArray(data.tickets),hasShifts=Array.isArray(data.shifts),hasSettings=data.settings&&typeof data.settings==='object',hasTools=Array.isArray(data.diagnostics)||Array.isArray(data.networkPoints);
-    const nextTickets=hasTickets?mtBackupDedupeById(data.tickets.map((ticket,index)=>mtBackupCleanTicket(JSON.parse(JSON.stringify(ticket)),index)),()=>MTSyncEngineRuntime.uuid()):null;
+    const cleaned=hasTickets?data.tickets.map((ticket,index)=>mtBackupCleanTicket(JSON.parse(JSON.stringify(ticket)),index)):null;
+    const distinctTickets=large?cleaned:await mtSeparateCopies(cleaned,'Заявки');
+    if(distinctTickets===false)return false;
+    const nextTickets=large?cleaned:mtBackupDedupeById(distinctTickets,()=>MTSyncEngineRuntime.uuid());
     const importedShifts=hasShifts?data.shifts.map(s=>{
       const text=String(s.hours??'').trim();
       const hours=/^\d+(?:[.,]\d+)?$/.test(text)?Number(text.replace(',','.')):NaN;
       if(!Number.isFinite(hours)||hours>48){showToast('Перевірте години змін у копії');throw Error('INVALID_HOURS');}
-      return large?{...s,hours}:{id:String(s.id||MTSyncEngineRuntime.uuid()),date:String(s.date||''),hours,coworker:String(s.coworker||'Сам')};
+      if(s.hourlyRate!=null&&(!Number.isFinite(s.hourlyRate)||s.hourlyRate<0||s.hourlyRate>1e8))throw Error('INVALID_RATE');
+      return large?{...s,hours}:{...(s.hourlyRate!=null?{hourlyRate:s.hourlyRate}:{}),id:String(s.id??MTSyncEngineRuntime.uuid()),date:String(s.date||''),hours,coworker:String(s.coworker||'Сам')};
     }):null;
-    const nextShifts=large?importedShifts:mtBackupDedupeById(importedShifts,()=>MTSyncEngineRuntime.uuid());
+    const distinctShifts=large?importedShifts:await mtSeparateCopies(importedShifts,'Зміни');
+    if(distinctShifts===false)return false;
+    const nextShifts=large?importedShifts:mtBackupDedupeById(distinctShifts,()=>MTSyncEngineRuntime.uuid());
     if(large){
       for(const [i,t] of data.tickets.entries()){
         if(String(nextTickets[i].id)!==String(t.id)||

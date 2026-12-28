@@ -1,6 +1,6 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9287';
+globalThis.MTTicketRendererRevision='runtime-9288';
 function ticketDeliveryBadges(t){
   let legacy;
   if(!getScriptUrl())legacy='';
@@ -29,7 +29,7 @@ function renderDateNavVisibility(){
 
 function renderDaySummary(){
   const dayTickets = ticketsForDate(currentTicketDate);
-  const sum = dayTickets.reduce((s,t)=>s+(Number(t.sum)||0),0);
+  const sum = dayTickets.reduce((s,t)=>s+Math.round((Number(t.sum)||0)*100),0)/100;
   document.getElementById('daySummary').textContent = dayTickets.length
     ? `${dayTickets.length} заявок · ${fmtMoney(sum)}`
     : 'заявок немає';
@@ -72,7 +72,7 @@ function ticketDiagnosticHistoryHtml(ticket){
 }
 
 function ticketMaterialPresentation(ticket,content){
-  const elements=[...(ticket.equipment||[]).filter(e=>e.checked!==false).map(e=>({label:String(e.label||''),qty:Number(e.consumption_qty??e.qty??1),unit:'шт.',cost:typeof ticketEquipmentPrice==='function'?ticketEquipmentPrice(ticket,e):Number(e.price)})),...(ticket.cables||[]).map(c=>({label:String(c.label||''),qty:Number(c.meters),unit:'м',cost:Number(c.meters)*Number(c.pricePerMeter)}))];
+  const elements=[...(ticket.equipment||[]).filter(e=>e.checked!==false).map(e=>({label:String(e.label||''),qty:Number(e.consumption_qty??e.qty??1),unit:'шт.',cost:typeof mtEquipmentAmount==='function'?mtEquipmentAmount(ticket,e):Number(e.price)})),...(ticket.cables||[]).map(c=>({label:String(c.label||''),qty:Number(c.meters),unit:'м',cost:mtLine(c.meters,c.pricePerMeter)}))];
   const lines=String(content||'').split('\n').filter(line=>!elements.some(e=>e.label&&new RegExp('^[\\s🛠️🔌]*'+e.label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*:','u').test(line)));
   const visible=elements.filter(e=>Number.isFinite(e.qty)&&e.qty>0);
   return {content:lines.filter(line=>!/^\s*(?:[-—–]\s*){3,}$/.test(line)).join('\n').trim(),html:visible.length?'<div class="tc-materials"><strong>Матеріали</strong>'+visible.map(e=>'<div>'+escapeHtml(e.label)+' — '+escapeHtml(e.qty)+' '+e.unit+(Number.isFinite(e.cost)&&e.cost>0?' — '+escapeHtml(fmtMoney(e.cost)):'')+'</div>').join('')+'</div>':''};
@@ -133,7 +133,7 @@ function renderTicketCard(t, opts={}){
   <div class="ticket-card" data-id="${t.id}" data-workonly="${opts.workOnly ? '1' : '0'}">
     ${opts.workOnly ? `<button type="button" class="tc-expand-btn abonent-ticket-summary" data-id="${t.id}" aria-expanded="false" aria-label="Розгорнути заявку">
       <span class="abonent-ticket-main"><span class="tc-type">${escapeHtml(globalThis.MTTicketIncident?.is(t)?'🚨 Масова аварія':t.type||'Заявка')}</span><span class="tc-time">${escapeHtml(t.date)} ${escapeHtml(t.time||'')}</span></span>
-      <span class="abonent-ticket-right">${isOther?'':`<span class="tc-sum tabular">${fmtMoney(t.sum)}</span>`}<span aria-hidden="true" class="abonent-ticket-chevron"></span></span>
+      <span class="abonent-ticket-right">${isOther?'':`<span class="tc-sum tabular">${t.amountUnknown?'Сума невідома':fmtMoney(t.sum)}</span>`}<span aria-hidden="true" class="abonent-ticket-chevron"></span></span>
     </button>` : `<div class="tc-head">
       <div style="flex:1; min-width:0;">
         <div class="tc-type">${dayNum ? `<span class="tc-num">${dayNum}</span>` : ''}${escapeHtml(globalThis.MTTicketIncident?.is(t)?'🚨 Масова аварія':t.type||'Заявка')}</div>
@@ -141,7 +141,7 @@ function renderTicketCard(t, opts={}){
       </div>
       <div style="text-align:right; flex-shrink:0;">
         <div class="tc-time">${escapeHtml(t.date)} ${escapeHtml(t.time||'')}</div>
-        ${isOther ? '' : `<div class="tc-sum tabular">${fmtMoney(t.sum)}</div>`}
+        ${isOther ? '' : `<div class="tc-sum tabular">${t.amountUnknown?'Сума невідома':fmtMoney(t.sum)}</div>`}
       </div>
     </div>`}
     ${!opts.workOnly&&isOther&&displayContent ? `<div class="tc-content tc-note-preview">${escapeHtml(displayContent.slice(0,160))}${displayContent.length>160?'…':''}</div>` : ''}

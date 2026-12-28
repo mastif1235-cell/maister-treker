@@ -40,7 +40,7 @@
       : escapeHtml(fullAddress);
     return `<article class="ticket-compact-card" data-id="${id}">
       <div class="ticket-compact-meta"><span>${escapeHtml(dateTime)}</span>${type?`<span class="ticket-compact-type">${escapeHtml(type)}</span>`:''}</div>
-      ${ticket.type==='Інше'?'':`<span class="ticket-compact-sum tabular">${fmtMoney(ticket.sum)}</span>`}
+      ${ticket.type==='Інше'?'':`<span class="ticket-compact-sum tabular">${ticket.amountUnknown?'Сума невідома':fmtMoney(ticket.sum)}</span>`}
       <div class="ticket-compact-address" title="${escapeHtml(fullAddress)}">${label}</div>
       <button type="button" class="btn ticket-view-expand-btn" data-id="${id}">Розгорнути</button>
     </article>`;
@@ -61,5 +61,5 @@
     button.setAttribute('aria-pressed',String(compact));
     button.classList.toggle('btn-accent',compact);
   }
-  root.MTTicketCompactView=Object.freeze({runtimeRevision:'runtime-9287',mode:()=>mode,setMode,toggleMode,toggleExpanded,isExpanded,addressLabel,renderCard,renderItem,updateModeButton});
+  root.MTTicketCompactView=Object.freeze({runtimeRevision:'runtime-9288',mode:()=>mode,setMode,toggleMode,toggleExpanded,isExpanded,addressLabel,renderCard,renderItem,updateModeButton});
 })(typeof window!=='undefined'?window:globalThis);

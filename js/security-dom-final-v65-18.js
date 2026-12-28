@@ -145,9 +145,9 @@ if(typeof renderShiftHistory==='function'){
     }
     card.innerHTML=monthShifts.map(s=>{
       const hours=Number.isFinite(Number(s.hours))?Number(s.hours):0;
-      const earned=calculateShiftEarnings(hours,settings.hourlyRate);
+      const earned=calculateShiftEarnings(hours,s.hourlyRate??settings.hourlyRate);
       const safeId=escapeHtml(String(s.id??''));
-      return `<div class="shift-row" data-id="${safeId}"><div><div class="sr-main">${escapeHtml(String(s.date||''))} · ${hours} год</div><div class="sr-sub">${escapeHtml(String(s.coworker||''))}${earned>0?` · ${fmtMoney(earned)}`:''}</div></div><button type="button" class="delete-shift-btn" data-id="${safeId}">✕</button></div>`;
+      return `<div class="shift-row" data-id="${safeId}"><div><div class="sr-main">${escapeHtml(String(s.date||''))} · ${hours} год</div><div class="sr-sub">${escapeHtml(String(s.coworker||''))}${earned>0?` · ${s.hourlyRate==null?'≈ ':''}${fmtMoney(earned)}`:''}</div></div><button type="button" class="delete-shift-btn" data-id="${safeId}">✕</button></div>`;
     }).join('');
   };
 }

@@ -13,10 +13,10 @@ function readRawTicketText(){
 
 function importMarkedAmount(content){
   const lines=String(content??'').split(/(\r\n?|\n)/);
-  const labelled=lines.map((line,index)=>({line,index})).filter(({line})=>/^\s*(?:всього|сума)(?:\s*:|\s+[0-9])/iu.test(line));
+  const labelled=lines.map((line,index)=>({line,index})).filter(({line})=>/^\s*(?:💵\s*)?(?:всього|сума|[іи]того)(?:\s*:|\s+[0-9])/iu.test(line));
   if(labelled.length!==1)return null;
   const {line,index}=labelled[0];
-  const match=line.match(/^(\s*(?:всього|сума)\s*:?\s*)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d{1,2})?(\s*(?:грн\.?|₴)?\s*)$/iu);
+  const match=line.match(/^(\s*(?:💵\s*)?(?:всього|сума|[іи]того)\s*:?\s*)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d{1,2})?(\s*(?:грн\.?|₴|UAH)?\s*)$/iu);
   if(!match)return null;
   const cents=importAmountCents(Number(match[2].replace(/[ \u00a0\u202f]/g,'')+(match[3]||'').replace(',','.')));
   if(cents===null)return null;
@@ -34,7 +34,7 @@ function importAmountCents(value){
 }
 
 async function reconcileImportedTicketAmount(){
-  if(calcState.type!=='Імпорт')return true;
+  if(!ticketUsesRawEditor(calcState))return true;
   const marked=importMarkedAmount(calcState.content);
   const entered=importAmountCents(calcState.sum);
   const previous=importMarkedAmount(calcState._origContent);
@@ -453,9 +453,9 @@ function mtEditorCableRows(ticket){
     // просто не було вибрано жодного кабелю, дає той самий (порожній) результат
     state.cables = getCableTypesConfig().map(c=>({id:c.id, label:c.label, meters:0, pricePerMeter:c.pricePerMeter}));
     const utp = state.cables.find(c=>c.id==='utp');
-    if(utp && state.utpMeters) { utp.meters = Number(state.utpMeters)||0; utp.pricePerMeter = Number(state.utpPrice)||utp.pricePerMeter; }
+    if(utp && state.utpMeters) { utp.meters = Number(state.utpMeters)||0; utp.pricePerMeter = state.utpPrice==null?null:Number(state.utpPrice); }
     const optic = state.cables.find(c=>c.id==='optic');
-    if(optic && state.opticMeters) { optic.meters = Number(state.opticMeters)||0; optic.pricePerMeter = Number(state.opticPrice)||optic.pricePerMeter; }
+    if(optic && state.opticMeters) { optic.meters = Number(state.opticMeters)||0; optic.pricePerMeter = state.opticPrice==null?null:Number(state.opticPrice); }
   } else {
     state.cables = mergeCablesWithCatalog(state.cables, getCableTypesConfig());
   }
@@ -596,6 +596,7 @@ function fillFormFromState(){
   document.getElementById('f_time').value = calcState.time || '';
   document.getElementById('f_callFee').value = effectiveTicketCallFee({
     ...calcState,
+    preservedFee:typeof mtPreviousFee==='function'?mtPreviousFee():undefined,
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
   });
   document.getElementById('f_tariff').value = calcState.tariff || 0;
@@ -605,7 +606,7 @@ function fillFormFromState(){
   document.getElementById('f_note').value = calcState.note || '';
   document.getElementById('f_masterNote').value = calcState.masterNote || '';
   document.getElementById('f_rawContent').value = calcState.content || ''; // NEW
-  document.getElementById('f_rawSum').value = calcState.sum || 0; // NEW
+  document.getElementById('f_rawSum').value = calcState.amountUnknown?'':(calcState.sum??''); // NEW
   updateCallFeeLabel();
   renderEquipmentList();
   renderCablesList(); // NEW: динамічний список кабелів замість фіксованих UTP/Оптика
@@ -717,6 +718,7 @@ function getCurrentTicketText(){
   const state={
     ...calcState,
     type:getEffectiveType(),
+    preservedFee:typeof mtPreviousFee==='function'?mtPreviousFee():undefined,
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
   };
   // Formatter output must use the same effective fee as the live total. This
@@ -813,6 +815,7 @@ function applyDefaultCallFee(){
     ...calcState,
     type,
     baseCallFee:baseFee,
+    preservedFee:typeof mtPreviousFee==='function'?mtPreviousFee():undefined,
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
   });
   calcState.callFee=effectiveFee;
@@ -917,6 +920,7 @@ function syncFormToState(){
   calcState.callFee=effectiveTicketCallFee({
     ...calcState,
     type:calcState.type,
+    preservedFee:typeof mtPreviousFee==='function'?mtPreviousFee():undefined,
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
   });
   calcState.tariff=ticketNumberValue(document.getElementById('f_tariff').value);
@@ -941,7 +945,8 @@ function syncFormToState(){
   // і правки в цих двох полях губились при випадковому закритті застосунку.
   if(ticketUsesRawEditor(calcState)){
     calcState.content = readRawTicketText();
-    calcState.sum=ticketNumberValue(document.getElementById('f_rawSum').value);
+    const value=document.getElementById('f_rawSum').value;
+    calcState.sum=calcState.amountUnknown&&!String(value??'').trim()?null:ticketNumberValue(value);
   }
   if(globalThis.MTTicketIncident?.is(calcState)) mtSyncIncidentEditor();
   // geoLink вже синхронізується через setGeoLink
@@ -1252,6 +1257,23 @@ async function saveTicketFromForm(e){
   if(!calcState.type){ showToast('Оберіть тип роботи'); return; }
   const isOther = calcState.type === 'Інше';
   const isRaw = ticketUsesRawEditor(calcState); // NEW
+  const originalMoney=typeof mtOriginalFinance==='function'?mtOriginalFinance():null;
+  const preservedMoney=originalMoney&&!isRaw&&mtUnchangedMoney();
+  if(isRaw){
+    if(document.getElementById('f_rawSum').value?.trim()===''){showToast('Вкажіть відому суму або скасуйте зміни');return;}
+    if(typeof mtImportAmount==='function'&&mtImportAmount(calcState.content)===null&&
+       (calcState.content!==originalMoney?.content||calcState.sum!==originalMoney?.sum)){
+      showToast('Уточніть суперечливі суми в тексті');return;
+    }
+    if(calcState.payment==='Безкоштовно'&&calcState.sum!==0){showToast('Для безкоштовної роботи підтвердьте суму 0');return;}
+    if(calcState.payment==='Змішана'){
+      if(originalMoney?.payment!=='Змішана'||originalMoney.cashAmount==null||originalMoney.cardAmount==null||
+        mtCents(originalMoney.cashAmount)+mtCents(originalMoney.cardAmount)!==mtCents(calcState.sum)){
+        showToast('Немає підтвердженого розподілу змішаної оплати. Зміни не записано');return;
+      }
+      calcState.cashAmount=originalMoney.cashAmount;calcState.cardAmount=originalMoney.cardAmount;
+    }
+  }
 
   if(isRaw){
     // NEW: заявка відновлена з хмари — структурних полів калькулятора в ній
@@ -1264,10 +1286,19 @@ async function saveTicketFromForm(e){
     if(!isOther && !calcState.payment){ setTicketPaymentError(true); return; }
     assignContractNumberIfNeeded();
     const total = isOther ? 0 : computeTotal();
+    if(!Number.isFinite(total)||total>1e8){showToast('Сума поза допустимими межами');return;}
+    if(!preservedMoney&&!isOther&&((calcState.cables||[]).some(c=>c.meters>0&&c.pricePerMeter==null)||
+      [...calcState.equipment,...calcState.presetWorks].some(e=>e.checked&&e.price==null))){
+      showToast('Підтвердьте невідомі ціни перед перерахунком');return;
+    }
+    if(calcState.payment==='Змішана'&&mtCents(calcState.cashAmount)+mtCents(calcState.cardAmount)!==mtCents(total)){
+      showToast('Перевірте розподіл оплати');return;
+    }
     calcState.callFee = effectiveTicketCallFee({
       ...calcState,
       type:getEffectiveType(),
-      freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
+      preservedFee:typeof mtPreviousFee==='function'?mtPreviousFee():undefined,
+    freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0
     });
     calcState.sum = total;
     calcState.content = buildTicketContent(calcState, total);
@@ -1281,12 +1312,25 @@ async function saveTicketFromForm(e){
   calcState.additionalWork=(calcState.additionalWork||[]).map(w=>({...w,sum:safeNonNegativeNumber(w.sum)}));
   calcState.equipment=(calcState.equipment||[]).filter(e=>e.checked).map(e=>({
     id:e.id,label:e.label,price:safeNonNegativeNumber(e.price),
+    ...(e.priceBasis?{priceBasis:e.priceBasis}:{}),
     ...(e.qty!=null?{qty:e.qty}:{}),
     ...(e.consumption_qty!=null?{consumption_qty:e.consumption_qty}:{})
   }));
   calcState.cables=(calcState.cables||[]).filter(c=>safeNonNegativeNumber(c.meters)>0).map(c=>({id:c.id,label:c.label,meters:safeNonNegativeNumber(c.meters),pricePerMeter:safeNonNegativeNumber(c.pricePerMeter)}));
   calcState.presetWorks=(calcState.presetWorks||[]).filter(w=>w.checked).map(w=>({id:w.id,label:w.label,price:safeNonNegativeNumber(w.price),qty:safeWorkQuantity(w.qty)}));
 
+  if(preservedMoney||isRaw&&originalMoney){
+    // Do not serialize catalog defaults into a historical record.
+    for(const key of ['equipment','cables','presetWorks','baseCallFee','callFee','tariff',...(isRaw?['additionalWork']:[])]){
+      if(Object.hasOwn(originalMoney,key))calcState[key]=structuredClone(originalMoney[key]);
+      else delete calcState[key];
+    }
+    if(preservedMoney)calcState.sum=originalMoney.sum;
+    if(isRaw&&calcState.payment!=='Змішана'&&originalMoney.payment!==calcState.payment){
+      delete calcState.cashAmount;delete calcState.cardAmount;delete calcState.itemPayments;
+    }
+    if(isRaw)delete calcState.amountUnknown;
+  }
   // NEW: до 3 фото на заявку — кожне НОВЕ (сире, ще не idb:...) переносимо
   // в IndexedDB, а всі старі фото цієї заявки, яких більше нема в новому
   // списку (видалені чи замінені майстром), приберемо з IndexedDB, щоб не

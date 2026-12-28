@@ -11,12 +11,12 @@ function renderYearChart(){
   const year = statsViewDate.getFullYear(); const hoursByMonth = calculateYearlyShiftHours(shifts, year); const max = Math.max(1, ...hoursByMonth);
   document.getElementById('yearChart').innerHTML = hoursByMonth.map((h,i)=>{ const pct=Math.max(2,Math.round((h/max)*100)), active=i===statsViewDate.getMonth(); return `<button type="button" class="ychart-bar-wrap" data-month="${i}" title="${MONTH_NAMES[i]}: ${h.toFixed(1)} год"><span class="ychart-val">${h>0?h.toFixed(0):''}</span><span class="ychart-bar ${active?'active':''}" style="height:${pct}%"></span><span class="ychart-lbl">${MONTH_NAMES[i].slice(0,3)}</span></button>`; }).join('');
 }
-function renderShiftStats(){ const {count,totalHours,averageHours,salary}=calculateShiftMonthStats(shifts,statsViewDate,settings.hourlyRate); document.getElementById('shiftStatGrid').innerHTML=`<div class="stat-box"><div class="s-val tabular">${count}</div><div class="s-lbl">Змін</div></div><div class="stat-box"><div class="s-val tabular">${totalHours.toFixed(1)}</div><div class="s-lbl">Годин</div></div><div class="stat-box"><div class="s-val tabular">${averageHours.toFixed(1)}</div><div class="s-lbl">Середнє/зміну</div></div><div class="stat-box"><div class="s-val tabular">${fmtMoney(salary)}</div><div class="s-lbl">Зарплата</div></div>`; }
+function renderShiftStats(){ const {count,totalHours,averageHours,salary}=calculateShiftMonthStats(shifts,statsViewDate,settings.hourlyRate); document.getElementById('shiftStatGrid').innerHTML=`<div class="stat-box"><div class="s-val tabular">${count}</div><div class="s-lbl">Змін</div></div><div class="stat-box"><div class="s-val tabular">${totalHours.toFixed(1)}</div><div class="s-lbl">Годин</div></div><div class="stat-box"><div class="s-val tabular">${averageHours.toFixed(1)}</div><div class="s-lbl">Середнє/зміну</div></div><div class="stat-box"><div class="s-val tabular">${fmtMoney(salary)}</div><div class="s-lbl">${getShiftsForMonth(shifts,statsViewDate).some(s=>s.hourlyRate==null)?'Оцінка оплати':'Зарплата'}</div></div>`; }
 function renderShiftHistory(){
   const monthShifts=sortShiftsByDateDesc(getShiftsForMonth(shifts,statsViewDate)),card=document.getElementById('shiftHistoryCard');
   if(!monthShifts.length){card.innerHTML=`<div class="empty-state"><div class="es-icon">🕒</div>Змін у цьому місяці ще немає</div>`;return;}
   card.innerHTML=monthShifts.map(s=>{
-    const earned=calculateShiftEarnings(s.hours,settings.hourlyRate);
+    const earned=calculateShiftEarnings(s.hours,s.hourlyRate??settings.hourlyRate);
     // Конфлікт показуємо тим самим індикатором, що й у заявках, лише коли sync
     // справді зафіксував розбіжність із сервером для цієї зміни.
     const conflict=typeof getEntityConflict==='function'?getEntityConflict('shift',s.id):null;

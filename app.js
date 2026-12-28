@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.67 · 2026-12-28';
+const APP_VERSION = 'v92.68 · 2026-12-28';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9287';
+globalThis.MTAppRuntimeRevision = 'runtime-9288';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -180,7 +180,7 @@ function ticketToSyncPayload(t){
   // (наприклад, лишився об'єкт Date або порожнє значення), підставляємо
   // безпечні значення замість того, щоб відправити сміття в таблицю.
   const safeId = (typeof t.id === 'number' || typeof t.id === 'string') ? String(t.id) : String(Date.now());
-  const safeDate = (typeof t.date === 'string' && /^\d{2}\.\d{2}\.\d{4}$/.test(t.date)) ? t.date : formatDate(new Date());
+  const safeDate = mtPayloadDate(t.date);
   const safeTime = (typeof t.time === 'string' && /^\d{2}:\d{2}$/.test(t.time)) ? t.time : formatTime(new Date());
   // Логін і приватна примітка лишаються локально. Геолокацію дублюємо у
   // людиночитаному вигляді, щоб службовий стовпець Sheets не був порожнім
@@ -206,6 +206,7 @@ function ticketToSyncPayload(t){
     type:t.type, city:t.city, street:t.street, house:t.house, apartment:t.apartment,
     cityId:t.cityId, streetId:t.streetId,
     address:t.address, clientName:t.clientName, phone:t.phone, macAddress:t.macAddress,
+    ...(t.amountUnknown?{amountUnknown:true}:{}),
     payment:t.payment, cashAmount:t.cashAmount, cardAmount:t.cardAmount, itemPayments:t.itemPayments, baseCallFee:t.baseCallFee, callFee:t.callFee, tariff:t.tariff, contractNumber:t.contractNumber,
     equipment:t.equipment, cables:t.cables, presetWorks:t.presetWorks, additionalWork:t.additionalWork,
     onuAccountingVersion:t.onuAccountingVersion,
@@ -221,8 +222,14 @@ function ticketToSyncPayload(t){
   };
   return {id:safeId, date:safeDate, time:safeTime, content:t.content, sum:t.sum, tags:t.tags||[], backupNote: backupExtra.join('\n'), fullDataJson: JSON.stringify(fullData)};
 }
+function mtPayloadDate(value){
+  const text=String(value??'').trim().replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3.$2.$1');
+  const [day,month,year]=text.split('.').map(Number);
+  const d=new Date(Date.UTC(year,month-1,day));
+  return /^\d{2}\.\d{2}\.\d{4}$/.test(text)&&year>=1000&&d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?text:'';
+}
 function shiftToSyncPayload(s){
-  return {id:s.id, date:s.date, hours:s.hours, coworker:s.coworker};
+  return {id:s.id, date:mtPayloadDate(s.date), hours:s.hours, coworker:s.coworker};
 }
 
 async function loadFromCloud(){

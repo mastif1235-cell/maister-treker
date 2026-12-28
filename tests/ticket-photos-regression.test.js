@@ -228,6 +228,7 @@ function runBlock(ctx, source, name){
       formatDate: () => '22.09.2026',
       formatTime: () => '12:00'
     });
+    runBlock(ctx, app.slice(app.indexOf('function mtPayloadDate('), app.indexOf('function shiftToSyncPayload(')), 'mtPayloadDate');
     runBlock(ctx, app.slice(start, end), 'ticketToSyncPayload');
 
     const base = { id: 42, date: '22.09.2026', time: '10:00', content: 'Ремонт', sum: 300, tags: ['ону'], type: 'Ремонт', masterNote: 'x' };

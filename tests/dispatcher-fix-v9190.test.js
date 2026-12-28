@@ -9,6 +9,7 @@ const other={id:'test-other',type:'Інше',date:'08.10.2026',time:'12:00',sum:
 const before=JSON.stringify(other),compact=ctx.MTTicketCompactView.renderCard(other);
 assert(compact.includes('Забрати ONU завтра'));
 for(const s of ['SHOULD_NOT_DISPLAY','Адресу не вказано','tc-status-row','Telegram','Таблиця'])assert(!compact.includes(s));
+vm.runInNewContext(read('js/finance-utils.js'),ctx);
 vm.runInNewContext(read('js/tickets-render.js'),ctx);
 const expanded=ctx.renderTicketCard(other);
 for(const s of ['Забрати ONU завтра','Редагувати','Переслати','Видалити'])assert(expanded.includes(s));

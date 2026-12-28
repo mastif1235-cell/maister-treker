@@ -35,6 +35,8 @@ npm run test:e2e
 
 ## Релізна перевірка
 
+Фінансові поля v92.68, правила округлення, невідомі суми й відновлення дублів описані в [docs/STORAGE.md](docs/STORAGE.md). Для швидкої звірки виконайте `node tests/finance-9288.test.js` та `npx playwright test e2e/finance-9288.spec.js` на локальній копії.
+
 Перед merge: `npm ci`, усі `node tests/*.test.js`, Playwright Chromium, `node --check` для змінених JS, `git diff --check`, а також перевірка `index.html`, `app.js`, `sw.js`, `manifest.json` і закешованих assets у production. Кожен реліз піднімає разом `APP_VERSION` та унікальний `CACHE_NAME`.
 
 Ліцензію не додано: її має визначити власник проєкту.

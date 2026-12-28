@@ -16,6 +16,11 @@
   function isOnuEquipment(item){return item.id==='onu'||(!item.id&&/^(?:ONU|ONT|ОНУ)$/iu.test(String(item.label||'').trim()));}
   const ALL_FIELDS=Object.freeze([...FIELDS,MATERIAL_FIELD,...PRESENTATION_FIELDS]);
   function fail(code){const e=new Error(code);e.code=code;throw e;}
+  function lineAmount(q,p){
+    const product=Math.round(Number(q)*1000)*Math.round(Number(p)*100);
+    if(!Number.isSafeInteger(product)||product<0||product>1e13)fail('INVALID_NUMBER');
+    return Math.floor((product+500)/1000)/100;
+  }
   function materialJSON(entries,aggregate=false){
     const grouped=new Map();
     for(const e of entries){
@@ -113,7 +118,9 @@
     if(!/^[a-f\d]{64}$/.test(out.source_hash)||!Number.isSafeInteger(out.source_version)||out.source_version<1)fail('INVALID_VERSION');
     if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(out.updated_at)||!Number.isFinite(Date.parse(out.updated_at))||new Date(out.updated_at).toISOString()!==out.updated_at)fail('INVALID_UPDATED_AT');
     if(out.onu_replacement>out.onu_used)fail('INVALID_COUNTERS');
-    if(Math.abs(out.payment_cash+out.payment_cashless-out.total)>0.011)fail('PAYMENT_MISMATCH');
+    const cents=x=>Math.round(x*100);
+    if([out.payment_cash,out.payment_cashless,out.total,out.amount,out.payment_free_amount].some(x=>cents(x)/100!==x)||
+       cents(out.payment_cash)+cents(out.payment_cashless)!==cents(out.total)||out.amount!==out.total)fail('PAYMENT_MISMATCH');
     if(out.payment_free_count>1)fail('INVALID_COUNTERS');
     return out;
   }
@@ -122,8 +129,9 @@
   function sorted(rows){return rows.filter(r=>!r.deleted_at).slice().sort((a,b)=>b.work_date.localeCompare(a.work_date)||b.work_time.localeCompare(a.work_time)||(a.ticket_id<b.ticket_id?-1:a.ticket_id>b.ticket_id?1:0));}
   function stats(rows){
     const s={ticket_count:rows.length,connections:0,repairs:0,other:0,onu_used:0,onu_replacement:0,router_used:0,total:0,payment_cash:0,payment_cashless:0,payment_free_amount:0,payment_free_count:0,working_days:new Set(rows.map(r=>r.work_date)).size};
-    for(const r of rows){s[r.work_category==='connection'?'connections':r.work_category==='repair'?'repairs':'other']++;for(const k of ['onu_used','onu_replacement','router_used','total','payment_cash','payment_cashless','payment_free_amount','payment_free_count'])s[k]+=r[k];}
-    for(const k of ['total','payment_cash','payment_cashless','payment_free_amount'])s[k]=Math.round(s[k]*100)/100;
+    const moneyFields=['total','payment_cash','payment_cashless','payment_free_amount'];
+    for(const r of rows){s[r.work_category==='connection'?'connections':r.work_category==='repair'?'repairs':'other']++;for(const k of ['onu_used','onu_replacement','router_used','total','payment_cash','payment_cashless','payment_free_amount','payment_free_count'])s[k]+=moneyFields.includes(k)?Math.round(r[k]*100):r[k];}
+    for(const k of moneyFields)s[k]/=100;
     // Structured usage is canonical. Only rows predating this optional field
     // fall back to their physical counters; never parse display text or notes.
     const materials=[];
@@ -244,6 +252,6 @@
     if(row.deleted_at){row.source_version=Math.max(row.source_version,version);return 'unchanged';}if(row.source_version>=version)fail('STALE_VERSION');
     row.deleted_at=now;row.sync_status='DELETED';row.source_version=version;return 'deleted';
   }
-  const api=Object.freeze({FIELDS,ALL_FIELDS,HISTORICAL_UNRESOLVED_ONU_IDS,isOnuEquipment,materialJSON,readMaterials,sanitize,sanitizeComment,validate,dateKey,timeKey,content,weekKey,sorted,stats,render,upsert,remove});
+  const api=Object.freeze({lineAmount,FIELDS,ALL_FIELDS,HISTORICAL_UNRESOLVED_ONU_IDS,isOnuEquipment,materialJSON,readMaterials,sanitize,sanitizeComment,validate,dateKey,timeKey,content,weekKey,sorted,stats,render,upsert,remove});
   if(typeof module==='object'&&module.exports)module.exports=api;else root.MTDispatcherReportCore=api;
 })(typeof globalThis==='object'?globalThis:this);

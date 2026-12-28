@@ -10,10 +10,10 @@
 function parseTicketNumber(value,kind='money'){
   const text=String(value??'').trim();
   if(!text)return kind==='quantity'?NaN:0;
-  if(kind==='quantity'){const n=Number(text.replace(',','.'));return /^\d+(?:[.,]\d{1,3})?$/.test(text)&&Number.isFinite(n)&&n>0&&n<=Number.MAX_SAFE_INTEGER?n:NaN;}
+  if(kind==='quantity'){const n=Number(text.replace(',','.'));return /^\d+(?:[.,]\d{1,3})?$/.test(text)&&Number.isFinite(n)&&n>0&&n<=100000000?n:NaN;}
   const pattern=kind==='meters'?/^\d+(?:[.,]\d{1,3})?$/:/^\d+(?:[.,]\d{1,2})?$/;
   const n=Number(text.replace(',','.'));
-  return pattern.test(text)&&Number.isFinite(n)&&n<=Number.MAX_SAFE_INTEGER? n:NaN;
+  return pattern.test(text)&&Number.isFinite(n)&&n<=100000000? n:NaN;
 }
 function ticketNumberValue(value,kind='money',fallback=0){
   const n=parseTicketNumber(value,kind);
@@ -27,7 +27,20 @@ function mtPriceInput(el,report=true){
   if(!ok&&report)el.reportValidity();
   return n;
 }
-function mtMoney(n){return Math.round((n+Number.EPSILON*Math.abs(n))*100)/100;}
+// Bounded integer product: accepted totals <= 10^10 kopecks, numerator <= 10^13.
+function mtCents(n){return Math.round(Number(n)*100);}
+function mtMoney(n){return mtCents(n)/100;}
+function mtSumLines(rows,amount){
+  const cents=(rows||[]).reduce((n,row)=>n+mtCents(amount(row)),0);
+  return Number.isSafeInteger(cents)?cents/100:NaN;
+}
+function mtLine(quantity,price){
+  const product=Math.round(safeNonNegativeNumber(quantity)*1000)*mtCents(safeNonNegativeNumber(price));
+  return Number.isSafeInteger(product)&&product<=10000000000000?Math.floor((product+500)/1000)/100:NaN;
+}
+function mtEquipmentAmount(ticket,e){
+  return mtLine(e.priceBasis==='batch'?1:(e.qty??1),ticketEquipmentPrice(ticket,e));
+}
 function safeNonNegativeNumber(value,fallback=0){const number=Number(value);return Number.isFinite(number)&&number>=0?number:fallback;}
 function safeWorkQuantity(value){const number=Number(value);if(!Number.isFinite(number))return 1;if(number<0)return 0;return number||1;}
 // Stable catalog identity first; exact legacy label fallback, never note guessing.
@@ -41,11 +54,12 @@ function ticketBaseCallFee(state){
 }
 
 function effectiveTicketCallFee(state,equipmentSum){
+  if(state.preservedFee!=null)return safeNonNegativeNumber(state.preservedFee);
   const selectedEquipmentSum = equipmentSum === undefined
-    ? (state.equipment||[]).reduce((sum,item)=>sum+(item.checked!==false?safeNonNegativeNumber(item.price):0),0)
+    ? mtSumLines(state.equipment,item=>item.checked!==false?mtEquipmentAmount(state,item):0)
     : safeNonNegativeNumber(equipmentSum);
   const threshold=safeNonNegativeNumber(state.freeRepairCallThreshold);
-  return state.type==='Ремонт'&&threshold>0&&selectedEquipmentSum>=threshold
+  return state.type==='Ремонт'&&threshold>0&&mtCents(selectedEquipmentSum)>=mtCents(threshold)
     ? 0
     : ticketBaseCallFee(state);
 }
@@ -60,7 +74,7 @@ function ticketDisplayCallFee(state){
   // A stored zero (including string "0") is authoritative. If no effective
   // amount was stored at all, fail closed rather than inventing a default fee.
   if(hasBase&&(!Object.prototype.hasOwnProperty.call(value,'callFee')||safeNonNegativeNumber(value.callFee)===0))return 0;
-  return effectiveTicketCallFee(value);
+  return hasBase&&value.freeRepairCallThreshold==null?safeNonNegativeNumber(value.callFee):effectiveTicketCallFee(value);
 }
 
 function calculateTicketTotal(state){
@@ -68,12 +82,13 @@ function calculateTicketTotal(state){
   if(state.cloudImported) return {...emptyResult, total:safeNonNegativeNumber(state.rawSum)};
   if(state.payment === 'Безкоштовно') return emptyResult;
   const tariff = safeNonNegativeNumber(state.tariff);
-  const equipmentSum = (state.equipment||[]).reduce((s,e)=> s + (e.checked!==false ? ticketEquipmentPrice(state,e) : 0), 0);
+  const equipmentSum = mtSumLines(state.equipment,e=>e.checked!==false?mtEquipmentAmount(state,e):0);
   const callFee=effectiveTicketCallFee(state,equipmentSum);
-  const cablesSum = (state.cables||[]).reduce((s,c)=> s + mtMoney(safeNonNegativeNumber(c.meters)*safeNonNegativeNumber(c.pricePerMeter)), 0);
-  const additionalWorkSum = (state.additionalWork||[]).reduce((s,w)=> s + safeNonNegativeNumber(w.sum), 0);
-  const presetWorkSum = (state.presetWorks||[]).reduce((s,w)=> s + (w.checked!==false ? mtMoney(safeNonNegativeNumber(w.price)*safeWorkQuantity(w.qty)) : 0), 0);
-  return {total:mtMoney(callFee + tariff + equipmentSum + cablesSum + additionalWorkSum + presetWorkSum), callFee, tariff,
+  const cablesSum = mtSumLines(state.cables,c=>mtLine(c.meters,c.pricePerMeter));
+  const additionalWorkSum = mtSumLines(state.additionalWork,w=>safeNonNegativeNumber(w.sum));
+  const presetWorkSum = mtSumLines(state.presetWorks,w=>w.checked!==false?mtLine(safeWorkQuantity(w.qty),w.price):0);
+  const cents=[callFee,tariff,equipmentSum,cablesSum,additionalWorkSum,presetWorkSum].reduce((v,x)=>v+mtCents(x),0);
+  return {total:Number.isSafeInteger(cents)&&cents<=10000000000?cents/100:NaN, callFee, tariff,
     equipmentSum:mtMoney(equipmentSum), cablesSum:mtMoney(cablesSum), additionalWorkSum:mtMoney(additionalWorkSum), presetWorkSum:mtMoney(presetWorkSum)};
 }
 
@@ -86,9 +101,9 @@ function buildMixedPaymentItemsFromTicket(t){
   const callFee=ticketDisplayCallFee(t);
   if(callFee>0) items.push({key:'callFee', label: callFeeLabelFor(t.type), amount:callFee});
   if(Number(t.tariff)>0) items.push({key:'tariff', label:'Тариф', amount: Number(t.tariff)});
-  (t.equipment||[]).filter(e=>e.checked!==false).forEach(e=> items.push({key:'eq_'+e.id, label:e.label, amount:ticketEquipmentPrice(t,e)}));
-  (t.cables||[]).forEach(c=>{ const m=safeNonNegativeNumber(c.meters); if(m>0) items.push({key:'cab_'+c.id, label:`${c.label} (${m}м)`, amount:mtMoney(m*safeNonNegativeNumber(c.pricePerMeter))}); });
-  (t.presetWorks||[]).filter(w=>w.checked!==false).forEach(w=> items.push({key:'pw_'+w.id, label:w.label, amount:mtMoney(safeNonNegativeNumber(w.price)*safeWorkQuantity(w.qty))}));
+  (t.equipment||[]).filter(e=>e.checked!==false).forEach(e=> items.push({key:'eq_'+e.id, label:e.label, amount:mtEquipmentAmount(t,e)}));
+  (t.cables||[]).forEach(c=>{ const m=safeNonNegativeNumber(c.meters); if(m>0) items.push({key:'cab_'+c.id, label:`${c.label} (${m}м)`, amount:mtLine(m,c.pricePerMeter)}); });
+  (t.presetWorks||[]).filter(w=>w.checked!==false).forEach(w=> items.push({key:'pw_'+w.id, label:w.label, amount:mtLine(safeWorkQuantity(w.qty),w.price)}));
   (t.additionalWork||[]).forEach((w,i)=>{ if(w.desc || w.sum) items.push({key:'aw_'+i, label:w.desc||'Робота', amount:safeNonNegativeNumber(w.sum)}); });
   return items;
 }
@@ -104,6 +119,23 @@ function buildMixedPaymentBreakdownLines(t){
   ];
 }
 
+function mtAppendPricedRows(lines,s,isFree){
+  (s.equipment||[]).filter(e=>e.checked!==false).forEach(e=>{
+    if(!isFree&&e.price==null){lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. (ціна невідома)`);return;}
+    if(e.priceBasis==='batch'||Number(e.consumption_qty??e.qty??1)!==Number(e.qty??1)){lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. = ${isFree?0:mtEquipmentAmount(s,e)} грн`);return;}
+    lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. х ${isFree ? '0' : mtMoney(ticketEquipmentPrice(s,e))} грн`);
+  });
+  (s.cables||[]).forEach(c=>{
+    const meters=safeNonNegativeNumber(c.meters),price=safeNonNegativeNumber(c.pricePerMeter);
+    if(meters>0&&!isFree&&c.pricePerMeter==null){lines.push(`🔌 ${c.label}: ${meters}м (ціна невідома)`);return;}
+    if(meters>0) lines.push(`🔌 ${c.label}: ${meters}м х ${isFree ? '0' : price}грн = ${isFree ? '0' : mtLine(meters,price)}грн`);
+  });
+  (s.presetWorks||[]).filter(w=>w.checked!==false).forEach(w=>{
+    if(!isFree&&w.price==null){lines.push(`🔧 ${w.label}: ${w.qty||1} шт. (ціна невідома)`);return;}
+    lines.push(`🔧 ${w.label}: ${w.qty||1} шт. х ${isFree ? '0' : mtMoney(w.price)} грн = ${isFree ? '0' : mtLine(w.qty||1,w.price)}грн`);
+  });
+}
+
 function buildWorkSummaryLines(t){
   const lines = [];
   const isFree = t.payment === 'Безкоштовно';
@@ -111,9 +143,7 @@ function buildWorkSummaryLines(t){
   if(t.macAddress) lines.push(`🔧 MAC ONU: ${t.macAddress}`);
   if(callFee>0) lines.push(`💎 ${callFeeLabelFor(t.type)}: ${isFree ? '0 грн' : fmtMoney(callFee)}`);
   if(Number(t.tariff)>0) lines.push(`💎 Тариф: ${isFree ? '0 грн' : fmtMoney(t.tariff)}`);
-  (t.equipment||[]).filter(e=>e.checked!==false).forEach(e=> lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. х ${isFree ? '0' : mtMoney(ticketEquipmentPrice(t,e))} грн`));
-  (t.cables||[]).forEach(c=>{ const m=safeNonNegativeNumber(c.meters),price=safeNonNegativeNumber(c.pricePerMeter); if(m>0) lines.push(`🔌 ${c.label}: ${m}м х ${isFree ? '0' : price}грн = ${isFree ? '0' : mtMoney(m*price)}грн`); });
-  (t.presetWorks||[]).filter(w=>w.checked!==false).forEach(w=> lines.push(`🔧 ${w.label}: ${w.qty||1} шт. х ${isFree ? '0' : mtMoney(w.price)} грн = ${isFree ? '0' : mtMoney((w.price||0)*(w.qty||1))}грн`));
+  mtAppendPricedRows(lines,t,isFree);
   (t.additionalWork||[]).forEach(w=>{ if(w.desc || w.sum) lines.push(`✏️ ${w.desc||'Робота'}: ${isFree ? '0 грн' : fmtMoney(w.sum)}`); });
   if(t.payment) lines.push(`💳 Оплата: ${t.payment}`);
   if(t.payment === 'Змішана') buildMixedPaymentBreakdownLines(t).forEach(l=> lines.push(l));
@@ -148,16 +178,7 @@ function buildTicketContent(s, total){
   const callFee=ticketDisplayCallFee(s);
   if(callFee>0) lines.push(`💎 ${callFeeLabelFor(s.type)}: ${isFree ? '0 грн' : fmtMoney(callFee)}`);
   if(s.tariff>0) lines.push(`💎 Тариф: ${isFree ? '0 грн' : fmtMoney(s.tariff)}`);
-  (s.equipment||[]).filter(e=>e.checked!==false).forEach(e=>{
-    lines.push(`🛠️ ${e.label}: ${e.consumption_qty??e.qty??1} шт. х ${isFree ? '0' : mtMoney(ticketEquipmentPrice(s,e))} грн`);
-  });
-  (s.cables||[]).forEach(c=>{
-    const meters=safeNonNegativeNumber(c.meters),price=safeNonNegativeNumber(c.pricePerMeter);
-    if(meters>0) lines.push(`🔌 ${c.label}: ${meters}м х ${isFree ? '0' : price}грн = ${isFree ? '0' : mtMoney(meters*price)}грн`);
-  });
-  (s.presetWorks||[]).filter(w=>w.checked!==false).forEach(w=>{
-    lines.push(`🔧 ${w.label}: ${w.qty||1} шт. х ${isFree ? '0' : mtMoney(w.price)} грн = ${isFree ? '0' : mtMoney((w.price||0)*(w.qty||1))}грн`);
-  });
+  mtAppendPricedRows(lines,s,isFree);
   (s.additionalWork||[]).forEach(w=>{ if(w.desc || w.sum) lines.push(`✏️ ${w.desc||'Робота'}: ${isFree ? '0 грн' : fmtMoney(w.sum)}`); });
   lines.push('------------------');
   if(s.payment) lines.push(`💳 Оплата: ${s.payment}`);

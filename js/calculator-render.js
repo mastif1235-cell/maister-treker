@@ -5,7 +5,7 @@ function renderEquipmentList(){
   wrap.innerHTML = calcState.equipment.map((eq,i)=>`
     <div class="eq-row">
       <label><input type="checkbox" data-eqidx="${i}" class="eq-check" ${eq.checked?'checked':''}> ${escapeHtml(eq.label)}</label>
-      <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-eqidx="${i}" class="eq-price" aria-label="Ціна обладнання: ${escapeHtml(eq.label)}" value="${ticketEquipmentPrice(calcState,eq)}" ${calcState.type==='Підключення'&&isTicketOnuEquipment(eq)?'disabled title="Включено у вартість підключення"':''}>
+      <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-eqidx="${i}" class="eq-price" aria-label="Ціна обладнання: ${escapeHtml(eq.label)}" value="${eq.price==null?'':ticketEquipmentPrice(calcState,eq)}" ${calcState.type==='Підключення'&&isTicketOnuEquipment(eq)?'disabled title="Включено у вартість підключення"':''}>
     </div>`).join('');
   updateEquipmentSummary();
   if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
@@ -15,7 +15,7 @@ function renderEquipmentList(){
 // щоб не збивати фокус/курсор під час введення ціни
 function updateEquipmentSummary(){
   const checkedCount = calcState.equipment.filter(e=>e.checked).length;
-  const sum = calcState.equipment.reduce((s,e)=> s + (e.checked ? ticketEquipmentPrice(calcState,e) : 0), 0);
+  const sum = mtSumLines(calcState.equipment,e=>e.checked?mtEquipmentAmount(calcState,e):0);
   document.getElementById('equipmentSummary').textContent = checkedCount ? `— обрано: ${checkedCount}, ${fmtMoney(sum)}` : '';
 }
 
@@ -31,7 +31,7 @@ function renderCablesList(){
         <span class="cab-label">${escapeHtml(c.label)}</span>
         <input type="text" inputmode="decimal" data-ticket-number="meters" data-cabidx="${i}" class="cab-meters" aria-label="Довжина кабелю, м: ${escapeHtml(c.label)}" placeholder="метри" min="0" value="${c.meters||0}">
         <span class="cab-x">м ×</span>
-        <input type="text" inputmode="decimal" data-ticket-number="money" data-cabidx="${i}" class="cab-price" aria-label="Ціна кабелю, грн за метр: ${escapeHtml(c.label)}" placeholder="грн/м" min="0" value="${c.pricePerMeter||0}">
+        <input type="text" inputmode="decimal" data-ticket-number="money" data-cabidx="${i}" class="cab-price" aria-label="Ціна кабелю, грн за метр: ${escapeHtml(c.label)}" placeholder="грн/м" min="0" value="${c.pricePerMeter??''}">
       </div>`).join('');
   }
   updateCablesSummary();
@@ -41,7 +41,7 @@ function renderCablesList(){
 // NEW: оновлює лише текст підсумку кабелів, не перебудовуючи інпути —
 // щоб не збивати фокус/курсор під час введення метрів чи ціни
 function updateCablesSummary(){
-  const sum = (calcState.cables||[]).reduce((s,c)=>s+mtMoney(safeNonNegativeNumber(c.meters)*safeNonNegativeNumber(c.pricePerMeter)),0);
+  const sum = mtSumLines(calcState.cables,c=>mtLine(c.meters,c.pricePerMeter));
   document.getElementById('cablesSummary').textContent = sum ? `— ${fmtMoney(sum)}` : '';
 }
 
@@ -55,11 +55,11 @@ function renderPresetWorksList(){
         <label style="flex:1;"><input type="checkbox" data-pwidx="${i}" class="pw-check" ${w.checked?'checked':''}> ${escapeHtml(w.label)}</label>
         <input type="text" inputmode="decimal" data-ticket-number="quantity" data-pwidx="${i}" class="pw-qty" aria-label="Кількість: ${escapeHtml(w.label)}" value="${w.qty||1}" style="width:52px;" title="Кількість">
         <span style="color:var(--text-dim); font-size:12px;">×</span>
-        <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-pwidx="${i}" class="pw-price" aria-label="Ціна роботи: ${escapeHtml(w.label)}" value="${w.price}" style="width:70px;" title="Ціна">
+        <input type="text" inputmode="decimal" data-ticket-number="money" min="0" data-pwidx="${i}" class="pw-price" aria-label="Ціна роботи: ${escapeHtml(w.label)}" value="${w.price??''}" style="width:70px;" title="Ціна">
       </div>`).join('');
   }
   const checkedCount = (calcState.presetWorks||[]).filter(w=>w.checked).length;
-  const sum = (calcState.presetWorks||[]).reduce((s,w)=>s+(w.checked?mtMoney(safeNonNegativeNumber(w.price)*safeWorkQuantity(w.qty)):0),0);
+  const sum = mtSumLines(calcState.presetWorks,w=>w.checked?mtLine(safeWorkQuantity(w.qty),w.price):0);
   document.getElementById('presetWorksSummary').textContent = checkedCount ? `— обрано: ${checkedCount}, разом: ${fmtMoney(sum)}` : '';
   if(typeof mtRestoreNumberText==='function')mtRestoreNumberText();
 }

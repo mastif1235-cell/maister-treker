@@ -1,8 +1,37 @@
 /* Editor totals and mixed-payment presentation. Classic-script API; no initialization. */
+function mtOriginalFinance(){
+  if(typeof editingTicketId==='undefined'||editingTicketId==null||typeof tickets==='undefined')return null;
+  return tickets.find(t=>String(t.id)===String(editingTicketId))||null;
+}
+function mtFinanceKey(s,feeOnly=false){
+  const rows=(items,project)=>items.filter(i=>i.checked!==false).map(project).map(x=>JSON.stringify(x)).sort();
+  const fee=[s.type,ticketBaseCallFee(s),rows(s.equipment||[],e=>[e.id,e.price,e.qty??1,e.priceBasis])];
+  if(feeOnly)return JSON.stringify(fee);
+  return JSON.stringify([...fee,Number(s.tariff||0),s.payment||'',
+    rows((s.cables||[]).filter(c=>c.meters>0),c=>[c.id,c.meters,c.pricePerMeter]),
+    rows(s.presetWorks||[],w=>[w.id,w.qty??1,w.price]),
+    (s.additionalWork||[]).filter(w=>w.sum).map(w=>w.sum)]);
+}
+function mtPreviousFee(){
+  const t=mtOriginalFinance();
+  return t&&mtFinanceKey(t,true)===mtFinanceKey(calcState,true)?t.callFee:undefined;
+}
+function mtUnchangedMoney(){
+  const t=mtOriginalFinance();
+  if(!t||t.sum==null||ticketUsesRawEditor(t))return null;
+  const current={...calcState,tariff:ticketNumberValue(document.getElementById('f_tariff').value),
+    payment:document.getElementById('f_payment').value};
+  const original={...t,cables:mtEditorCableRows(t),equipment:mergeEquipmentWithCatalog(t.equipment,getEquipmentConfig()),
+    presetWorks:mergePresetWorksWithCatalog(t.presetWorks,getWorkTypesConfig())};
+  return mtFinanceKey(original)===mtFinanceKey(current)?t:null;
+}
 function computeTotal(){
   if(mtInvalidTicketNumbers().length){document.getElementById('calcTotal').textContent='Перевірте числа';return NaN;}
   let calculation;
   if(ticketUsesRawEditor(calcState)){ // NEW: для відновленої з хмари заявки сума вводиться вручну
+    if(calcState.amountUnknown&&!document.getElementById('f_rawSum').value.trim()){
+      document.getElementById('calcTotal').textContent='Сума невідома';return NaN;
+    }
     calculation=calculateTicketTotal({cloudImported:true,rawSum:ticketNumberValue(document.getElementById('f_rawSum').value)});
     document.getElementById('calcTotal').textContent = fmtMoney(calculation.total);
     return calculation.total;
@@ -18,6 +47,7 @@ function computeTotal(){
   }
   calculation = calculateTicketTotal({
     type:getEffectiveType(),
+    preservedFee:mtPreviousFee(),
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0,
     payment: paymentEl ? paymentEl.value : '',
     baseCallFee:ticketBaseCallFee(calcState),
@@ -28,7 +58,9 @@ function computeTotal(){
     additionalWork: calcState.additionalWork,
     presetWorks: calcState.presetWorks
   });
-  document.getElementById('calcTotal').textContent = fmtMoney(calculation.total);
+  const saved=mtUnchangedMoney();
+  if(saved)calculation.total=Number(saved.sum);
+  document.getElementById('calcTotal').textContent = Number.isFinite(calculation.total)?fmtMoney(calculation.total):'Сума поза межами';
   if(paymentEl && paymentEl.value === 'Змішана') renderMixedPaymentItems(); // NEW: перелік позицій і підсумок готівка/безготівка перераховуються при будь-якій зміні складу/цін
   return calculation.total;
 }
@@ -42,6 +74,7 @@ function computeTotal(){
 function buildMixedPaymentItems(){
   return buildMixedPaymentItemsFromTicket({
     type: getEffectiveType(),
+    preservedFee:mtPreviousFee(),
     freeRepairCallThreshold:Number(settings.freeRepairCallThreshold)||0,
     baseCallFee:ticketBaseCallFee(calcState),
     callFee: ticketNumberValue(document.getElementById('f_callFee').value),
@@ -60,7 +93,20 @@ function buildMixedPaymentItems(){
 function renderMixedPaymentItems(){
   const wrap = document.getElementById('mixedPaymentItemsWrap');
   if(!wrap) return;
+  const original=mtOriginalFinance();
+  if(ticketUsesRawEditor(calcState)){
+    wrap.textContent='Для імпортованої заявки потрібен підтверджений розподіл.';
+    const hint=document.getElementById('mixedPaymentHint');
+    if(hint)hint.textContent=original?.payment==='Змішана'?buildMixedPaymentBreakdownLines({...original,itemPayments:null})[0]:'';
+    return;
+  }
   const items = buildMixedPaymentItems();
+  if(original?.payment==='Змішана'&&mtUnchangedMoney()&&items.some(i=>i.amount>0&&!original.itemPayments?.[i.key])){
+    wrap.textContent='Збережено історичний розподіл без деталізації.';
+    calcState.cashAmount=original.cashAmount;calcState.cardAmount=original.cardAmount;
+    document.getElementById('mixedPaymentHint').textContent=buildMixedPaymentBreakdownLines({...original,itemPayments:null})[0];
+    return;
+  }
   if(!calcState.itemPayments) calcState.itemPayments = {};
   // NEW: нову позицію (щойно додану заявку/обладнання) за замовчуванням
   // ставимо на "готівка" — типовий випадок "усе готівкою, крім однієї-двох
@@ -82,8 +128,8 @@ function renderMixedPaymentItems(){
   }
   // NEW: розбивка рахується сама з призначень вище — завжди коректна,
   // на відміну від ручного вводу двох чисел, де легко помилитись.
-  const cash = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='cash' ? it.amount : 0), 0);
-  const card = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='card' ? it.amount : 0), 0);
+  const cash = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='cash' ? mtCents(it.amount) : 0), 0)/100;
+  const card = items.reduce((s,it)=> s + (calcState.itemPayments[it.key]==='card' ? mtCents(it.amount) : 0), 0)/100;
   calcState.cashAmount = mtMoney(cash);
   calcState.cardAmount = mtMoney(card);
   const hint = document.getElementById('mixedPaymentHint');
