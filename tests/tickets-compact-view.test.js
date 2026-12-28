@@ -69,7 +69,7 @@ assert(!css.includes('.ticket-compact-other'),'no special note action layout');
 assert.ok(bootModules.indexOf('js/tickets-render.js')<bootModules.indexOf('js/tickets-compact-view.js'));
 assert.ok(bootModules.indexOf('js/tickets-compact-view.js')<bootModules.indexOf('js/tickets-domain.js'));
 assert.equal(cachedModules.filter(file=>file==='js/tickets-compact-view.js').length,1);
-assert.ok(html.indexOf('class="ticket-view-actions"')<html.indexOf('id="ticketList"'));
+assert.ok(html.indexOf('id="ticketList"')<html.indexOf('class="ticket-view-actions"'),'list precedes its footer controls');
 assert.ok(html.indexOf('class="ticket-view-actions"')<html.indexOf('id="quickDialCard"'));
 assert.ok(domain.includes('visible.map(t=>MTTicketCompactView.renderItem(t,renderTicketCard))'),'the same filtered/sorted list selects either presentation');
 assert.ok(bindings.includes("document.getElementById('showVizitkaBtn').addEventListener('click', showVizitka)"),'existing Vizitka action remains bound');

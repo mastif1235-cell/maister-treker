@@ -38,7 +38,7 @@ test('compact list keeps ticket order, expands one full card and survives offlin
   const clickAction=async selector=>{await revealActions();await page.click(selector);};
   expect(await ids('#ticketList > .ticket-card')).toEqual(['compact-a','compact-b']);
   const fullHeight=(await page.locator('#ticketList > .ticket-card[data-id="compact-a"]').boundingBox()).height;
-  expect(await page.evaluate(()=>{const list=document.getElementById('ticketList'),actions=document.querySelector('.ticket-view-actions'),dial=document.getElementById('quickDialCard');return !!(actions.compareDocumentPosition(list)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(actions.compareDocumentPosition(dial)&Node.DOCUMENT_POSITION_FOLLOWING);})).toBe(true);
+  expect(await page.evaluate(()=>{const list=document.getElementById('ticketList'),actions=document.querySelector('.ticket-view-actions'),dial=document.getElementById('quickDialCard');return !!(list.compareDocumentPosition(actions)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(actions.compareDocumentPosition(dial)&Node.DOCUMENT_POSITION_FOLLOWING);})).toBe(true);
   await expect(page.locator('#ticketViewModeBtn')).toHaveText('Компактно');
   await clickAction('#ticketViewModeBtn');
   await expect(page.locator('#ticketViewModeBtn')).toHaveText('Повний вигляд');
@@ -61,8 +61,8 @@ test('compact list keeps ticket order, expands one full card and survives offlin
   const actionsBox=await page.locator('.ticket-view-actions').boundingBox();
   const dialBox=await page.locator('#quickDialCard').boundingBox();
   const listBox=await page.locator('#ticketList').boundingBox();
-  expect(listBox.y-(actionsBox.y+actionsBox.height)).toBeGreaterThanOrEqual(10);
-  expect(dialBox.y-(listBox.y+listBox.height)).toBeGreaterThanOrEqual(10);
+  expect(actionsBox.y-(listBox.y+listBox.height)).toBeGreaterThanOrEqual(10);
+  expect(dialBox.y-(actionsBox.y+actionsBox.height)).toBeGreaterThanOrEqual(10);
   expect(await first.locator('.edit-ticket-btn,.delete-ticket-btn,.share-ticket-btn,.tc-photo-toggle-btn,.goto-profile-btn').count()).toBe(0);
   expect(await page.evaluate(()=>{const el=document.querySelector('.ticket-view-actions');return el.scrollWidth<=el.clientWidth;})).toBe(true);
 
