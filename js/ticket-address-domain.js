@@ -205,7 +205,7 @@ function updateNaryadQueueBtn(){
 
 // These sheets keep their scroll area within the visual viewport while the keyboard is open.
 function positionFieldSheet(){
-  const overlay = document.querySelector('.naryad-editor-overlay, .naryad-queue-overlay, .address-nav-search-overlay, .compass-directory-overlay, .tools-point-editor-modal, .home-passport-overlay, .node-detail-overlay, .node-move-overlay');
+  const overlay = document.querySelector('.naryad-editor-overlay, .naryad-queue-overlay, .naryad-result-overlay, .address-nav-search-overlay, .compass-directory-overlay, .tools-point-editor-modal, .home-passport-overlay, .node-detail-overlay, .node-move-overlay');
   if(!overlay) return;
   const viewport = window.visualViewport;
   const height = viewport?.height || window.innerHeight;
@@ -448,7 +448,8 @@ function showNaryadMatchResultsModal(matches, continueDate){
     <div style="font-size:12.5px; color:var(--text-faint); margin-bottom:10px;">Наряд уже додано в чергу. Знайдено схожі заявки — можливо, це той самий абонент:</div>
     <div>${naryadMatchesHtml(matches, escapeHtml)}</div>
     <button type="button" class="btn btn-block" id="naryadMatchContinueBtn" style="margin-top:10px;">➡️ До черги нарядів</button>`;
-  openModal('⚠️ Знайдено збіг', bodyHtml, {onClose: ()=> showNaryadQueue(continueDate), onOpen: (rootEl)=>{
+  openModal('⚠️ Знайдено збіг', bodyHtml, {overlayClass:'naryad-result-overlay',onClose: ()=> showNaryadQueue(continueDate), onOpen: (rootEl)=>{
+    positionFieldSheet();
     document.getElementById('naryadMatchContinueBtn').addEventListener('click', ()=> showNaryadQueue(continueDate));
     rootEl.addEventListener('click', e=>{
       const btn = e.target.closest('.open-address-btn');
@@ -478,7 +479,8 @@ function showRescheduleNaryadModal(id){
       <input type="date" id="rescheduleNaryadDateInput" value="${ddmmyyyyToIso(curDate)}">
     </div>
     <button type="button" class="btn btn-block btn-accent" id="rescheduleNaryadSaveBtn" style="margin-top:12px;">✅ Перенести</button>`;
-  openModal('Перенести наряд', bodyHtml, {onClose: ()=> showNaryadQueue(curDate), onOpen: ()=>{
+  openModal('Перенести наряд', bodyHtml, {overlayClass:'naryad-result-overlay',onClose: ()=> showNaryadQueue(curDate), onOpen: ()=>{
+    positionFieldSheet();
     document.querySelectorAll('.rescheduleNaryadDateBtn').forEach(btn=>{
       btn.addEventListener('click', ()=>{ document.getElementById('rescheduleNaryadDateInput').value = ddmmyyyyToIso(btn.dataset.date); });
     });
@@ -521,7 +523,8 @@ function showNaryadChecker(){
       <button type="button" class="btn btn-block" id="naryadNewRepairBtn" style="flex:1;">🛠️ Ремонт</button>
     </div>
     <button type="button" class="btn btn-block" id="naryadBackBtn" style="margin-top:8px;">⬅ Назад до пошуку</button>`;
-  openModal('Перевірити наряд', bodyHtml, {onClose: renderAddressNav, onOpen: (rootEl)=>{
+  openModal('Перевірити наряд', bodyHtml, {overlayClass:'naryad-result-overlay',onClose: renderAddressNav, onOpen: (rootEl)=>{
+    positionFieldSheet();
     const runCheck = ()=>{
       const text = document.getElementById('naryadInput').value.trim();
       const resultsEl = document.getElementById('naryadResults');

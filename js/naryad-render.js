@@ -40,14 +40,15 @@ function naryadQueueItemHtml(n, ticketList, escapeHtmlValue, label=''){
     <div class="card" style="margin-bottom:10px; padding:12px 14px;">
       ${label ? `<strong style="display:block;margin-bottom:6px;color:var(--accent)">${escapeHtmlValue(label)}</strong>` : ''}
       <div style="white-space:pre-wrap; font-size:13.5px; ${n.done ? 'text-decoration:line-through;color:var(--text-dim);' : ''}">${escapeHtmlValue(n.text)}</div>
-      <div style="font-size:12px; color:var(--text-dim); margin:4px 0 8px;">додано ${escapeHtmlValue(n.createdAt||'')}</div>
-      <div class="row" style="gap:6px; flex-wrap:wrap;">
+      <div class="naryad-card-meta">додано ${escapeHtmlValue(n.createdAt||'')}</div>
+      <div class="mt-action-grid naryad-action-grid ${n.done?(hasLinkedTicket?'naryad-actions-completed-linked':'naryad-actions-completed'):'naryad-actions-active'}">
         <button type="button" class="btn btn-sm naryad-queue-done-btn" data-id="${n.id}">${n.done ? '↩️ Повернути' : '✅ Виконано'}</button>
         ${n.done ? '' : `<button type="button" class="btn btn-sm naryad-queue-create-btn" data-id="${n.id}">➕ Заявка</button>`}
         ${n.done ? '' : `<button type="button" class="btn btn-sm naryad-queue-edit-btn" data-id="${n.id}">✏️ Редагувати</button>`}
-        ${hasLinkedTicket ? `<button type="button" class="btn btn-sm naryad-queue-edit-ticket-btn" data-ticket-id="${n.ticketId}">✏️ Редагувати заявку</button>` : ''}
+        ${n.done&&hasLinkedTicket ? `<button type="button" class="btn btn-sm naryad-queue-edit-ticket-btn" data-ticket-id="${n.ticketId}">✏️ Редагувати заявку</button>` : ''}
         <button type="button" class="btn btn-sm naryad-queue-reschedule-btn" data-id="${n.id}">🔁 Перенести</button>
         <button type="button" class="btn btn-sm btn-danger naryad-queue-delete-btn" aria-label="Видалити наряд" data-id="${n.id}">🗑️</button>
+        ${!n.done&&hasLinkedTicket ? `<button type="button" class="btn btn-sm naryad-queue-edit-ticket-btn naryad-action-wide" data-ticket-id="${n.ticketId}">✏️ Редагувати заявку</button>` : ''}
       </div>
     </div>`;
 }

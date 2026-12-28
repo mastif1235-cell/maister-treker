@@ -205,3 +205,50 @@ test('short lists keep Compass sheet near top at each address level',async({page
  }
  await page.waitForTimeout(230);expect((await page.locator('#modalOverlay .modal').boundingBox()).y).toBeLessThan(20);
 });
+
+test('dispatcher match, queue and checker stay top-aligned above Android clipboard notice',async({page,appEnv})=>{
+  await installKeyboardFixture(page);
+  await openApp(page,appEnv,360,640);
+  await page.evaluate(()=>{
+    tickets=[{...blankTicketObject(),id:'qa-match',date:currentTicketDate,time:'09:00',
+      city:'Тестове',street:'Макетна',house:'13',address:'Макетна 13',
+      phone:'(067)123-45-67',type:'Ремонт',content:'Синтетична заявка'}];
+    renderTicketsScreen();
+  });
+  const modal=page.locator('#modalOverlay .modal');
+  const top=async()=>{
+    await modal.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    expect((await modal.boundingBox()).y).toBeLessThanOrEqual(
+      await page.evaluate(()=>visualViewport.offsetTop+12));
+  };
+  await page.locator('#naryadQueueBtn').click();
+  await top();
+  await page.locator('#naryadQueueAddBtn').click();
+  await top();
+  await page.locator('#addNaryadInput').fill('0671234567 Синтетичний наряд');
+  // Mock Android system clipboard notice at the bottom of the visible screen.
+  await page.evaluate(()=>window.setKeyboardFixture(innerHeight,0,74));
+  await page.locator('#addNaryadSaveBtn').click();
+  await expect(page.getByRole('dialog',{name:/Знайдено збіг/})).toBeVisible();
+  await top();
+  await expectReachable(page.locator('.open-address-btn'),74);
+  await expectReachable(page.locator('#naryadMatchContinueBtn'),74);
+  await page.locator('#naryadMatchContinueBtn').click();
+  await top();
+  await page.locator('.naryad-queue-reschedule-btn').click();
+  await top();
+  await expectReachable(page.locator('#rescheduleNaryadSaveBtn'),74);
+  await page.locator('#modalCloseBtn').click();
+  await top();
+  await page.locator('#modalCloseBtn').click();
+  await page.evaluate(()=>window.setKeyboardFixture(innerHeight));
+  await page.locator('#addrNavToggleBtn').click();
+  await page.locator('#openNaryadCheckerBtn').click();
+  await top();
+  await page.evaluate(()=>window.setKeyboardFixture(280,18,74));
+  await page.locator('#naryadInput').fill('0671234567');
+  await expectReachable(page.locator('#naryadCheckBtn'),74);
+  await page.locator('#naryadCheckBtn').click();
+  await expectReachable(page.locator('.open-address-btn'),74);
+  await expectReachable(page.locator('#naryadBackBtn'),74);
+});
