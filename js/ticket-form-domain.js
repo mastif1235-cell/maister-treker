@@ -126,9 +126,10 @@ function mergePresetWorksWithCatalog(saved, catalog){
     if(id)row.ticketIds.push(id);
     next.rows.push(row);return {ok:true,value:next};
   }
-  function counts(v){const rows=normalize(v).rows,done=rows.filter(r=>r.done).length;return {total:rows.length,done,left:rows.length-done};}
+  function counts(v){return rowCounts(normalize(v).rows);}
+  function rowCounts(rows){const done=rows.filter(r=>r.done).length;return {total:rows.length,done,left:rows.length-done};}
   function note(v){
-    const a=normalize(v),c=counts(a);
+    const a=normalize(v),c=rowCounts(a.rows);
     return ['🚨 Масова аварія — '+(c.total>0&&!c.left?'відновлено':'у роботі'),a.city?'Населений пункт: '+a.city:'','Адреси ('+c.done+'/'+c.total+' відновлено):',...a.rows.map(r=>(r.done?'✅ ':'⏳ ')+label(r)),a.cause?'Причина: '+a.cause:'',a.work?'Виконані роботи: '+a.work:''].filter(Boolean).join('\n');
   }
   function search(t,q){

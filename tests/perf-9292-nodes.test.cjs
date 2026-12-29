@@ -1,0 +1,10 @@
+const core=require('../js/tools-core'),assert=require('node:assert/strict');
+const points=Array.from({length:1000},(_,i)=>({id:String(i),name:'Бокс '+i,type:'Вузол',createdAt:i%3?'2026-01-10':''}));
+const search=core.nodeSearch(points);
+for(const q of ['','бОкс','21','5','Немає'])assert.deepEqual(search(q),core.sortNewestFirst(core.searchNetworkPoints(points,q)));
+const vm=require('node:vm'),fs=require('node:fs');
+let back,draws=0;
+const ctx={toolsView:'home',appNavigationPush:(_,fn)=>back=fn,MTOfflineMap:{resetViewMode(){}},switchTab:()=>draws++,renderToolsScreen:()=>draws++};
+const src=fs.readFileSync('js/tools-domain.js','utf8');
+vm.runInNewContext(src.slice(src.indexOf('function toolsNavigate('),src.indexOf('function toolsOpenRootFromTab(')),ctx);
+ctx.toolsNavigate('map');back();assert.equal(draws,2);assert.equal(ctx.toolsView,'home');

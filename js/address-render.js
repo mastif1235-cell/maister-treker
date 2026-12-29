@@ -47,32 +47,36 @@ function mtHomePassportRows(value){
     return clean;
   });
 }
+function mtStreetResolver(book){
+  const api=globalThis.MTTicketAddressLink;
+  return api?.forRender?.(book)||(a=>api?.linkResolution(book,a.city,a.street));
+}
+function mtPassportIndex(rows,book,resolve=mtStreetResolver(book)){
+  const exact=new Map(),linked=new Map();
+  const canonical=a=>{
+    const r=resolve(a);
+    return r?.cityId&&r.streetId?JSON.stringify([r.cityId,r.streetId,addrHistoryKey(a.house)]):null;
+  };
+  rows.forEach((row,index)=>{
+    const key=mtHomePassportKey(row),id=canonical(row),entry={row,index};
+    if(!exact.has(key))exact.set(key,entry);
+    if(id)linked.set(id,linked.has(id)?{row:null,index:-1,ambiguous:true}:entry);
+  });
+  return address=>linked.get(canonical(address))||exact.get(mtHomePassportKey(address))||{row:null,index:-1};
+}
 function mtHomePassportLookup(address,rows,book){
   const valid=mtHomePassportAddress(address);
   if(!valid)return {row:null,index:-1};
-  const exact=rows.findIndex(row=>mtHomePassportKey(row)===mtHomePassportKey(valid));
-  const fallback=()=>exact>=0?{row:rows[exact],index:exact}:{row:null,index:-1};
-  // Only explicit, uniquely resolved directory aliases may share a passport.
-  const resolve=a=>globalThis.MTTicketAddressLink?.linkResolution(book,a.city,a.street);
-  try{
-    const target=resolve(valid);
-    if(!target?.cityId||!target.streetId)return fallback();
-    const candidates=rows.map((row,index)=>({row,index})).filter(({row})=>{
-      const match=resolve(row);
-      return match?.cityId===target.cityId&&match?.streetId===target.streetId&&addrHistoryKey(row.house)===addrHistoryKey(valid.house);
-    });
-    if(candidates.length>1)return {row:null,index:-1,ambiguous:true};
-    return candidates[0]||fallback();
-  }catch(_e){return fallback();}
+  return mtPassportIndex(rows,book)(valid);
 }
-// Derive houses from at least one explicitly recorded apartment; deduplicate repeated tickets.
 function mtHomeIdentity(address,book,resolveStreet){
   const valid=mtHomePassportAddress(address);
   if(!valid)return null;
   const link=resolveStreet?resolveStreet(valid):globalThis.MTTicketAddressLink?.linkResolution(book,valid.city,valid.street);
   return link?.cityId&&link?.streetId?JSON.stringify([link.cityId,link.streetId,addrHistoryKey(valid.house)]):mtHomePassportKey(valid);
 }
-function mtHomeDirectoryRows(source,passports,book,identity=a=>mtHomeIdentity(a,book)){
+function mtHomeDirectoryRows(source,passports,book,identity){
+  if(!identity){const resolve=mtStreetResolver(book);identity=a=>mtHomeIdentity(a,book,resolve);}
   const grouped=new Map(),identities=new Map();
   const ensure=address=>{
     const valid=mtHomePassportAddress(address);
@@ -113,9 +117,10 @@ function mtCompassMapObjects(source,networkPoints,passports,book){
   let saved=[];try{saved=mtHomePassportRows(passports);}catch(_error){}
   // Per render only. A second canonical match deliberately poisons that bucket.
   const streets=new Map(),index=new Map(),exact=new Map();
+  const lookupStreet=mtStreetResolver(book);
   const resolveStreet=a=>{
     const key=JSON.stringify([a.city,a.street]);
-    if(!streets.has(key))streets.set(key,globalThis.MTTicketAddressLink?.linkResolution(book,a.city,a.street));
+    if(!streets.has(key))streets.set(key,lookupStreet(a));
     return streets.get(key);
   };
   const identity=a=>mtHomeIdentity(a,book,resolveStreet);
@@ -148,16 +153,37 @@ function mtCompassMapObjects(source,networkPoints,passports,book){
 function mtHomePhotoOwnerRecords(value){
   try{return mtHomePassportRows(value).filter(row=>row.photoKeys?.length).map(row=>({photos:row.photoKeys}));}catch(_error){return [];}
 }
-function mtHomeDirectory(){
-  try{return mtHomeDirectoryRows(tickets,mtHomePassportRows(settings.homePassports),settings.addressBook);}
-  catch(_e){return mtHomeDirectoryRows(tickets,[],settings.addressBook);}
+// One bounded view. Check both the revision and relevant in-place changes.
+let mtLastDirectory;
+function mtDirectoryView(){
+  const book=settings.addressBook,passports=settings.homePassports;
+  const signature=JSON.stringify([typeof ticketsRevision==='undefined'?null:ticketsRevision,
+    book,passports,tickets.map(t=>[t.id,t.city,t.street,t.house,t.apartment,t.type,
+      t.clientName,t.date,t.time,t.nodeWorkPointId,t.massIncident])]);
+  if(mtLastDirectory?.signature===signature&&mtLastDirectory.source.every((t,i)=>t===tickets[i]))return mtLastDirectory;
+  const resolve=mtStreetResolver(book),identity=a=>mtHomeIdentity(a,book,resolve);
+  let saved=[],invalid=false;
+  try{saved=mtHomePassportRows(passports);}catch(_){invalid=true;}
+  const rows=mtHomeDirectoryRows(tickets,saved,book,identity);
+  const houses=new Map(rows.map(row=>[identity(row.address),row]));
+  mtLastDirectory={signature,source:tickets.slice(),saved,invalid,rows,identity,houses,
+    lookup:mtPassportIndex(saved,book,resolve),resolve};
+  return mtLastDirectory;
+}
+function mtHomeDirectory(){return mtDirectoryView().rows;}
+function mtDirectoryNavigation(){
+  const view=mtDirectoryView();
+  if(!view.nav)view.nav=mtHomeDirectoryNavRows(view.rows,settings.addressBook,view.resolve);
+  return view.nav;
 }
 // Canonical labels only for uniquely resolved address-book entries. Never create or rewrite cities/streets.
-function mtHomeDirectoryNavRows(rows,book){
+function mtHomeDirectoryNavRows(rows,book,resolve=mtStreetResolver(book)){
+  const cities=new Map((book?.cities||[]).map(c=>[c.id,c]));
+  const streets=new Map((book?.streets||[]).map(st=>[st.id,st]));
   return rows.map(item=>{
-    const {address}=item,link=globalThis.MTTicketAddressLink?.linkResolution(book,address.city,address.street);
-    const city=link?.cityId&&book?.cities?.find(c=>c.id===link.cityId);
-    const street=link?.streetId&&book?.streets?.find(x=>x.id===link.streetId);
+    const {address}=item,link=resolve(address);
+    const city=link?.cityId&&cities.get(link.cityId);
+    const street=link?.streetId&&streets.get(link.streetId);
     return {...item,cityKey:city?'id:'+city.id:'text:'+addrHistoryKey(address.city),
       streetKey:street?'id:'+street.id:'text:'+addrHistoryKey(address.street),
       cityLabel:city?.name||address.city,streetLabel:street?.name||address.street};
@@ -166,8 +192,8 @@ function mtHomeDirectoryNavRows(rows,book){
 function mtHomeDirectoryEntry(address){
   const valid=mtHomePassportAddress(address);
   if(!valid)return null;
-  const key=mtHomeIdentity(valid,settings.addressBook);
-  return mtHomeDirectory().find(row=>mtHomeIdentity(row.address,settings.addressBook)===key)||null;
+  const view=mtDirectoryView();
+  return view.houses.get(view.identity(valid))||null;
 }
 function mtHomePassportEligible(address){
   if(!mtHomePassportAddress(address))return false;
@@ -176,10 +202,10 @@ function mtHomePassportEligible(address){
 // Never guess between conflicting positions or copy coordinates across different houses.
 function mtHomeGeoPrefill(address,source=tickets,passports=settings.homePassports,book=settings.addressBook){
   const apt=addrHistoryKey(address?.apartment);
-  const key=mtHomeIdentity(address,book);
+  const resolve=mtStreetResolver(book),key=mtHomeIdentity(address,book,resolve);
   if(!key||!apt||apt==='(без кв.)'||!globalThis.MTToolsCore)return null;
   const core=globalThis.MTToolsCore,coords=t=>core.explicitCoordinates(t)||core.parseCoordinates(t?.geoLink);
-  const related=(source||[]).filter(t=>!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t)&&mtHomeIdentity(t,book)===key);
+  const related=(source||[]).filter(t=>!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t)&&mtHomeIdentity(t,book,resolve)===key);
   const own=core.latestPosition(related.filter(t=>addrHistoryKey(t.apartment)===apt&&t.geoSource!=='house'));
   const make=(point,origin)=>({geoLat:point.lat,geoLng:point.lng,geoLink:core.googleMapsUrl(point),geoSource:origin,geoRecordedAt:null,geoAccuracy:null});
   if(own)return make(coords(own),'house');
@@ -196,11 +222,11 @@ function mtHomeGeoPrefill(address,source=tickets,passports=settings.homePassport
   return unique.size===1?make(unique.values().next().value,'house'):null;
 }
 function mtCompassHouseIcon(apartmentBuilding){return apartmentBuilding?'🏢':'🏠';}
-function mtHomePassportButtonHtml(address){
+function mtHomePassportButtonHtml(address,eligible=mtHomePassportEligible(address)){
   const valid=mtHomePassportAddress(address);
-  if(!valid||!mtHomePassportEligible(address))return '';
+  if(!valid||!eligible)return '';
   let saved=false;
-  try{saved=!!mtHomePassportLookup(valid,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),typeof settings==='undefined'?null:settings.addressBook).row;}catch(_e){}
+  try{saved=!!mtDirectoryView().lookup(valid).row;}catch(_e){}
   return `<button type="button" class="btn btn-block home-passport-btn" data-house-passport="${escapeHtml(JSON.stringify({...valid,apartment:address.apartment||''}))}"><span>🏢 Паспорт будинку</span><small>${saved?'Є дані':'Додати'}</small><span aria-hidden="true">›</span></button>`;
 }
 function addrIncidentRows(ticket){
@@ -274,9 +300,9 @@ function getApartmentGroupsForHouse(city, street, house){
 }
 
 function mtHomeApartmentTickets(address){
-  const book=settings.addressBook,id=mtHomeIdentity(address,book),apt=addrHistoryKey(address.apartment),seen=new Set();
+  const book=settings.addressBook,resolve=mtStreetResolver(book),id=mtHomeIdentity(address,book,resolve),apt=addrHistoryKey(address.apartment),seen=new Set();
   if(!id||!apt)return [];
-  const same=a=>mtHomeIdentity(a,book)===id&&(addrHistoryKey(a.apartment)||'(без кв.)')===apt;
+  const same=a=>mtHomeIdentity(a,book,resolve)===id&&(addrHistoryKey(a.apartment)||'(без кв.)')===apt;
   return tickets.filter(t=>{
     if(t.nodeWorkPointId)return false;
     const match=globalThis.MTTicketIncident?.is(t)?addrIncidentRows(t).some(same):same(t);
@@ -437,19 +463,20 @@ function addrAbonentProfileHtml(history, keySuffix='', ticketCardsHtml='', addre
   const tabs = [['tickets',`Заявки ${history.length}`],['data','Дані'],['diagnostics','Діагностика'],['photos',`Фото${photoEntries.length?' '+photoEntries.length:''}`]];
   const tabHtml = tabs.map(([name,label])=>`<button type="button" class="btn abonent-tab${name==='tickets'?' active':''}" role="tab" id="${tabId(name)}" aria-selected="${name==='tickets'}" aria-controls="${panelId(name)}" data-abonent-tab="${name}">${escapeHtml(label)}</button>`).join('');
   const panel = (name,html)=>`<section role="tabpanel" id="${panelId(name)}" aria-labelledby="${tabId(name)}" data-abonent-panel="${name}"${name==='tickets'?'':' hidden'}>${html}</section>`;
+  const eligibleHouse=mtHomePassportEligible(first);
   const extraWarning = others.length ? `<div class="abonent-warning">⚠️ Раніше тут також траплялось: ${others.map(o=>escapeHtml([o.clientName,o.phone].filter(Boolean).join(' · '))).join('; ')} — можливо, інший абонент</div>` : '';
   return `
     ${typeof toolsMapReturnButtonHtml==='function'?toolsMapReturnButtonHtml():''}
     <div class="abonent-profile">
       <div class="card abonent-profile-card">
         <div class="abonent-heading">
-          <div class="abonent-address"><span aria-hidden="true">${mtCompassHouseIcon(mtHomePassportEligible(first))}</span> ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
+          <div class="abonent-address"><span aria-hidden="true">${mtCompassHouseIcon(eligibleHouse)}</span> ${escapeHtml(addrLine || 'Адреса не вказана')}</div>
           ${list.length?`<button type="button" class="btn btn-sm abonent-edit-btn" data-profile="${escapeHtml(JSON.stringify(editData))}" title="Редагувати дані абонента" aria-label="Редагувати дані абонента">✏️</button>`:''}
         </div>
         <div class="abonent-name">👤 ${escapeHtml(primary && primary.clientName ? primary.clientName : 'Ім’я невідоме')}</div>
         ${phonesHtml}
         ${extraWarning}
-        ${mtHomePassportButtonHtml(first)}
+        ${mtHomePassportButtonHtml(first,eligibleHouse)}
       </div>
       <div class="abonent-tabs" role="tablist" aria-label="Кабінет абонента">${tabHtml}</div>
       <div class="abonent-panels">
@@ -489,10 +516,11 @@ function addrNavResultsAreaHtml(){
     const streetsMap = tree.get(addrNavState.city) || new Map();
     const houses = [...(streetsMap.get(addrNavState.street) || new Set())].filter(matches).sort(byNewest);
     const book=typeof settings==='undefined'?null:settings.addressBook;
-    let buildings=new Set();try{buildings=new Set(mtHomeDirectoryRows(tickets,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),book).map(row=>mtHomeIdentity(row.address,book)));}catch(_error){}
+    const resolve=mtStreetResolver(book);
+    let buildings=new Set();try{buildings=new Set(mtHomeDirectoryRows(tickets,mtHomePassportRows(typeof settings==='undefined'?undefined:settings.homePassports),book).map(row=>mtHomeIdentity(row.address,book,resolve)));}catch(_error){}
     bodyHtml += houses.length ? houses.map(house=>`
       <button type="button" class="btn btn-block addr-nav-house-btn" data-house="${escapeHtml(house)}" style="justify-content:space-between; margin-bottom:6px;">
-        <span><span aria-hidden="true">${mtCompassHouseIcon(buildings.has(mtHomeIdentity({...addrNavState,house},book)))}</span> буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
+        <span><span aria-hidden="true">${mtCompassHouseIcon(buildings.has(mtHomeIdentity({...addrNavState,house},book,resolve)))}</span> буд. ${escapeHtml(house)}</span><span style="opacity:.6;">›</span>
       </button>`).join('') : `<div class="empty-state" style="padding:24px 10px;">Будинків не знайдено</div>`;
   } else if(addrNavState.level==='profiles'){
     // NEW: у будинку кілька квартир з різними абонентами — показуємо список

@@ -320,10 +320,18 @@
       photoKeys:[...new Set((Array.isArray(value.photoKeys)?value.photoKeys:[value.photoKey]).map(text).filter(Boolean))].slice(0,3)
     };
   }
-  function searchNetworkPoints(points=[],query=''){
+  function pointSearchKeys(point){
+    return [point.id,point.type,point.name,point.label,point.city,point.street,point.house,point.note].map(value=>text(value).toLocaleLowerCase('uk'));
+  }
+  function searchNetworkPoints(points=[],query='',keys){
     const needle=text(query).toLocaleLowerCase('uk');
     if(!needle)return points.slice();
-    return points.filter(point=>[point.id,point.type,point.name,point.label,point.city,point.street,point.house,point.note].some(value=>text(value).toLocaleLowerCase('uk').includes(needle)));
+    return points.filter(point=>(keys?.get(point)||pointSearchKeys(point)).some(value=>value.includes(needle)));
+  }
+  function nodeSearch(points){
+    const sorted=sortNewestFirst(points.filter(point=>point.type==='Вузол'));
+    const keys=new Map(sorted.map(point=>[point,pointSearchKeys(point)]));
+    return query=>searchNetworkPoints(sorted,query,keys);
   }
   function sortNewestFirst(items=[]){
     return items.map((item,index)=>({item,index,time:Date.parse(text(item?.createdAt))})).sort((a,b)=>{
@@ -386,5 +394,5 @@
     return value.flatMap((item,index)=>{const known=Date.parse(text(item?.createdAt)||text(item?.updatedAt)),fallback=new Date(Number.isFinite(known)?known:index);const point=normalizeNetworkPoint(item,fallback);return point?[point]:[];});
   }
 
-  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,nodeAddress,nodeLinks,nodeLinkFor,setNodeLink,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
+  return {DIAGNOSTIC_VERSION,NETWORK_POINT_TYPES,MAP_CATEGORIES,profileParts,profileId,nodeAddress,nodeLinks,nodeLinkFor,setNodeLink,houseId,addressLabel,geoStamp,latestPosition,parseCoordinates,explicitCoordinates,googleMapsUrl,requestCurrentPosition,createGeoDraft,listProfiles,profileFromTickets,sanitizeDiagnosticResult,mergeDiagnosticResults,runBrowserDiagnostics,runBrowserSpeedTest,makeDiagnosticRecord,appendDiagnosticHistory,previousDiagnostic,diagnosticComparison,diagnosticStatus,diagnosticReport,mapObjects,filterMapObjects,normalizeNetworkPoint,networkPointAddress,networkPointPickerMeta,networkPointPreviewData,nodeSearch,searchNetworkPoints,sortNewestFirst,groupNetworkPoints,removeNetworkPoint,networkPointIds,linkNetworkPoint,unlinkNetworkPoint,ticketsForNetworkPoint,removeNetworkPointLinks,estimateOfflineArea,normalizeOfflineArea,sanitizeOfflineAreas,offlineBoundsOverlap,offlineAreaDuplicate,sanitizeDiagnostics,sanitizeNetworkPoints};
 });

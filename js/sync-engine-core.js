@@ -66,13 +66,20 @@
     return state;
   }
 
+  // Journal states are immutable. Only the selected record may be edited;
+  // payloads returned to transport are still independent deep copies.
+  function editRecord(state,entity,id){
+    const k=key(entity,id),records={...state.records};
+    if(records[k])records[k]=copy(records[k]);
+    return {...state,records};
+  }
   function markAttempted(state, entity, id){
-    state = copy(state); const record = state.records[key(entity,id)];
+    state = editRecord(state,entity,id); const record = state.records[key(entity,id)];
     if(record && record.head) record.head.attempted = true;
     return state;
   }
   function acknowledge(state, entity, id, revision){
-    state = copy(state); const record = state.records[key(entity,id)];
+    state = editRecord(state,entity,id); const record = state.records[key(entity,id)];
     if(!record || !record.head || record.head.revision !== revision) return state;
     record.committedRevision = revision;
     record.conflict = null;

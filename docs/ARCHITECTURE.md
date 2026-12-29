@@ -57,3 +57,7 @@ Automated tests cover pure rules, storage fallback, sync/retry/conflict behavior
 - Normal destructive actions use the application confirmation UI in Ukrainian. The remaining browser `confirm()` calls protect unsaved editor state, and the backup password `prompt()` is only an emergency fallback before application modal UI is available.
 - The dispatcher naryad queue deduplicates matching active text/date entries, caps new active entries at 200 without evicting any active item, and prunes only completed entries with an explicit 30-day completion timestamp. The ticket trash retains tickets and photos by an explicit 30-day age policy rather than deleting a 31st recent item.
 - Local raster `data:image` conversion is a call-site helper. It does not monkey-patch global `fetch`, and rejects non-raster/unsafe data URLs.
+
+## Продуктивність 9292
+
+Прев’ю маркерів створюються при відкритті секції. Порядкові номери живуть один рендер. У js/address-render.js каталог перевіряє ревізію, поля адрес і вміст довідника. Після додавання нового поля до групування врахуй його в сигнатурі. Пошуковий індекс вузлів належить модальному вікну. Основа звіту чинна до зміни ревізії, джерела або параметрів. Коментар проходить той самий фільтр. У app.js кадр об’єднує тільки оновлення індикаторів.

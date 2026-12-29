@@ -676,12 +676,28 @@ function openCompassNodes(query='',scrollTop=0){
   openModal('Вузли',compassTabsHtml('nodes')+`<div class="row compass-search"><input id="compassNodesSearch" type="search" aria-label="Пошук вузла" placeholder="Назва, місто, вулиця, номер" autocomplete="off" value="${escapeHtml(query)}"><button type="button" class="btn btn-icon" id="compassClearNodes" aria-label="Очистити пошук">✕</button></div><button type="button" class="btn btn-accent btn-block" id="compassNewNode">＋ Додати вузол</button><div id="compassNodeRows"></div>`,{overlayClass: 'compass-directory-overlay',onOpen:body=>{
     positionFieldSheet();bindCompassTabs(body);
     const input=body.querySelector('#compassNodesSearch'),root=body.querySelector('#compassNodeRows'),captureBack=()=>{const query=input.value,scroll=root.scrollTop;return ()=>openCompassNodes(query,scroll);};
-    const render=()=>{
-      const list=MTToolsCore.sortNewestFirst(MTToolsCore.searchNetworkPoints(toolsNetworkPoints.filter(point=>point.type==='Вузол'),input.value));
-      root.innerHTML=list.map(point=>`<button type="button" class="btn btn-block home-directory-row compass-node-row" data-point-id="${escapeHtml(point.id)}"><span><strong>📡 ${escapeHtml(point.name||'Вузол')}</strong><small>${escapeHtml(MTToolsCore.networkPointAddress(point)||point.note||'')}</small></span><span>›</span></button>`).join('')||'<div class="empty-state">Вузлів не знайдено</div>';
-      root.querySelectorAll('[data-point-id]').forEach(button=>button.onclick=()=>toolsShowNetworkPoint(button.dataset.pointId,captureBack()));
+    const search=MTToolsCore.nodeSearch(toolsNetworkPoints);
+    const row=point=>`<button type="button" class="btn btn-block home-directory-row compass-node-row" data-point-id="${escapeHtml(point.id)}"><span><strong>📡 ${escapeHtml(point.name||'Вузол')}</strong><small>${escapeHtml(MTToolsCore.networkPointAddress(point)||point.note||'')}</small></span><span>›</span></button>`;
+    let generation=0;
+    root.onclick=event=>{
+      const button=event.target.closest('[data-point-id]');
+      if(button&&root.contains(button))toolsShowNetworkPoint(button.dataset.pointId,captureBack());
     };
-    input.oninput=render;body.querySelector('#compassClearNodes').onclick=()=>{input.value='';render();input.focus();};body.querySelector('#compassNewNode').onclick=()=>toolsOpenNetworkPointEditor('',{type:'Вузол'},{returnTo:captureBack()});render();root.scrollTop=scrollTop;
+    const render=()=>{
+      const list=search(input.value),current=++generation,top=scrollTop||root.scrollTop;
+      scrollTop=0;
+      root.innerHTML=list.length?'':'<div class="empty-state">Вузлів не знайдено</div>';
+      function append(start){
+        if(current!==generation||(start&&root.isConnected===false))return;
+        root.insertAdjacentHTML('beforeend',list.slice(start,start+100).map(row).join(''));
+        if(!start)root.scrollTop=top;
+        if(start+100<list.length)requestAnimationFrame(()=>append(start+100));
+      }
+      // Restore deep scroll synchronously on Back.
+      if(top){root.insertAdjacentHTML('beforeend',list.map(row).join(''));root.scrollTop=top;}
+      else if(list.length)append(0);
+    };
+    input.oninput=render;body.querySelector('#compassClearNodes').onclick=()=>{input.value='';render();input.focus();};body.querySelector('#compassNewNode').onclick=()=>toolsOpenNetworkPointEditor('',{type:'Вузол'},{returnTo:captureBack()});render();
   }});
 }
 function renderAddressNav(){
@@ -713,7 +729,7 @@ function renderAddressNav(){
 
 // Local, private house notes. Do not write tickets, dispatcher reports or AI payloads.
 function openHomeDirectory(query='',fromCompass=false,scope={},previous=null,scrollTop=0){
-  const index=mtHomeDirectoryNavRows(mtHomeDirectory(),settings.addressBook);
+  const index=mtDirectoryNavigation();
   const city=index.find(item=>item.cityKey===scope.cityKey);
   const street=index.find(item=>item.cityKey===scope.cityKey&&item.streetKey===scope.streetKey);
   const scoped=index.filter(item=>(!city||item.cityKey===city.cityKey)&&(!street||item.streetKey===street.streetKey));
@@ -757,18 +773,23 @@ function openHomeDirectory(query='',fromCompass=false,scope={},previous=null,scr
 
 function openHomePassport(address,edit=false,returnTo=renderAddressNav,activeTab='data',apartmentScroll=0){
   const valid=mtHomePassportAddress(address);
-  if(!valid||!mtHomePassportEligible(address))return;
-  let rows,match;
+  if(!valid)return;
+  let rows,match,house;
   try{
+    const view=mtDirectoryView();
+    if(view.invalid)throw Error('INVALID_HOME_PASSPORTS');
+    house=view.houses.get(view.identity(valid));
+    if(!house)return;
+    // Editors own their rows even when the directory is reused.
     rows=mtHomePassportRows(settings.homePassports);
-    match=mtHomePassportLookup(valid,rows,settings.addressBook);
+    match=view.lookup(valid);
     if(match.ambiguous)throw Error('AMBIGUOUS');
   }catch(_e){showToast('Не вдалося відкрити паспорт. Дані не змінено.');return;}
   const row=match.row;
   const photoKeys=row?.photoKeys||[];
   let picker=null,saving=false,removedPhotos=new Set();
   const form=edit;
-  const house=mtHomeDirectoryEntry(valid);
+
   const header=`<div class="home-passport-address"><strong>🏢 ${escapeHtml([valid.city,valid.street,valid.house].join(', '))}</strong><small>Спільні дані для всіх квартир багатоквартирного будинку.</small></div>`;
   const content=form?
     `<div class="field"><label for="homePassport-geo">📍 Геолокація будинку</label><input id="homePassport-geo" type="text" autocomplete="off" placeholder="Координати або посилання" value="${row?.geoLat!=null?escapeHtml(row.geoLat+', '+row.geoLng):''}">

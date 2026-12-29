@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.71 · 2026-12-29';
+const APP_VERSION = 'v92.72 · 2026-12-29';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9291';
+globalThis.MTAppRuntimeRevision = 'runtime-9292';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -164,9 +164,9 @@ async function migrateLegacySyncState(){
   if(hadLegacyTicketFields && ((typeof ticketsStoreWritable!=='function')||ticketsStoreWritable())) await ticketsDbPut(tickets);
   if(hadLegacyDeletes) saveDeletedTickets();
 }
-function isEntitySynced(entity,id){
+function isEntitySynced(entity,id,missing){
   if(!syncEngine) return false;
-  if(entity==='ticket' && tickets.some(t=>String(t.id)===String(id)&&t.localJournalMissing)) return false;
+  if(entity==='ticket' && (missing?missing.has(String(id)):tickets.some(t=>String(t.id)===String(id)&&t.localJournalMissing))) return false;
   const record=syncEngine.state.records[MTSyncEngineCore.key(entity,id)];
   return !!record && record.committedRevision>0 && !record.tombstone && !record.conflict && !record.head && !record.tail;
 }
@@ -326,6 +326,32 @@ async function registerBiometricCredential(){
 }
 
 
+// Delivery continues independently of animation frames, including in background.
+let syncIndicatorsPending=false;
+function scheduleSyncIndicators(){
+  if(syncIndicatorsPending)return;
+  syncIndicatorsPending=true;
+  requestAnimationFrame(()=>{
+    syncIndicatorsPending=false;
+    if(document.getElementById('syncQueueBanner'))renderSyncQueueBanner();
+    const badges=document.querySelectorAll('#screen-tickets .ticket-card [data-table-badge]');
+    if(badges.length){
+      const missing=new Set();
+      for(const t of tickets)if(t.localJournalMissing)missing.add(String(t.id));
+      for(const badge of badges){
+        const id=badge.closest('.ticket-card').dataset.id;
+        const html=ticketTableBadge({id},missing);
+        if(badge.outerHTML!==html)badge.outerHTML=html;
+      }
+    }
+    for(const row of document.querySelectorAll('#shiftHistoryCard .shift-row')){
+      if(!!getEntityConflict('shift',row.dataset.id)!==!!row.querySelector('.shift-conflict-btn')){
+        renderShiftHistory();
+        break;
+      }
+    }
+  });
+}
 async function init(){
   globalThis.mtAppInitializing=true;
   // NEW: тема (data-theme) визначає ВСІ кольорові CSS-змінні (--bg, --text,
@@ -420,9 +446,7 @@ async function init(){
     retryPolicy:(pending)=>!(typeof shiftsSyncAutoRetryBlocked==='function' && shiftsSyncAutoRetryBlocked(pending)),
     onChange:(_pending,confirmedAt)=>{
       if(confirmedAt) renderSyncLastConfirmation(confirmedAt);
-      if(document.getElementById('syncQueueBanner')) renderSyncQueueBanner();
-      if(document.getElementById('screen-tickets')?.classList.contains('active')) renderTicketsScreen();
-      if(document.getElementById('screen-shifts')?.classList.contains('active')) renderShiftsScreen();
+      scheduleSyncIndicators();
     }
   }).init();
   }catch(engineError){
@@ -461,7 +485,8 @@ async function init(){
   if(typeof mtConsumeShiftsFallbackNotice==='function' && mtConsumeShiftsFallbackNotice()){
     showToast('⚠️ Зміни відновлено з аварійної копії — попередній запис не вдався');
   }
-  renderToolsScreen();
+  // Tools are mounted by switchTab. Keep the settings form and datalists ready.
+  if(document.getElementById('screen-tools')?.classList.contains('active'))renderToolsScreen();
   renderSettingsScreen();
 
   if(fullTicketsRead&&MTSingleWriterLock.canWrite())mtRecoverOrders();

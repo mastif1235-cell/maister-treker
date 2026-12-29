@@ -1,5 +1,5 @@
-function mtReportChronology(a,b){
-  const day=t=>{const n=parseDateStrict(t.date).getTime();return Number.isFinite(n)?n:9e15;};
+function mtReportChronology(a,b,parsed){
+  const day=t=>{const n=(parsed?parsed(t):parseDateStrict(t.date)).getTime();return Number.isFinite(n)?n:9e15;};
   return day(a)-day(b)||String(a.time||'').localeCompare(String(b.time||''))||String(a.id).localeCompare(String(b.id));
 }
 /* Canonical report/export/import maintenance workflows. */
@@ -323,13 +323,20 @@ function openReportModal(){
     document.getElementById('reportPrevBtn').addEventListener('click', ()=>shiftReport(-1));
     document.getElementById('reportNextBtn').addEventListener('click', ()=>shiftReport(1));
     document.getElementById('reportFullToggle').addEventListener('change', ()=> renderReport(mtReportState.range));
-    document.getElementById('reportCommentInput').addEventListener('input', ()=> renderReport(mtReportState.range));
+
     renderReport('day');
   }});
 }
 
 async function renderReport(range){
-  const revision=++mtReportRenderRevision;
+  const revision=++mtReportRenderRevision,source=tickets,version=typeof ticketsRevision==='undefined'?null:ticketsRevision;
+  const comment=document.getElementById('reportCommentInput');
+  if(comment)comment.oninput=null;
+  const dates=new Map();
+  const parsed=t=>{
+    if(!dates.has(t.date))dates.set(t.date,parseDateStrict(t.date));
+    return dates.get(t.date);
+  };
   for(const id of ['copyReportBtn','shareReportBtn']){const button=document.getElementById(id);if(button)button.onclick=null;}
   // v91.32: усі періоди рахуються від якоря mtReportState.anchor (за замовчуванням
   // — обрана дата заявок). Сам якір ←/→ зсувають; розрахунки сум не змінено.
@@ -341,18 +348,18 @@ async function renderReport(range){
     list = ticketsForDate(anchorStr); title = `за ${anchorStr}`;
   } else if(range==='week'){
     const start = new Date(ref); start.setDate(start.getDate() - 6);
-    list = tickets.filter(t=>{ const d=parseDateStrict(t.date); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
+    list = tickets.filter(t=>{ const d=parsed(t); return d>=start && d<=ref; }); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='month'){
-    list = tickets.filter(t=>isSameMonth(t.date, ref)); title = 'за '+reportPeriodLabel(range,anchorStr);
+    list = tickets.filter(t=>parsed(t).getMonth()===ref.getMonth()&&parsed(t).getFullYear()===ref.getFullYear()); title = 'за '+reportPeriodLabel(range,anchorStr);
   } else if(range==='year'){
-    list=tickets.filter(t=>parseDateStrict(t.date).getFullYear()===ref.getFullYear());
+    list=tickets.filter(t=>parsed(t).getFullYear()===ref.getFullYear());
     title='за '+reportPeriodLabel(range,anchorStr);
   } else {
     list = [...tickets]; title = 'за весь час';
   }
-  const invalidCount=tickets.filter(t=>!Number.isFinite(parseDateStrict(t.date).getTime())).length;
+  const invalidCount=tickets.filter(t=>!Number.isFinite(parsed(t).getTime())).length;
   if(invalidCount){
-    list=list.filter(t=>Number.isFinite(parseDateStrict(t.date).getTime()));
+    list=list.filter(t=>Number.isFinite(parsed(t).getTime()));
     title+=' · Без дійсної дати поза звітом: '+invalidCount;
   }
   const navRow=document.getElementById('reportNavRow');
@@ -373,17 +380,34 @@ async function renderReport(range){
     }
     return;
   }
-  list = list.sort(mtReportChronology);
+  list = list.sort((a,b)=>mtReportChronology(a,b,parsed));
   const totals = calculateTicketReportTotals(list);
   const full = document.getElementById('reportFullToggle')?.checked;
   const unknownLimit=8;
   const shortened=onuStats.unknown.length>unknownLimit;
-  const reportText=limit=>dispatcherForwardText(appendTicketReportComment(
-    buildTicketReportText({list,title,full,totals,formatMoney:fmtMoney,onuStats,unknownLimit:limit}),
-    document.getElementById('reportCommentInput')?.value));
-  const text=reportText(unknownLimit);
+  const build=limit=>buildTicketReportText({list,title,full,totals,formatMoney:fmtMoney,onuStats,unknownLimit:limit});
+  // The blank line before Коментар resets the redactor's line continuation.
+  const base=dispatcherForwardText(build(unknownLimit));
+  const suffix=()=>{
+    const clean=dispatcherForwardText(appendTicketReportComment('',comment?.value));
+    return clean&&base?'\n'+clean:clean;
+  };
+  const reportText=limit=>dispatcherForwardText(appendTicketReportComment(build(limit),comment?.value));
+  let text=base+suffix();
   const out=document.getElementById('reportOutput');
-  out.innerHTML='<div class="report-text">'+escapeHtml(text)+'</div>';
+  out.innerHTML='<div class="report-text">'+escapeHtml(base)+'</div>';
+  const tail=out.querySelector?.('.report-text')?.appendChild?.(document.createTextNode(suffix()));
+  if(!tail)out.innerHTML='<div class="report-text">'+escapeHtml(text)+'</div>';
+  if(comment)comment.oninput=()=>{
+    if(revision!==mtReportRenderRevision)return;
+    if(source!==tickets||version!==(typeof ticketsRevision==='undefined'?null:ticketsRevision)||
+        anchorStr!==(mtReportState.anchor||currentTicketDate)||range!==mtReportState.range||
+        full!==document.getElementById('reportFullToggle')?.checked)return renderReport(mtReportState.range);
+    const next=suffix();
+    text=base+next;
+    if(tail)tail.data=next;
+    else out.querySelector('.report-text').textContent=text;
+  };
   if(shortened){
     const details=document.createElement('details');
     details.innerHTML='<summary>Усі позиції для перевірки ONU ('+onuStats.unknown.length+')</summary>'+

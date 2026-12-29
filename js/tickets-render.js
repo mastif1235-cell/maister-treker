@@ -1,19 +1,23 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9291';
+globalThis.MTTicketRendererRevision='runtime-9292';
 function ticketDeliveryBadges(t){
+  const legacy=ticketTableBadge(t);
+  const report=globalThis.MTDispatcherReport,d=report?.delivery?.(t.id)||{state:'not_configured',code:'REPORT_NOT_CONFIGURED'};
+  return legacy+(['disabled','not_configured'].includes(d.state)?'':`<span class="tc-sync-badge" data-dispatcher-ticket-status="${escapeHtml(t.id)}" data-delivery-state="${escapeHtml(d.state)}" title="${escapeHtml(d.code||'')}">${escapeHtml(report?.badge?.(t.id)||'Таблиця Д ⏳')}</span>`);
+}
+function ticketTableBadge(t,missing){
   let legacy;
   if(!getScriptUrl())legacy='';
   else{
     const conflict=getEntityConflict('ticket',t.id);
     legacy=conflict
-      ? `<button type="button" class="tc-sync-badge btn-danger resolve-sync-conflict-btn" data-id="${escapeHtml(t.id)}" title="${conflict.code==='TICKET_DETAILS_TOO_LONG'?'Деталі заявки завеликі для таблиці':conflict.code==='INVALID_INPUT'?'Виправте дані заявки':'Оберіть, яку версію зберегти'}">Таблиця ❌</button>`
-      : isEntitySynced('ticket',t.id)
-      ? '<span class="tc-sync-badge tc-sync-ok" title="Підтверджено сервером таблиці">Таблиця ✅</span>'
-      : `<button type="button" class="tc-sync-badge tc-sync-pending retry-sync-btn" data-id="${escapeHtml(t.id)}">Таблиця ⏳</button>`;
+      ? `<button type="button" data-table-badge="1" class="tc-sync-badge btn-danger resolve-sync-conflict-btn" data-id="${escapeHtml(t.id)}" title="${conflict.code==='TICKET_DETAILS_TOO_LONG'?'Деталі заявки завеликі для таблиці':conflict.code==='INVALID_INPUT'?'Виправте дані заявки':'Оберіть, яку версію зберегти'}">Таблиця ❌</button>`
+      : isEntitySynced('ticket',t.id,missing)
+      ? '<span data-table-badge="1" class="tc-sync-badge tc-sync-ok" title="Підтверджено сервером таблиці">Таблиця ✅</span>'
+      : `<button type="button" data-table-badge="1" class="tc-sync-badge tc-sync-pending retry-sync-btn" data-id="${escapeHtml(t.id)}">Таблиця ⏳</button>`;
   }
-  const report=globalThis.MTDispatcherReport,d=report?.delivery?.(t.id)||{state:'not_configured',code:'REPORT_NOT_CONFIGURED'};
-  return legacy+(['disabled','not_configured'].includes(d.state)?'':`<span class="tc-sync-badge" data-dispatcher-ticket-status="${escapeHtml(t.id)}" data-delivery-state="${escapeHtml(d.state)}" title="${escapeHtml(d.code||'')}">${escapeHtml(report?.badge?.(t.id)||'Таблиця Д ⏳')}</span>`);
+  return legacy;
 }
 function dispatcherFailureDetails(t){
   const d=globalThis.MTDispatcherReport?.delivery?.(t.id);
@@ -97,7 +101,7 @@ function renderTicketCard(t, opts={}){
   const signalText = isOther ? '' : formatOnuSignal(t.signal);
   const hasTechnicalDetails=!isOther&&!!(t.macAddress || signalText);
   const linkedPoints=isOther&&!t.nodeWorkPointId?[]:(typeof toolsNetworkPoints!=='undefined'?toolsNetworkPoints:[]).filter(point=>(Array.isArray(t.networkPointIds)?t.networkPointIds:[]).map(String).includes(String(point.id)));
-  const dayNum = getDailyTicketNumber(t); // NEW: № заявки за день
+  const dayNum = opts.dailyNumber===undefined?getDailyTicketNumber(t):opts.dailyNumber; // NEW: № заявки за день
   const mapsUrl=isOther?'':typeof MTToolsCore!=='undefined'?MTToolsCore.googleMapsUrl(t):t.geoLink;
   const geoBtn = mapsUrl ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">🗺️ Відкрити в Google Maps</a>` : '';
   // NEW: opts.workOnly — режим для картки "профілю абонента" (навігатор адрес):

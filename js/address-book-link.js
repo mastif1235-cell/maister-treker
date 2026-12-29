@@ -108,5 +108,10 @@
     const resolved=linkResolution(book,(ticket||{}).city,(ticket||{}).street);
     return {state:linkState(book,ticket),status:resolved.status,cityId:resolved.cityId,streetId:resolved.streetId};
   }
-  return {LINKABLE,linkResolution,linkState,sameAddressText,applyToTicket,labelFor,describe};
+  function forRender(book){
+    let resolve;
+    try{resolve=AB.indexedResolver(book);}catch(_){return ()=>null;}
+    return a=>{const r=resolve(a.city,a.street);return LINKABLE[r.status]?r:null;};
+  }
+  return {LINKABLE,forRender,linkResolution,linkState,sameAddressText,applyToTicket,labelFor,describe};
 });

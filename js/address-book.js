@@ -64,6 +64,33 @@
     Object.assign(item,next);return item;
   }
   function matches(items,value){const k=key(value);return k?items.filter(i=>key(i.name)===k||i.aliases.some(a=>key(a)===k)):[];}
+  // Owned by the caller for a single immutable view of the directory.
+  function indexedResolver(book){
+    validate(book);
+    const citiesByName=new Map(),byCity=new Map();
+    function index(table,item){
+      if(!item.active)return;
+      for(const name of new Set([item.name,...item.aliases].map(key))){
+        if(!table.has(name))table.set(name,[]);
+        table.get(name).push(item);
+      }
+    }
+    for(const c of book.cities){
+      index(citiesByName,c);
+      byCity.set(c.id,new Map());
+    }
+    for(const st of book.streets)index(byCity.get(st.cityId),st);
+    return (city,street)=>{
+    if(typeof city!=='string'||typeof street!=='string'||!key(city)||!key(street)||city.length>300||street.length>300||/[\x00-\x1f\x7f]/.test(city+street))return {status:'MALFORMED'};
+    const cities=citiesByName.get(key(city))||[];
+    if(cities.length>1)return {status:'AMBIGUOUS'};
+    if(!cities.length)return {status:'NO_MATCH'};
+    const streets=byCity.get(cities[0].id).get(key(street))||[];
+    if(streets.length>1)return {status:'AMBIGUOUS'};
+    if(!streets.length)return {status:'NO_MATCH'};
+    return {status:key(cities[0].name)===key(city)&&key(streets[0].name)===key(street)?'EXACT':'ALIAS_EXACT',cityId:cities[0].id,streetId:streets[0].id};
+    };
+  }
   function resolve(book,city,street){
     validate(book);
     if(typeof city!=='string'||typeof street!=='string'||!key(city)||!key(street)||city.length>300||street.length>300||/[\x00-\x1f\x7f]/.test(city+street))return {status:'MALFORMED'};
@@ -151,5 +178,5 @@
     }
     return [...groups.values()].filter(g=>g.size>1).map(g=>[...g]);
   }
-  return {empty,validate,copy,add,update,resolve,remember,fromLegacy,projection,importSettings,duplicateCandidates};
+  return {empty,validate,copy,add,update,resolve,indexedResolver,remember,fromLegacy,projection,importSettings,duplicateCandidates};
 });

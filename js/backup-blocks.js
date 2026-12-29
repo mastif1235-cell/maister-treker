@@ -86,9 +86,14 @@
   }
   const mime=/^image\/(?:jpeg|jpg|png|webp|gif|avif|heic|heif)$/i;
   function image(bytes){
-    let s='';
-    for(let p=0;p<bytes.length;p+=16384)s+=String.fromCharCode(...bytes.subarray(p,p+16384));
-    return btoa(s);
+    if(typeof bytes.toBase64==='function')return bytes.toBase64();
+    // A multiple of three prevents internal padding. Keep the temporary
+    // binary string bounded on engines without Uint8Array#toBase64.
+    const parts=[],chunk=12288;
+    for(let p=0;p<bytes.length;p+=chunk){
+      parts.push(btoa(String.fromCharCode.apply(null,bytes.subarray(p,p+chunk))));
+    }
+    return parts.join('');
   }
   async function* encode(data,get){
     const meta=utf.encode(JSON.stringify(data));check(meta.length<=META,'META_LIMIT');

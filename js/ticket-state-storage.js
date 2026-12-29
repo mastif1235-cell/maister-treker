@@ -100,8 +100,13 @@ async function ticketRecoverSnapshot(primary,saved){
     else showPendingTicketsFallbackWarning('⚠️ Аварійні дані відкрито. Копію збережено до успішного запису.');
   }catch(_){pendingTicketsConflict=true;warn();}
 }
-function ticketPersistSnapshot(){
-  const snapshot=ticketCopy(tickets);
+function ticketPersistSnapshot(candidate){
+  // The live array can change during the journal await, even without a save.
+  // Reuse only an identical JSON snapshot. Keep the primary array independent:
+  // degraded recovery can append to the sync baseline.
+  const raw=JSON.stringify(tickets);
+  const snapshot=candidate&&candidate.revision===ticketsRevision&&candidate.raw===raw
+    ? candidate.after.slice() : JSON.parse(raw);
   return ticketsDbPut(snapshot).then(ok=>{
     if(ok)ticketPrimarySnapshot=snapshot;
     return ok;
@@ -189,9 +194,28 @@ function saveTickets(reportId){
   if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn()) return Promise.resolve(false);
   ticketsRevision++;
   const before=syncTicketsSnapshot;
-  const after=JSON.parse(JSON.stringify(tickets));
+  const revision=ticketsRevision,raw=JSON.stringify(tickets),after=JSON.parse(raw);
   const prior = new Map(before.map(t=>[String(t.id),t]));
-  const changed = new Set(after.filter(t=>JSON.stringify(prior.get(String(t.id)))!==JSON.stringify(t))
+  // Compare only JSON-normalized snapshots, preserving key order. Never
+  // infer cleanliness from reportId: another edit may still be uncommitted.
+  function equalJSON(a,b){
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+    if(Array.isArray(a)){
+      if(!Array.isArray(b)||a.length!==b.length)return false;
+      for(let i=0;i<a.length;i++)if(!equalJSON(a[i],b[i]))return false;
+      return true;
+    }
+    if(Array.isArray(b))return false;
+    const left=Object.keys(a),right=Object.keys(b);
+    if(left.length!==right.length)return false;
+    for(let i=0;i<left.length;i++){
+      const k=left[i];
+      if(k!==right[i]||!equalJSON(a[k],b[k]))return false;
+    }
+    return true;
+  }
+  const changed = new Set(after.filter(t=>!equalJSON(prior.get(String(t.id)),t))
     .map(t=>String(t.id)));
   function markUnconfirmed(){
     for(const t of tickets) if(changed.has(String(t.id))) t.localJournalMissing=true;
@@ -215,7 +239,7 @@ function saveTickets(reportId){
       if(row?.head && changed.has(String(t.id))) delete t.localJournalMissing;
     }
     syncTicketsSnapshot=after;
-    return ticketsStorePersistSafely();
+    return ticketsStorePersistSafely({revision,raw,after});
   },error=>{
     markUnconfirmed();
     try{ globalThis.MTSafeError?.reportError?.(error,{scope:'tickets-journal'}); }catch(_reportError){}
@@ -262,9 +286,9 @@ function saveTicketsLocalOnly(){
 /* Єдиний безпечний шлях повного перезапису бази заявок. Якщо останнє читання
    падало (degraded), спершу намагаємось перечитати сховище й об'єднати зміни;
    лише підтверджене читання відкриває запис. Інакше — аварійна копія. */
-function ticketsStorePersistSafely(){
+function ticketsStorePersistSafely(candidate){
   const gateAvailable=(typeof isTicketsStorageDegraded==='function' && typeof ticketsStorageRecoverRead==='function');
-  if(!gateAvailable || !isTicketsStorageDegraded()) return ticketPersistSnapshot();
+  if(!gateAvailable || !isTicketsStorageDegraded()) return ticketPersistSnapshot(candidate);
   // false → викликнач обробить це як звичайну невдачу запису: збереже аварійну
   // копію НЕ тут, а у своєму `.then(ok)`, і не видалить її тим самим одразу.
   return ticketsStorageRecoverRead().then(recovered=> recovered ? ticketPersistSnapshot() : Promise.resolve(false));

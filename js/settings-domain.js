@@ -172,6 +172,10 @@ function bindSettingsScreen(){
   document.getElementById('resumeBackupSyncBtn').addEventListener('click', ()=>mtResumeBackupSync());
   document.getElementById('downloadExternalBackupNowBtn').addEventListener('click', ()=> downloadExternalDailyBackup());
   document.getElementById('openOfflineMapSettingsBtn').addEventListener('click', openOfflineMapSettings);
+  const markerPanel=document.getElementById('mapMarkerPreferencesEditor')?.closest?.('details');
+  markerPanel?.addEventListener('toggle',()=>{
+    if(markerPanel.open)renderMapMarkerPreferences();
+  });
   document.getElementById('mapMarkerPreferencesEditor').addEventListener('click', event=>{
     const button=event.target.closest('[data-marker-category]');if(!button)return;
     const category=button.dataset.markerCategory,prefs=normalizeMapMarkerPreferences(settings.mapMarkerPreferences,settings.mapMarkerPreset),item=prefs[category];if(!item)return;

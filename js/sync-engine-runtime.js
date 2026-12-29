@@ -10,10 +10,12 @@
   function entityPayload(entity,item){return entity==='ticket' ? root.ticketToSyncPayload(item) : root.shiftToSyncPayload(item);}
   class Engine{
     constructor(options){this.core=options.core||root.MTSyncEngineCore;this.storage=options.storage||root.MTSyncJournalStorage;this.transport=options.transport;this.payload=options.payload||entityPayload;this.state={records:{}};this.write=Promise.resolve();this.loop=null;this.online=options.online;this.onChange=options.onChange||function(){};this.retryDelays=options.retryDelays||[2000,5000,15000,30000];this.retryStep=0;this.retryTimer=null;this.retryPolicy=typeof options.retryPolicy==='function'?options.retryPolicy:null;this.concurrency=Math.max(1,Math.min(6,Number(options.concurrency)||1));this.setTimer=options.setTimeout||((fn,delay)=>root.setTimeout(fn,delay));this.clearTimer=options.clearTimeout||(id=>root.clearTimeout(id));}
-    async init(){this.state=await this.storage.load();this.core.assertInvariants(this.state);if(this.online())this.flush();return this;}
-    persistTransition(change,options){
+    async init(){this.recordOrder=null;this.state=await this.storage.load();this.core.assertInvariants(this.state);if(this.online())this.flush();return this;}
+    persistTransition(change,options,preservesKeys=false){
       this.write=this.write.catch(()=>{}).then(async()=>{if(this.restoreBlocked&&!options?.commitRestore)throw Error('RESTORE_IN_PROGRESS');
-        const next=change(this.state);this.core.assertInvariants(next);await this.storage.save(next,options);this.state=next;
+        const next=change(this.state);this.core.assertInvariants(next);await this.storage.save(next,options);
+        if(!preservesKeys)this.recordOrder=null;
+        this.state=next;
         // A UI notification cannot roll back an already committed journal.
         try{this.onChange(this.pendingCount(),options?.confirmed ? Date.now() : undefined);}catch(error){root.MTSafeError?.reportError?.(error,{scope:'sync-notification'});}
         return this.state;});
@@ -37,7 +39,7 @@
         if(!confirmed||head?.requestId!==item.requestId||head.revision!==item.revision||
            state?.revision!==item.revision)throw Error('ACK_MISMATCH');
         return this.core.acknowledge(s,item.entity,item.id,item.revision);
-      },{confirmed});
+      },{confirmed},true);
     }
     pendingCount(){
       let count=0;
@@ -102,7 +104,7 @@
       const settleOne=async item=>{
         const key=keyOf(item);
         if(inFlight.has(key))return;
-        await this.persistTransition(s=>this.core.markAttempted(s,item.entity,item.id));
+        await this.persistTransition(s=>this.core.markAttempted(s,item.entity,item.id),undefined,true);
         if(inFlight.has(key))return;
         // Втрачена відповідь: head уже attempted — минула спроба могла дійти
         // до сервера, але її відповідь не дійшла до клієнта (таймаут/обрив
@@ -185,7 +187,10 @@
           if(inFlight.size<maxParallel&&this.online()){
             // Preserve pending() order but clone only the selected request.
             let head;
-            for(const id of Object.keys(this.state.records).sort()){
+            // Attempts and receipts keep keys but can promote a tail.
+            // Re-read every head in the current state, including earlier IDs.
+            if(!this.recordOrder)this.recordOrder=Object.keys(this.state.records).sort();
+            for(const id of this.recordOrder){
               const record=this.state.records[id];
               if(!record.head || record.conflict) continue;
               const key=keyOf(record.head);

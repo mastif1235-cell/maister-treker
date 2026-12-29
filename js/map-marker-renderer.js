@@ -50,8 +50,22 @@
     for(let y=0;y<d.height;y++)for(let x=0;x<d.width;x++){const x0=Math.floor(x*sampleX),x1=Math.min(base.width,Math.ceil((x+1)*sampleX)),y0=Math.floor(y*sampleY),y1=Math.min(base.height,Math.ceil((y+1)*sampleY));let alpha=0,red=0,green=0,blue=0,count=0;for(let sy=y0;sy<y1;sy++)for(let sx=x0;sx<x1;sx++){const at=(sy*base.width+sx)*4,a=base.data[at+3];alpha+=a;red+=base.data[at]*a;green+=base.data[at+1]*a;blue+=base.data[at+2]*a;count++;}const target=(y*d.width+x)*4;if(alpha){data[target]=Math.round(red/alpha);data[target+1]=Math.round(green/alpha);data[target+2]=Math.round(blue/alpha);}data[target+3]=Math.round(alpha/count);}
     return{width:d.width,height:d.height,data,descriptor:d};
   }
+  // Share only the encoded pixels. Leaflet markers retain independent state.
+  const pngByDocument=new WeakMap();
   function dataUrl(categoryValue,value={},legacyPreset='classic',doc=globalThis.document){
-    if(!doc?.createElement)return'';const image=imageData(categoryValue,value,legacyPreset),canvas=doc.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d');if(!context)return'';const pixels=context.createImageData(image.width,image.height);pixels.data.set(image.data);context.putImageData(pixels,0,0);return canvas.toDataURL('image/png');
+    if(!doc?.createElement)return'';
+    const root=doc.documentElement;
+    const key=JSON.stringify([descriptor(categoryValue,value,legacyPreset),
+      root?.dataset?.theme,root?.dataset?.holiday,doc.defaultView?.devicePixelRatio||1,4]);
+    let cache=pngByDocument.get(doc);
+    if(!cache){cache=new Map();pngByDocument.set(doc,cache);}
+    if(cache.has(key))return cache.get(key);
+    const image=imageData(categoryValue,value,legacyPreset),canvas=doc.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d');if(!context)return'';const pixels=context.createImageData(image.width,image.height);pixels.data.set(image.data);context.putImageData(pixels,0,0);const png=canvas.toDataURL('image/png');
+    if(png&&png!=='data:,'){
+      if(cache.size>=96)cache.delete(cache.keys().next().value);
+      cache.set(key,png);
+    }
+    return png;
   }
   return{CATEGORIES,SHAPES,SIZES,GPS_SIZES,preference,descriptor,imageData,dataUrl};
 });

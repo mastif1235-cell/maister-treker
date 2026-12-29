@@ -232,6 +232,24 @@ function showTicketConflictResolution(id){
   });
 }
 
+// Scope numbers to one render. A filtered list still uses the complete day.
+function mtDailyNumbers(visible,sortedDay){
+  const numbers=new Map(),days=new Map();
+  const day=t=>parseDateStrict(t.date).getTime();
+  for(const t of visible){
+    const stamp=day(t);
+    if(Number.isFinite(stamp)&&!days.has(stamp))days.set(stamp,[]);
+  }
+  if(sortedDay&&sortedDay.length)days.set(day(sortedDay[0]),sortedDay);
+  else for(const t of tickets)days.get(day(t))?.push(t);
+  for(const [stamp,rows] of days){
+    if(!sortedDay)rows.sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+    const ids=new Map();
+    rows.forEach((t,i)=>{if(!ids.has(String(t.id)))ids.set(String(t.id),i+1);});
+    numbers.set(stamp,ids);
+  }
+  return t=>numbers.get(day(t))?.get(String(t.id))??null;
+}
 function renderMainTicketList(){
   const listEl = document.getElementById('ticketList');
   MTTicketCompactView.updateModeButton(document.getElementById('ticketViewModeBtn'));
@@ -281,7 +299,12 @@ function renderMainTicketList(){
   }
 
   const visible = list.slice(0, ticketListRenderLimit);
-  let html = visible.map(t=>MTTicketCompactView.renderItem(t,renderTicketCard)).join('');
+  let numberFor;
+  const fullCard=(t,opts)=>{
+    if(!numberFor)numberFor=mtDailyNumbers(visible,!q&&!activeFilterTags.size?list:null);
+    return renderTicketCard(t,{...opts,dailyNumber:numberFor(t)});
+  };
+  let html = visible.map(t=>MTTicketCompactView.renderItem(t,fullCard)).join('');
   if(list.length > visible.length){
     const remaining = list.length - visible.length;
     html += buildShowMoreTicketsButton(remaining);

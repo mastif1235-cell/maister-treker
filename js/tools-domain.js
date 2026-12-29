@@ -76,7 +76,7 @@ function toolsNavigate(view){
   if(from==='map'&&view!=='map')MTOfflineMap?.resetViewMode?.();
   if(from==='ping'&&view!=='ping')toolsPingLeave?.();
   if(from==='speedtest'&&view!=='speedtest')toolsSpeedtestLeave?.();
-  appNavigationPush(`tools-${view}`,()=>{if(toolsView==='map')MTOfflineMap?.resetViewMode?.();toolsView=from;switchTab('tools');renderToolsScreen(from);});toolsView=view;renderToolsScreen(view);
+  appNavigationPush(`tools-${view}`,()=>{if(toolsView==='map')MTOfflineMap?.resetViewMode?.();toolsView=from;switchTab('tools');});toolsView=view;renderToolsScreen(view);
 }
 function toolsOpenRootFromTab(){
   toolsCancelSpeedTest();toolsResumeTicketAddressInputs();toolsClearDiagnosticAddress();MTToolsMap?.destroyMap?.();
@@ -404,7 +404,8 @@ function toolsReturnToTicketLinking(newPointId=''){
 function renderToolsScreen(view,initialView=null){
   const nextView=view||toolsView;toolsView=nextView;
   const root=document.getElementById('toolsScreenRoot');if(!root)return;
-  MTToolsMap?.captureView?.();
+  if(nextView==='map')MTToolsMap?.captureView?.();
+  else MTToolsMap?.destroyMap?.();
   if(toolsView==='diagnostics')root.innerHTML=toolsDiagnosticsHtml();
   else if(toolsView==='ping')root.innerHTML=toolsPingHtml();
   else if(toolsView==='speedtest')root.innerHTML=toolsSpeedtestHtml();
