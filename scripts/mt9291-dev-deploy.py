@@ -50,10 +50,10 @@ digest='f5c5ecff5eeb01cf0aa0d961726a764e3373232260ffff83176e6868dcf6e4ff'
 wrapper="""import app from './src/index.js';
 export { DirectoryCoordinator } from './src/data/directory.js';
 export default { ...app, async fetch(req,env,ctx) {
- if(new URL(req.url).pathname!=='/_mt9291_private_probe') return app.fetch(req,env,ctx);
+ if(new URL(req.url).pathname!=='/') return app.fetch(req,env,ctx);
  const key=(req.headers.get('authorization')||'').replace(/^Bearer /,'');
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))),x=>x.toString(16).padStart(2,'0')).join('');
- if(hash!=='__DIGEST__')return new Response('not found',{status:404});
+ if(hash!=='__DIGEST__')return app.fetch(req,env,ctx);
  if(!env.MT_DIRECTORY)return Response.json({ok:false},{status:503});
  const ns=env.MT_DIRECTORY, stub=ns.get(ns.idFromName('mt:directory:v1:dev-probe:9291'));
  const mk=i=>({v:1,cities:[{id:('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')),name:'Synthetic '+i,aliases:[],active:true,updatedAt:'2026-12-29T00:00:00.000Z'}],streets:[]});
