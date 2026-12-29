@@ -45,29 +45,6 @@ print("Existing binding count:",len(bindings))
 kv=[x for x in before["bindings"] if x["name"]=="MT_SNAPSHOT_KV" and x["type"]=="kv_namespace"]
 if len(kv)!=1 or kv[0].get("namespace_id")!=KV_ID or ('MT_DIRECTORY','durable_object_namespace') not in bindings:
     raise RuntimeError("Unexpected dev namespace or existing migration; stopped")
-# Random test-only authorization; not persisted, printed, or stored in git.
-digest='f5c5ecff5eeb01cf0aa0d961726a764e3373232260ffff83176e6868dcf6e4ff'
-wrapper="""import app from './src/index.js';
-export { DirectoryCoordinator } from './src/data/directory.js';
-export default { ...app, async fetch(req,env,ctx) {
- if(new URL(req.url).pathname!=='/') return app.fetch(req,env,ctx);
- const key=(req.headers.get('authorization')||'').replace(/^Bearer /,'');
- const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))),x=>x.toString(16).padStart(2,'0')).join('');
- if(hash!=='__DIGEST__')return app.fetch(req,env,ctx);
- if(!env.MT_DIRECTORY)return Response.json({ok:false},{status:503});
- const ns=env.MT_DIRECTORY, stub=ns.get(ns.idFromName('mt:directory:v1:dev-probe:9291'));
- const mk=i=>({v:1,cities:[{id:('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')),name:'Synthetic '+i,aliases:[],active:true,updatedAt:'2026-12-29T00:00:00.000Z'}],streets:[]});
- const writes=await Promise.all(Array.from({length:12},(_,i)=>stub.fetch('https://directory.internal/book',{method:'POST',body:JSON.stringify(mk(i))}).then(r=>r.json())));
- const read=await stub.fetch('https://directory.internal/book').then(r=>r.json());
- const ids=new Set((read.data?.cities||[]).map(x=>x.id));
- const ok=writes.every(x=>x.ok===true)&&Array.from({length:12},(_,i)=>ids.has(('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')))).every(Boolean);
- return Response.json({ok,successCount:writes.filter(x=>x.ok).length,stored:Array.from({length:12},(_,i)=>ids.has(('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')))).filter(Boolean).length}, {status:ok?200:500});
-}};
-""".replace("__DIGEST__",digest)
-entry=pathlib.Path("mcp/.mt9291-probe.mjs");entry.write_text(wrapper)
-try:
-    subprocess.run(["npx","--yes","esbuild@0.25.12",entry.name,"--bundle","--format=esm","--platform=browser","--target=es2022","--external:cloudflare:*","--external:node:*","--outfile=/tmp/mt9291-probe.mjs"],cwd="mcp",check=True)
-finally: entry.unlink(missing_ok=True)
-upload(before,"/tmp/mt9291-probe.mjs",False)
-if names(settings())!=bindings: raise RuntimeError("Binding mismatch")
-print("Private dev probe deployed, binding inventory unchanged; verify from signed-in dashboard, then remove probe.")
+upload(before,"/tmp/mt9291-final.mjs",False)
+if names(settings())!=bindings: raise RuntimeError("Binding mismatch after removal")
+print("Dev candidate deployed; temporary probe removed")
