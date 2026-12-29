@@ -43,11 +43,14 @@ before=settings()
 bindings=names(before)
 print("Existing binding count:",len(bindings))
 kv=[x for x in before["bindings"] if x["name"]=="MT_SNAPSHOT_KV" and x["type"]=="kv_namespace"]
-if len(kv)!=1 or kv[0].get("namespace_id")!=KV_ID or any(n=="MT_DIRECTORY" for n,t in bindings):
+if len(kv)!=1 or kv[0].get("namespace_id")!=KV_ID or ('MT_DIRECTORY','durable_object_namespace') not in bindings:
     raise RuntimeError("Unexpected production namespace or existing migration; stopped")
 # This version blocks live directory writes until the verified baseline has seeded SQLite.
 wrapper="""import app from './src/index.js';
-export {DirectoryCoordinator} from './src/data/directory.js';
+import {DirectoryCoordinator as CandidateDirectoryCoordinator} from './src/data/directory.js';
+export class DirectoryCoordinator extends CandidateDirectoryCoordinator {
+ async fetch(req){if(new URL(req.url).pathname!=='/diagnostic')return super.fetch(req);const d={legacyBound:!!this.legacy,parts:null,legacyRead:false,legacyMatches:false};try{const p=await this.storage.get('parts');d.parts=p===undefined?'undefined':p===null?'null':typeof p==='number'?p:'unexpected';}catch{d.storageReadFailed=true}try{const v=await this.legacy?.get('mt:directory:v1');d.legacyRead=typeof v==='string';d.legacyMatches=d.legacyRead&&await hash(v)===EXPECT;}catch{d.legacyReadFailed=true}return Response.json(d)}
+}
 import {coordinatedDirectory,sanitizeDirectory} from './src/data/directory.js';
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
 const EXPECT='386ec148fe398ccd447ad516fffcfc85665426c6425160ad51e1df2af55cb4c5';
@@ -69,7 +72,11 @@ export default {...app,async fetch(req,env,ctx){
  if(!sanitized.ok||sanitized.dropped!==0||canonical(sanitized.data)!==canonical(data))return stop('INVALID_BASELINE');
  const dir=coordinatedDirectory(env);
  const before=await dir.get();
- if(!before.available||canonical(before.data)!==canonical(data))return stop('PRESEED_MISMATCH');
+ if(!before.available||canonical(before.data)!==canonical(data)){
+  const d={ok:false,code:'PRESEED_MISMATCH',beforeAvailable:!!before.available,beforeCode:before.code||before.reason||null,cities:before.data?.cities?.length??null,streets:before.data?.streets?.length??null,bindingPresent:!!env.MT_DIRECTORY};
+  try{const stub=env.MT_DIRECTORY.get(env.MT_DIRECTORY.idFromName('mt:directory:v1'));const resp=await stub.fetch('https://directory.internal/diagnostic');d.diagnosticStatus=resp.status; if(resp.ok)d.diagnostic=await resp.json()}catch(e){d.stubErrorName=e?.name||'Error';d.stubErrorClass=/not found|unknown|not registered/i.test(e?.message||'')?'missing':/not a function/i.test(e?.message||'')?'type':/binding|namespace/i.test(e?.message||'')?'binding':'other'}
+  return Response.json(d,{status:409,headers:{'Cache-Control':'no-store'}})
+ }
  const receipt=await dir.put(payload);
  if(!receipt.ok||receipt.contract!==2||receipt.cities!==42||receipt.streets!==279)return stop('WRONG_RECEIPT');
  const after=await dir.get();
@@ -82,7 +89,7 @@ export default {...app,async fetch(req,env,ctx){
 entry=pathlib.Path("mcp/.mt9291-probe.mjs");entry.write_text(wrapper)
 try: subprocess.run(["npx","--yes","esbuild@0.25.12",entry.name,"--bundle","--format=esm","--platform=browser","--target=es2022","--external:cloudflare:*","--external:node:*","--outfile=/tmp/mt9291-probe.mjs"],cwd="mcp",check=True)
 finally: entry.unlink(missing_ok=True)
-upload(before,"/tmp/mt9291-probe.mjs",True)
-expect=bindings|{("MT_DIRECTORY","durable_object_namespace")}
+upload(before,"/tmp/mt9291-probe.mjs",False)
+expect=bindings
 if names(settings())!=expect: raise RuntimeError("Bindings mismatch after migration; blocked")
-print("Production class created, old bindings preserved, directory writes paused. Await dashboard seed verification.")
+print("Production read-only diagnostic version; all bindings preserved; writes remain paused.")
