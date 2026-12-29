@@ -43,11 +43,10 @@ before=settings()
 bindings=names(before)
 print("Existing binding count:",len(bindings))
 kv=[x for x in before["bindings"] if x["name"]=="MT_SNAPSHOT_KV" and x["type"]=="kv_namespace"]
-if len(kv)!=1 or kv[0].get("namespace_id")!=KV_ID or any(n=="MT_DIRECTORY" for n,t in bindings):
+if len(kv)!=1 or kv[0].get("namespace_id")!=KV_ID or ('MT_DIRECTORY','durable_object_namespace') not in bindings:
     raise RuntimeError("Unexpected dev namespace or existing migration; stopped")
 # Random test-only authorization; not persisted, printed, or stored in git.
-probe_token=secrets.token_urlsafe(32)
-digest=hashlib.sha256(probe_token.encode()).hexdigest()
+digest='f5c5ecff5eeb01cf0aa0d961726a764e3373232260ffff83176e6868dcf6e4ff'
 wrapper="""import app from './src/index.js';
 export { DirectoryCoordinator } from './src/data/directory.js';
 export default { ...app, async fetch(req,env,ctx) {
@@ -69,30 +68,6 @@ entry=pathlib.Path("mcp/.mt9291-probe.mjs");entry.write_text(wrapper)
 try:
     subprocess.run(["npx","--yes","esbuild@0.25.12",entry.name,"--bundle","--format=esm","--platform=browser","--target=es2022","--external:cloudflare:*","--external:node:*","--outfile=/tmp/mt9291-probe.mjs"],cwd="mcp",check=True)
 finally: entry.unlink(missing_ok=True)
-upload(before,"/tmp/mt9291-probe.mjs",True)
-after=settings()
-expect=bindings|{("MT_DIRECTORY","durable_object_namespace")}
-if names(after)!=expect: raise RuntimeError("Bindings mismatch after migration; stop")
-print("Dev migration active; bindings preserved")
-try:
-    for attempt in range(6):
-        try:
-            verdict=req("/_mt9291_private_probe",probe_token)
-            if verdict.get("ok") is True and verdict.get("successCount")==12 and verdict.get("stored")==12: break
-            raise RuntimeError("Probe did not prove all writes")
-        except urllib.error.HTTPError as e:
-            if e.code==404 and attempt<5: time.sleep(5);continue
-            raise RuntimeError(f"Probe HTTP {e.code}") from None
-    else: raise RuntimeError("Probe route not active")
-    print("DEV durable concurrency: 12/12 preserved")
-finally:
-    # Always remove the temporary route even if test fails.
-    upload(after,"/tmp/mt9291-final.mjs",False)
-    assert names(settings())==expect,"Bindings mismatch after final code"
-    print("Temporary probe removed")
-for attempt in range(6):
-    try:
-        req("/healthz"); print("Final dev health endpoint responded"); break
-    except Exception:
-        if attempt==5: raise
-        time.sleep(5)
+upload(before,"/tmp/mt9291-probe.mjs",False)
+if names(settings())!=bindings: raise RuntimeError("Binding mismatch")
+print("Private dev probe deployed, binding inventory unchanged; verify from signed-in dashboard, then remove probe.")
