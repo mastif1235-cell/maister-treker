@@ -1,0 +1,24 @@
+name: MT 9291 MCP controlled production migration
+on:
+  push:
+    branches: [deploy/mcp-9291-prod]
+permissions:
+  contents: read
+jobs:
+  test-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build exact candidate and test code
+        working-directory: mcp
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test test/unit/directory.test.js test/integration/stage2d-directory.test.js test/integration/stage2d-followup-polish.test.js
+          npx --yes esbuild@0.25.12 src/index.js --bundle --format=esm --platform=browser --target=es2022 --external:cloudflare:* --external:node:* --outfile=/tmp/mt9291-final.mjs
+      - name: Deploy closed-write migration worker
+        env:
+          CF_DEPLOY_TOKEN: ${{ secrets.MT9291_PROD_DEPLOY_TEMP_20261229 }}
+        run: python3 scripts/mt9291-prod-deploy.py
