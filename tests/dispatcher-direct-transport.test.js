@@ -33,7 +33,7 @@ function loadClient(){
     const send=api.createDirectSend({
       settings:()=>({dispatcherHmacSecret:SECRET}),
       now:()=>1791244800000,
-      fetch:async(url,options)=>{captured={url,options};return {json:async()=>({ok:true,inserted:1,updated:0,unchanged:0,deleted:0,rejected:0,errors:0})};}
+      fetch:async(url,options)=>{captured={url,options};return {ok:true,json:async()=>({ok:true,inserted:1,updated:0,unchanged:0,deleted:0,rejected:0,errors:0})};}
     });
     const request={action:'report_sync_all',tickets:[{ticket_id:'t1',source_version:5}],deletes:[],request_id:'request-direct-001',rebuild:false};
     const result=await send(ENDPOINT,request);
@@ -68,14 +68,14 @@ function loadClient(){
   {
     const send=api.createDirectSend({settings:()=>({dispatcherHmacSecret:SECRET}),fetch:async()=>{throw new TypeError('Failed to fetch');}});
     await assert.rejects(()=>send(ENDPOINT,{action:'report_status',request_id:'request-direct-004'}),/REPORT_CONNECTION_RESET/);
-    const send2=api.createDirectSend({settings:()=>({dispatcherHmacSecret:SECRET}),fetch:async()=>({json:async()=>{throw new SyntaxError('bad json');}})});
+    const send2=api.createDirectSend({settings:()=>({dispatcherHmacSecret:SECRET}),fetch:async()=>({ok:true,json:async()=>{throw new SyntaxError('bad json');}})});
     await assert.rejects(()=>send2(ENDPOINT,{action:'report_status',request_id:'request-direct-005'}),/REPORT_CONNECTION_RESET/);
     count++;
   }
 
   // 4. Server denials pass through as structured results for the ACK path.
   {
-    const send=api.createDirectSend({settings:()=>({dispatcherHmacSecret:SECRET}),fetch:async()=>({json:async()=>({ok:false,code:'AUTH_FAILED'})})});
+    const send=api.createDirectSend({settings:()=>({dispatcherHmacSecret:SECRET}),fetch:async()=>({ok:true,json:async()=>({ok:false,code:'AUTH_FAILED'})})});
     assert.deepEqual(await send(ENDPOINT,{action:'report_status',request_id:'request-direct-006'}),{ok:false,code:'AUTH_FAILED'});
     count++;
   }

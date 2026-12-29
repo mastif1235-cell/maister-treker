@@ -43,7 +43,7 @@ const enqueueEdit=(state,id,content)=>core.enqueue(state,{entity:'ticket',id,pay
   const engine=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>true,setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},clearTimeout:()=>{},transport:{send:async item=>{
     calls.push(`${item.id}:${item.revision}`);
     if(item.id==='A')return{ok:false,result:{status:'error',code:'CONFLICT',state:{revision:2,tombstone:false,fingerprint:'server'}}};
-    return{ok:true,state:{revision:item.revision,tombstone:false}};
+    return{ok:true,confirmed:true,state:{revision:item.revision,tombstone:false}};
   }}});
   await engine.init();await engine.loop;
   assert.deepEqual(calls,['A:2','B:2'],'conflict does not block another entity');
@@ -52,7 +52,7 @@ const enqueueEdit=(state,id,content)=>core.enqueue(state,{entity:'ticket',id,pay
   assert.equal(engine.conflictFor('ticket','A').code,'CONFLICT','conflict is durable journal state');
 
   let reloadCalls=0;
-  const restarted=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>true,setTimeout:()=>{throw new Error('conflict must not schedule retry');},clearTimeout:()=>{},transport:{send:async()=>{reloadCalls++;return{ok:true,state:{revision:2,tombstone:false}};}}});
+  const restarted=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>true,setTimeout:()=>{throw new Error('conflict must not schedule retry');},clearTimeout:()=>{},transport:{send:async()=>{reloadCalls++;return{ok:true,confirmed:true,state:{revision:2,tombstone:false}};}}});
   await restarted.init();await restarted.loop;
   assert.equal(reloadCalls,0,'reload does not resend a parked conflict');
   assert.equal(restarted.conflictFor('ticket','A').server.revision,2,'reload preserves server conflict state');
@@ -64,7 +64,7 @@ const enqueueEdit=(state,id,content)=>core.enqueue(state,{entity:'ticket',id,pay
   localState=enqueueEdit(localState,'L','local-choice');
   localState=core.markConflict(localState,'ticket','L',{revision:2,tombstone:false,fingerprint:'server'});
   const localDb=storage(localState),localCalls=[];
-  const localEngine=new Engine({core,storage:localDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async item=>{localCalls.push({action:item.action,revision:item.revision,body:item.body});return{ok:true,state:{revision:item.revision,tombstone:false}};}}});
+  const localEngine=new Engine({core,storage:localDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async item=>{localCalls.push({action:item.action,revision:item.revision,body:item.body});return{ok:true,confirmed:true,state:{revision:item.revision,tombstone:false}};}}});
   await localEngine.init();await localEngine.keepLocalConflict('ticket','L',{revision:2,tombstone:false},payload('L','local-choice'));
   assert.equal(localCalls.length,1,'keep-local performs one explicit replacement mutation');
   assert.equal(localCalls[0].revision,3,'keep-local uses current server revision plus one');

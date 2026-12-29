@@ -32,7 +32,7 @@ function harness(opts={}){
     dto:async(t,v)=>({ticket_id:t.id,source_version:v}),
     now:()=>++clock,requestId:()=>crypto.randomUUID(),online:()=>true,
     setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout:()=>{},
-    send:opts.send||(async(_u,r)=>{calls.push(r);return {ok:true,inserted:r.tickets.length,updated:0,unchanged:0,deleted:r.deletes.length,rejected:0,errors:0};}),
+    send:opts.send||(async(_u,r)=>{calls.push(r);return {ok:true,items:require("./helpers/report-ack.cjs")(r),inserted:r.tickets.length,updated:0,unchanged:0,deleted:r.deletes.length,rejected:0,errors:0};}),
     storeReady:opts.storeReady
   };
   const q=client.createOutbox(deps);
@@ -65,7 +65,7 @@ function harness(opts={}){
     assert.equal(meta.operations[0].id,'t-conn');
     assert.equal(meta.operations[0].attempts,0,'consent failures do not burn attempts');
     assert.equal(h.q.status().connectionRequired,true);
-    h.deps.send=async(_u,r)=>{h.calls.push(r);return {ok:true,inserted:r.tickets.length,updated:0,unchanged:0,deleted:r.deletes.length,rejected:0,errors:0};};
+    h.deps.send=async(_u,r)=>{h.calls.push(r);return {ok:true,items:require("./helpers/report-ack.cjs")(r),inserted:r.tickets.length,updated:0,unchanged:0,deleted:r.deletes.length,rejected:0,errors:0};};
     h.q.connectionReady();
     await h.q.flush();
     assert.equal(h.q.status().pending,0,'pending op sends after the connection returns');

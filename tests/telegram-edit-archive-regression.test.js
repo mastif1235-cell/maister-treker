@@ -183,6 +183,9 @@ const SINGLE_SET={sep:1,text:1,'photo:1':1,'photo:2':1,json:1};
     assert.ok(mv&&[mv.tgSepMsgId,mv.tgTextMsgId].join()==='11,12'&&JSON.stringify([...(mv.tgPhotoMsgIds||[])].sort())==='[13,14]'&&mv.tgJsonMsgId===15,'E3: the TRUE old block is durably snapshotted (survives the reload, deleted only after success)');
     const restored=JSON.parse(JSON.stringify(persisted));
     const w2=makeWorld({ticket:restored,live,startId:1000}); // reload: новий контекст, та сама група
+    assert.equal(restored.tgBackupAmbiguous,true,'killed during POST: outcome unknown');
+    assert.equal(await w2.context.backupTicketToTelegramNow(restored),false,'restart cannot replay an unknown delivery');
+    restored.tgBackupAmbiguous=false; // user verified the chat and explicitly allowed retry
     assert.equal(await w2.context.backupTicketToTelegramNow(restored),true,'E3: first post-reload attempt succeeds');
     assert.deepEqual(summarize(live),SINGLE_SET,'E3: reload converges to a single set — no photo ×2, no double block');
     assert.ok(!live.has(11)&&!live.has(12)&&!live.has(13)&&!live.has(14)&&!live.has(15),'E3: old block removed after the moved block was confirmed');

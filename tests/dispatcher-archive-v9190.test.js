@@ -5,7 +5,7 @@ const source=fs.readFileSync('js/dispatcher-report-client.js','utf8'),c={globalT
 function harness(items){
   let clock=Date.now(),raw=null,calls=[],stored=new Map();
   const settings={dispatcherReportEndpoint:'https://script.google.com/macros/s/test/exec',dispatcherReportEnabled:true};
-  const deps={storage:{getItem:()=>raw,setItem:(_k,v)=>raw=v},settings:()=>settings,tickets:()=>items,ticket:id=>items.find(t=>t.id===id),dto:async(t,v)=>({ticket_id:t.id,source_version:v,text:t.text||''}),now:()=>++clock,requestId:()=>crypto.randomUUID(),online:()=>true,setTimeout:()=>1,clearTimeout:()=>{},send:async(_url,r)=>{calls.push(r);for(const t of r.tickets)stored.set(t.ticket_id,t);for(const t of r.deletes)stored.delete(t.ticket_id);return {ok:true,inserted:r.tickets.length,updated:0,unchanged:0,deleted:r.deletes.length,rejected:0,errors:0};}};
+  const deps={storage:{getItem:()=>raw,setItem:(_k,v)=>raw=v},settings:()=>settings,tickets:()=>items,ticket:id=>items.find(t=>t.id===id),dto:async(t,v)=>({ticket_id:t.id,source_version:v,text:t.text||''}),now:()=>++clock,requestId:()=>crypto.randomUUID(),online:()=>true,setTimeout:()=>1,clearTimeout:()=>{},send:async(_url,r)=>{calls.push(r);for(const t of r.tickets)stored.set(t.ticket_id,t);for(const t of r.deletes)stored.delete(t.ticket_id);return {ok:true,items:require("./helpers/report-ack.cjs")(r),inserted:r.tickets.length,updated:0,unchanged:0,deleted:r.deletes.length,rejected:0,errors:0};}};
   return {deps,q:c.globalThis.MTDispatcherReportClient.createOutbox(deps),calls,stored,raw:()=>raw};
 }
 (async()=>{

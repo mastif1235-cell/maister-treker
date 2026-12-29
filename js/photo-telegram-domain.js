@@ -209,13 +209,16 @@ async function forceRetryTelegramBackup(id){
 async function sendToTelegramChat(chatId, text, photoKey, tgFileId){
   const token = (settings.tgBotToken||'').trim();
   if(!token || !chatId) return {ok:false, reason:'не налаштовано токен/chat_id'};
+  if(String(text||'').length>4096)return {ok:false,rejected:true,reason:'Текст перевищує 4096 символів. Скопіюйте повний звіт.'};
   try{
     const msgRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({chat_id: chatId, text: (text||'').slice(0,4000)})
+      signal:globalThis.AbortSignal?.timeout?.(30000),body:JSON.stringify({chat_id:chatId,text:String(text||'')})
     });
     const msgData = await msgRes.json();
-    if(!msgData.ok) return {ok:false, rejected:msgData.ok===false, reason: msgData.description || 'sendMessage failed'};
+    if(!msgRes.ok||msgData.ok!==true||!Number.isSafeInteger(msgData.result?.message_id)||msgData.result.message_id<1||
+       String(msgData.result?.chat?.id)!==String(chatId).trim())
+      return {ok:false,rejected:msgData.ok===false&&msgRes.status<500, reason: msgData.description || 'sendMessage failed'};
     if(photoKey){
       const photoData = await resolvePhotoAsync(photoKey, tgFileId);
       if(photoData){
@@ -257,27 +260,50 @@ function dispatcherTicketText(text){
   // share-domain loads before this script. Fail closed if that contract breaks.
   return typeof dispatcherForwardText==='function' ? dispatcherForwardText(text) : '';
 }
+const mtForwardBusy=new Map(),mtForwardMemory=new Map();
+async function mtForwardOne(id,chat,text){
+  const raw=JSON.stringify([id,chat,text]);
+  if(mtForwardBusy.has(raw))return mtForwardBusy.get(raw);
+  const task=(async()=>{
+    const durable=!!globalThis.crypto?.subtle&&typeof TextEncoder!=='undefined'&&typeof localStorage!=='undefined';
+    const key=durable?'mtForward:'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join(''):raw;
+    const previous=durable?localStorage.getItem(key):mtForwardMemory.get(key);
+    if(previous==='sent')return {ok:true,previous:true};
+    if(previous==='unknown'){
+      if(typeof openConfirmModal!=='function'||!await openConfirmModal({title:'Перевірте Telegram',message:'Попередню доставку не підтверджено. Повторити лише якщо повідомлення відсутнє?',confirmLabel:'Повторити',danger:true}))
+        return {ok:false,reason:'Доставка невідома'};
+    }
+    const save=value=>{
+      if(durable){if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);}
+      else if(value)mtForwardMemory.set(key,value);else mtForwardMemory.delete(key);
+    };
+    save('unknown');
+    const result=await sendToTelegramChat(chat,text,null,null);
+    if(result.ok)save('sent');
+    else if(result.rejected)save(null);
+    return result;
+  })().catch(()=>({ok:false,reason:'Перевірте сховище й чат'}));
+  mtForwardBusy.set(raw,task);
+  try{return await task;}finally{mtForwardBusy.delete(raw);}
+}
+async function mtForward(id,chatIds,text){
+  if(!text||text.length>4096){showToast(text?'Текст завеликий для Telegram. Скопіюйте повний текст.':'Немає що надсилати');return;}
+  const ids=[...new Set(chatIds.map(x=>String(x).trim()))].filter(Boolean);
+  if(!ids.length){showToast('Перевірте отримувачів');return;}
+  showToast('Надсилаю диспетчеру…');
+  const results=await Promise.all(ids.map(chat=>mtForwardOne(id,chat,text)));
+  const count=results.filter(r=>r.ok).length;
+  showToast(count===ids.length?(results.every(r=>r.previous)?'Цей текст уже надіслано.':'✅ Надіслано диспетчеру!'):
+    `Надіслано ${count} з ${ids.length}. ${results.find(r=>!r.ok)?.reason||''}`);
+}
 async function sendTicketToDispatcher(id,restore=null){
-  const t = tickets.find(x=>String(x.id)===String(id)); if(!t) return;
-  chooseDispatcherAndSend(async (chatIds)=>{
-    showToast('Надсилаю диспетчеру…');
-    // NEW: диспетчеру шлемо лише текст, без фото — воно й так є в бекап-групі
-    const results = await Promise.all(chatIds.map(id2 => sendToTelegramChat(id2, dispatcherTicketText(t.content), null, null)));
-    const okCount = results.filter(r=>r.ok).length;
-    showToast(okCount===chatIds.length ? '✅ Надіслано диспетчеру!' : `Надіслано ${okCount} з ${chatIds.length}: ${results.find(r=>!r.ok)?.reason||''}`);
-  },restore);
+  const t=tickets.find(x=>String(x.id)===String(id));if(!t)return;
+  return chooseDispatcherAndSend(chatIds=>mtForward(String(id),chatIds,dispatcherTicketText(t.content)),restore);
 }
 async function sendCurrentTicketToDispatcher(){
-  // працює навіть якщо заявку ще не збережено — рахуємо текст прямо з форми
   syncFormToState();
   const text = dispatcherTicketText(getCurrentTicketText());
-  if(!text){ showToast('Немає що надсилати — заповніть заявку'); return; }
-  chooseDispatcherAndSend(async (chatIds)=>{
-    showToast('Надсилаю диспетчеру…');
-    const results = await Promise.all(chatIds.map(id2 => sendToTelegramChat(id2, text, null, null)));
-    const okCount = results.filter(r=>r.ok).length;
-    showToast(okCount===chatIds.length ? '✅ Надіслано диспетчеру!' : `Надіслано ${okCount} з ${chatIds.length}: ${results.find(r=>!r.ok)?.reason||''}`);
-  });
+  return chooseDispatcherAndSend(chatIds=>mtForward(String((typeof calcState!=='undefined'&&calcState?.id)||'draft'),chatIds,text));
 }
 
 /* ---- Резервне копіювання заявок у закриту Telegram-групу ----
@@ -359,17 +385,18 @@ async function fetchWithRetry(url, opts, retries=1){
     // sendPhoto/sendMessage/sendDocument, відповідь може загубитися в дорозі:
     // без прапорця ambiguous такий обрив призводив би до другого альбому поруч
     // зі старим після ручного повтору.
-    if(/\/send(?:Message|Photo|Document|MediaGroup)(?:\?|$)/i.test(url)){e.telegramAmbiguous=navigator.onLine!==false;throw e;}
+    if(/\/send(?:Message|Photo|Document|MediaGroup)(?:\?|$)/i.test(url)){e.telegramAmbiguous=true;throw e;}
     if(retries<=0) throw e;
     await new Promise(r=>setTimeout(r, 800));
     return fetchWithRetry(url, opts, retries-1);
   } finally { clearTimeout(timeoutId); }
 }
 async function editTelegramTextMessage(chatId,messageId,text){
+  if(String(text||'').length>4096)return {ok:false,reason:'Текст завеликий для Telegram'};
   const token=(settings.tgBotToken||'').trim();
   if(!token||!chatId||!messageId)return{ok:false,reason:'не налаштовано Telegram reference'};
   try{
-    const response=await fetch(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:Number(messageId),text:String(text||'').slice(0,4000)})});
+    const response=await fetch(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:Number(messageId),text:String(text||'')})});
     const data=await response.json();
     if(data.ok||/message is not modified/i.test(String(data.description||'')))return{ok:true,chatId:String(chatId),messageId:Number(messageId)};
     return{ok:false,reason:data.description||'editMessageText failed'};
@@ -382,7 +409,8 @@ async function sendTelegramPhotoMessage(chatId,photoKey,caption=''){
     const photoData=await resolvePhotoAsync(photoKey,null);if(!photoData)return{ok:false,reason:'локальне фото недоступне'};
     const blob=await photoSourceToBlob(photoData),form=new FormData();
     form.append('chat_id',String(chatId));form.append('photo',blob,'network-point.jpg');
-    if(caption)form.append('caption',String(caption).slice(0,1000));
+    if(String(caption||'').length>1024)return {ok:false,reason:'Підпис задовгий для Telegram'};
+    if(caption)form.append('caption',String(caption));
     const response=await fetch(`https://api.telegram.org/bot${token}/sendPhoto`,{method:'POST',body:form}),data=await response.json();
     if(!data.ok)return{ok:false,reason:data.description||'sendPhoto failed'};
     return{ok:true,chatId:String(chatId),messageId:Number(data.result?.message_id)||0};
@@ -398,16 +426,42 @@ async function deleteTelegramMessageById(chatId,messageId){
 }
 function telegramRetryAfterMs(response, data){
   const jsonSeconds=Number(data && data.parameters && data.parameters.retry_after);
-  const headerSeconds=Number(response && response.headers && response.headers.get && response.headers.get('Retry-After'));
-  const seconds=Number.isFinite(jsonSeconds)&&jsonSeconds>0 ? jsonSeconds : headerSeconds;
-  return Math.min(60000, Math.max(1000, (Number.isFinite(seconds)&&seconds>0 ? seconds : 2) * 1000));
+  const header=response?.headers?.get?.('Retry-After');
+  const headerSeconds=Number.isFinite(Number(header))?Number(header):(Date.parse(header)-Date.now())/1000;
+  const seconds=Number.isFinite(jsonSeconds)&&jsonSeconds>0?jsonSeconds:headerSeconds;
+  return Math.max(1000,(Number.isFinite(seconds)&&seconds>0?seconds:2)*1000,Number.isFinite(headerSeconds)?headerSeconds*1000:0);
 }
 async function telegramBackupFetchJson(url, opts, ticket, rateRetries=2){
+  const create=/\/send(?:Message|Photo|Document|MediaGroup)(?:\?|$)/i.test(url);
+  const ambiguous=()=>Object.assign(Error('TELEGRAM_UNKNOWN'),{telegramAmbiguous:create});
+  if(ticket.tgRetryAt>Date.now())throw Error('TELEGRAM_RATE_LIMIT');
+  if(create){
+    ticket.tgBackupAmbiguous=true;
+    if(await saveTicketsLocalOnly()===false)throw Error('LOCAL_STATE');
+  }
   const response=await fetchWithRetry(url,opts);
-  const data=await response.json();
-  const rateLimited=(response && response.status===429) || (data && Number(data.error_code)===429);
-  if(!rateLimited) return data;
+  let data;
+  try{data=await response.json();}catch{if(response.status!==429)throw ambiguous();data={};}
+  if(response.status!==429&&Number(data?.error_code)!==429){
+    if(create){
+      const album=url.includes('/sendMediaGroup');
+      const messages=album?data?.result:[data?.result];
+      const count=album?JSON.parse(opts.body.get('media')).length:1;
+      if((response.status>=500&&!(data?.ok===false&&data.error_code===response.status))||data?.ok!==false&&(data?.ok!==true||response.ok===false||
+         !Array.isArray(messages)||messages.length!==count||new Set(messages.map(m=>m?.message_id)).size!==count||
+         messages.some(m=>!Number.isSafeInteger(m?.message_id)||m.message_id<=0)))throw ambiguous();
+      ticket.tgBackupAmbiguous=false;
+    }
+    return data;
+  }
+  if(create)ticket.tgBackupAmbiguous=false;
   const current=tickets.find(item=>String(item.id)===String(ticket.id));
+  const delay=telegramRetryAfterMs(response,data);
+  if(current&&delay>60000){
+    current.tgRetryAt=Date.now()+delay;
+    await saveTicketsLocalOnly();
+    throw Error('TELEGRAM_RATE_LIMIT');
+  }
   if(rateRetries<=0 || !current || current.tgBackupPending!==true) throw new Error('TELEGRAM_RATE_LIMIT');
   await new Promise(resolve=>setTimeout(resolve,telegramRetryAfterMs(response,data)));
   const stillPending=tickets.find(item=>String(item.id)===String(ticket.id));
@@ -415,7 +469,8 @@ async function telegramBackupFetchJson(url, opts, ticket, rateRetries=2){
   return telegramBackupFetchJson(url,opts,stillPending,rateRetries-1);
 }
 async function editTelegramBackupTextMessage(ticket,chatId,messageId,text){
-  const token=(settings.tgBotToken||'').trim(),data=await telegramBackupFetchJson(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:Number(messageId),text:String(text||'').slice(0,4000)})},ticket);
+  if(String(text||'').length>4096)throw Error('TELEGRAM_TEXT_TOO_LONG');
+  const token=(settings.tgBotToken||'').trim(),data=await telegramBackupFetchJson(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:Number(messageId),text:String(text||'')})},ticket);
   return data.ok||/message is not modified/i.test(String(data.description||''));
 }
 /* v91.33: редагування JSON-документа НА МІСЦІ (editMessageMedia, document→
@@ -476,7 +531,15 @@ async function backupTicketToTelegramNow(t){
   const token = (settings.tgBotToken||'').trim();
   const chatId = (settings.tgBackupChatId||'').trim();
   if(!token || !chatId || !t) return false;
-  if(t.tgBackupAmbiguous===true)return false;
+  if(t.tgBackupAmbiguous===true||t.tgRetryAt>Date.now())return false;
+  if(globalThis.navigator?.onLine===false){t.tgBackupPending=true;await saveTicketsLocalOnly();return false;}
+  const photoCaptionBase = `${t.date||''} ${t.time||''} ${t.city||''} ${t.street||''} ${t.house||''}`.trim();
+  if(t.photos?.length&&photoCaptionBase.length+2*String(t.photos.length).length+4>1024){
+    globalThis.showToast?.('Підпис фото завеликий для Telegram. Перевірте адресу перед надсиланням.');return false;
+  }
+  if(t.content&&buildTelegramBackupText(t).length>4096){
+    globalThis.showToast?.('Текст архіву перевищує 4096 символів. Скоротіть його перед відправленням.');return false;
+  }
   t.tgBackupPending = true;
   await saveTicketsLocalOnly();
   /* v91.33: Telegram НЕ ВМІЄ переміщувати повідомлення — усе, що надсилається
@@ -616,7 +679,7 @@ async function backupTicketToTelegramNow(t){
     }
     // 1) текст — повна версія, включно з приватною міткою/геолокацією/логіном-паролем
     if(t.content){
-      const text = buildTelegramBackupText(t).slice(0, 4000); // ліміт Telegram на текст повідомлення
+      const text = buildTelegramBackupText(t); // ліміт Telegram на текст повідомлення
       if(oldMsgIds.tgTextMsgId&&!moveBlock){if(!await editTelegramBackupTextMessage(t,chatId,oldMsgIds.tgTextMsgId,text))throw new Error('TELEGRAM_EDIT_TEXT_FAILED');textOk=true;reusedText=true;t.tgTextMsgId=oldMsgIds.tgTextMsgId;}
       else{const data=await telegramBackupFetchJson(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,text})},t);if(data.ok&&data.result&&data.result.message_id){textOk=true;t.tgTextMsgId=data.result.message_id;currentAttemptMsgIds.tgTextMsgId=data.result.message_id;if(moveBlock)t.tgBackupCleanupMsgIds=[...new Set([...(t.tgBackupCleanupMsgIds||[]),data.result.message_id])];await saveTicketsLocalOnly();}}
     }
@@ -654,7 +717,6 @@ async function backupTicketToTelegramNow(t){
        підтверджений стан підміняється тільки після успіху всієї спроби. */
     const attemptPhotoFileIds=[],attemptPhotoMsgIds=[];
     let photoSendAttempts = 0; // NEW: скільки фото реально намагались відправити (є локальна копія/fallback)
-    const photoCaptionBase = `${t.date||''} ${t.time||''} ${t.city||''} ${t.street||''} ${t.house||''}`.trim();
     let photoCursor=0;
     while(photoCursor<photosToSend.length&&!reusedPhotos){
       // Збираємо chunk до 10 фото (ліміт sendMediaGroup); фото без локальної
@@ -678,7 +740,7 @@ async function backupTicketToTelegramNow(t){
           // Одинице фото (заявка з 1 фото або «хвостовий» чанк після 10/20…) —
           // звичайний sendPhoto; нумерація (i/n) глобальна по всій спробі.
           const idx=chunk[0].index;
-          const caption=(photosToSend.length>1?`${photoCaptionBase} (${idx+1}/${photosToSend.length})`:photoCaptionBase).slice(0,1020);
+          const caption=(photosToSend.length>1?`${photoCaptionBase} (${idx+1}/${photosToSend.length})`:photoCaptionBase);
           const form = new FormData();
           form.append('chat_id', chatId);
           form.append('caption', caption);
@@ -695,7 +757,7 @@ async function backupTicketToTelegramNow(t){
           // message_id (фото далі обробляються індивідуально: cleanup, edit,
           // відновлення file_id — усе працює як раніше).
           const media=chunk.map((item,i)=>(i===0
-            ?{type:'photo',media:`attach://photo${item.index}`,caption:photoCaptionBase.slice(0,1020)}
+            ?{type:'photo',media:`attach://photo${item.index}`,caption:photoCaptionBase}
             :{type:'photo',media:`attach://photo${item.index}`}));
           const form=new FormData();
           form.append('chat_id', chatId);

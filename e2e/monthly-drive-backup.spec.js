@@ -25,7 +25,7 @@ test('mobile settings save and confirm the real full archive against a synthetic
       case '/allocate':allocations++;json={id};break;
       case '/begin':({month,mode}=req.postDataJSON());modes.push(mode);json={upload:'test_upload_session'};break;
       case '/chunk':sent=req.postDataBuffer();json={id};break;
-      case '/check':json={saved:!!sent,id,size:sent?.byteLength,digest:sent&&require('node:crypto').createHash('sha256').update(sent).digest('hex'),automatic:mode==='auto'};break;
+      case '/check':json={saved:!!sent,format:"MTB2",id,size:sent?.byteLength,digest:sent&&require('node:crypto').createHash('sha256').update(sent).digest('hex'),automatic:mode==='auto'};break;
       case '/retention':expect(req.postDataJSON()).toEqual({id,month,size:sent.byteLength,digest:require('node:crypto').createHash('sha256').update(sent).digest('hex')});retentionCalls++;json={complete:true,trashed:0};break;
       default:throw Error('unexpected mock route');
     }

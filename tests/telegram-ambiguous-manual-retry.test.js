@@ -69,7 +69,15 @@ function harness(options={}){
 
   // Автоматическая защита от дублей остаётся включённой.
   assert.match(source,/if\(current\?\.tgBackupAmbiguous===true\)return false;/,'automatic retry stays blocked for ambiguous tickets');
-  assert.match(source,/if\(t\.tgBackupAmbiguous===true\)return false;/,'direct backup call stays blocked for ambiguous tickets');
+  // Exercise both guards directly, independent of the spelling of the condition.
+  const direct=harness();
+  vm.runInContext(source,direct.context);
+  assert.equal(await direct.context.backupTicketToTelegramNow(direct.ticket),false,'direct backup blocked for ambiguous ticket');
+  assert.equal(direct.ticket.tgBackupAmbiguous,true);
+  direct.ticket.tgBackupAmbiguous=false;
+  direct.ticket.tgRetryAt=Date.now()+120000;
+  assert.equal(await direct.context.backupTicketToTelegramNow(direct.ticket),false,'server cooldown blocks direct backup');
+  assert.equal(direct.counts().saveCalls,0,'no new intent before either guard releases');
   assert.match(renderSource,/retry-tg-ambiguous-btn/,'card shows the explicit retry action');
   assert.match(renderSource,/🔁 Копію ще раз/,'explicit action is labelled for the master');
   assert.match(bindingsSource,/retryTgAmbiguousBtn[\s\S]*forceRetryTelegramBackup/,'ticket list binds the explicit retry');

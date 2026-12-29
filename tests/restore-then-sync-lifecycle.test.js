@@ -47,7 +47,7 @@ const cloudRows = [{
   const naiveSends = [];
   const naive = new Engine({
     core, storage:naiveStorage, payload:(_entity,item)=>item, online:()=>true,
-    transport:{send:async message=>{naiveSends.push(message.action); return {ok:true, state:{revision:message.revision, tombstone:false}};}}
+    transport:{send:async message=>{naiveSends.push(message.action); return {ok:true,confirmed:true,state:{revision:message.revision, tombstone:false}};}}
   });
   await naive.init();
   const edited = restoredTickets.map(item=>String(item.id) === 'cloud-1' ? Object.assign({}, item, {content:'заявка з таблиці (правка)'}) : item);
@@ -60,7 +60,7 @@ const cloudRows = [{
   const alignedSends = [];
   const aligned = new Engine({
     core, storage:alignedStorage, payload:(_entity,item)=>item, online:()=>true,
-    transport:{send:async message=>{alignedSends.push(message); return {ok:true, state:{revision:message.revision, tombstone:false}};}}
+    transport:{send:async message=>{alignedSends.push(message); return {ok:true,confirmed:true,state:{revision:message.revision, tombstone:false}};}}
   });
   await aligned.init();
   await aligned.seedBaselines([{entity:'ticket', id:'cloud-1', revision:7, tombstone:false}]);

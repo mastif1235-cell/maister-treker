@@ -227,7 +227,7 @@ async function reload(server, journal, tickets, name){
       storage: storageDb,
       payload: (_entity, item) => item,
       online: () => true,
-      transport: { send: async mutation => { sends++; return ok ? { ok:true, state:{ revision:mutation.revision, tombstone:false } } : { ok:false, result:{ status:'error', code:'NETWORK' } }; } }
+      transport: { send: async mutation => { sends++; return ok ? { ok:true,confirmed:true,state:{ revision:mutation.revision, tombstone:false } } : { ok:false, result:{ status:'error', code:'NETWORK' } }; } }
     });
     await engine.init();
     await engine.recordDiff('ticket', [], [{ id:'t9', date:'21.09.2026', time:'13:52', content:'x', sum:1, tags:[] }]);

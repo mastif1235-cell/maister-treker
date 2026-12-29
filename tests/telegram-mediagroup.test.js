@@ -260,6 +260,9 @@ function seedArchived(live,keys,msgIds){
     assert.equal((persisted.tgBackupCleanupMsgIds||[]).length,10,'M13: 10 delivered album ids durably parked');
     const restored=JSON.parse(JSON.stringify(persisted));
     const w2=makeWorld({ticket:restored,live,startId:1000});
+    assert.equal(restored.tgBackupAmbiguous,true,'killed during POST: outcome unknown');
+    assert.equal(await w2.context.backupTicketToTelegramNow(restored),false,'restart cannot replay an unknown delivery');
+    restored.tgBackupAmbiguous=false; // user verified the chat and explicitly allowed retry
     assert.equal(await w2.context.backupTicketToTelegramNow(restored),true,'M13: post-reload retry succeeds');
     assert.deepEqual(summarize(live),expectSet(11),'M13: converges to a single set — no second album');
   }

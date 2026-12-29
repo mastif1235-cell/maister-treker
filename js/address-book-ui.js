@@ -66,6 +66,7 @@ function mtAddressBookRenderSyncStatus(){
     let result=null;
     try{result=await mtDirectorySyncFlush({force:true});}catch(_error){result={ok:false,reason:'network'};}
     if(result&&result.ok)showToast(`Довідник передано: ${result.cities} міст, ${result.streets} вулиць`);
+    else if(result?.delivered)showToast('Довідник передано. Не вдалося зберегти квитанцію на телефоні.');
     else showToast(result&&result.reason==='auth'?'AI-бекенд відхилив токен — перевірте налаштування AI':result&&result.reason==='unavailable'?'AI-бекенд без сховища довідника (KV) — оновіть Worker':'Не вдалося передати довідник — спробуйте пізніше');
     mtAddressBookRenderSyncStatus();
   };

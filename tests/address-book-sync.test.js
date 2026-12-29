@@ -39,7 +39,7 @@ AB.update(book,'streets',book.streets[0].id,{active:true});
 /* ---- syncer harness ---- */
 function harness(options={}){
   const calls=[];const timers=[];const store=new Map();
-  let now=1_000_000;let ready=options.ready!==false;let online=true;let respond=options.respond||(()=>({status:200,body:{ok:true,cities:2,streets:2}}));
+  let now=1_000_000;let ready=options.ready!==false;let online=true;let respond=options.respond||(()=>({status:200,body:{ok:true,dropped:0,cities:book.cities.length,streets:book.streets.length}}));
   const syncer=Sync.createSyncer({
     getBook:()=>book,
     getConfig:()=>({ready,backendUrl:'https://worker.example.test',bearer:'secret-token'}),
@@ -99,7 +99,7 @@ function harness(options={}){
   }
   /* 3. failures keep the change pending; boot and network-back retry it */
   {
-    const h=harness({respond:n=>n===1?{status:503,body:{error:'directory_unavailable'}}:{status:200,body:{ok:true,cities:2,streets:3}}});
+    const h=harness({respond:n=>n===1?{status:503,body:{error:'directory_unavailable'}}:{status:200,body:{ok:true,dropped:0,cities:book.cities.length,streets:book.streets.length}}});
     const first=await h.syncer.flush();
     assert.deepEqual(first,{ok:false,reason:'unavailable',status:503});
     assert.equal(h.syncer.status().pending,true);assert.equal(h.syncer.status().lastError,'unavailable');

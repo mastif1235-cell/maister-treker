@@ -42,7 +42,7 @@ const before=JSON.stringify(ticket);
  ctx.MTDispatcherReportCore=require('../js/dispatcher-report-core.js');ctx.__testProjection=await import('../js/dispatcher-report-projection.mjs');vm.runInContext('mtLocalReportProjection=__testProjection',ctx);
  ctx.renderReport('all');await nodes.copyReportBtn.onclick();await nodes.shareReportBtn.onclick();
  assert.equal(nodes.reportCommentInput.value,comment,'original comment is unchanged');
- ctx.chooseDispatcherAndSend=fn=>fn(['fixture-chat']);ctx.sendToTelegramChat=async(_id,text)=>{sent.push(text);return{ok:true};};
+ ctx.chooseDispatcherAndSend=fn=>fn(['fixture-chat-'+sent.length]);ctx.sendToTelegramChat=async(_id,text)=>{sent.push(text);return{ok:true};};
  await ctx.sendTicketToDispatcher('fixture');await ctx.sendCurrentTicketToDispatcher();
  await new Promise(r=>setImmediate(r));assert.equal(sent.length,8);
  for(const text of sent){assert.match(text,/Заявка/);assert.match(text,/Адреса: Тестова 1/);assert.match(text,/MAC ONU: AA:BB/);assert.match(text,/Роботи виконано/);assert.match(text,/300 грн/);assert.doesNotMatch(text,/geo|latitude|longitude|signal|dBm|Сигнал|maps\.|48\.45|35\.05|optical/iu);}

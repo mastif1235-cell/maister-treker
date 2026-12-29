@@ -24,7 +24,7 @@
   const VERSION=1;
   const STORAGE_KEY='mt_directory_sync_v1';
   const DEBOUNCE_MS=2500;
-  const MAX_ALIASES=40;
+  const MAX_ALIASES=100;
   const str=value=>typeof value==='string'?value:'';
   const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
 
@@ -62,7 +62,7 @@
     const setTimer=deps.setTimer||((fn,ms)=>setTimeout(fn,ms));
     const clearTimer=deps.clearTimer||(id=>clearTimeout(id));
     const debounceMs=deps.debounceMs!=null?deps.debounceMs:DEBOUNCE_MS;
-    let timer=null,inflight=null,lastError=null;
+    let timer=null,inflight=null,lastError=null,receipt=null,dirty=false;
 
     function readState(){
       if(!storage)return {};
@@ -70,8 +70,12 @@
       catch(_error){return {};}
     }
     function writeState(state){
-      if(!storage)return;
-      try{storage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(_error){}
+      try{
+        storage.setItem(STORAGE_KEY,JSON.stringify(state));
+        const saved=readState();
+        if(saved.fingerprint!==state.fingerprint||saved.backendUrl!==state.backendUrl)throw Error('LOCAL_ACK');
+        receipt=null;return true;
+      }catch(_error){receipt=state;lastError='local_receipt';return false;}
     }
     function notify(){ if(typeof deps.onStatus==='function'){try{deps.onStatus(status());}catch(_error){}} }
 
@@ -79,7 +83,12 @@
       const book=deps.getBook();
       if(!book)return null;
       const payload=projection(book);
-      return {payload,fingerprint:fingerprint(payload)};
+      const valid=['cities','streets'].every(k=>Array.isArray(book[k])&&book[k].length===payload[k].length&&
+        book[k].every((r,i)=>r.name.length<=300&&(!r.aliases||Array.isArray(r.aliases)&&
+          r.aliases.length===payload[k][i].aliases.length&&r.aliases.every(a=>a.length<=300))));
+      const extended=[...payload.cities,...payload.streets].some(r=>r.name.length>120||
+        r.aliases.length>40||r.aliases.some(a=>a.length>120));
+      return {payload,valid,extended,fingerprint:(extended?'v2:':'')+fingerprint(payload)};
     }
 
     /* pending = the phone's directory differs from what this backend received */
@@ -87,7 +96,7 @@
       const config=deps.getConfig()||{};
       const state=readState();
       const snapshot=current();
-      const pushedHere=!!(snapshot&&state.fingerprint===snapshot.fingerprint&&state.backendUrl===config.backendUrl);
+      const pushedHere=!!(snapshot?.valid&&state.fingerprint===snapshot.fingerprint&&state.backendUrl===config.backendUrl);
       return {
         configured:!!config.ready,
         pending:!!(snapshot&&!pushedHere),
@@ -102,12 +111,17 @@
 
     async function flush(options){
       const force=!!(options&&options.force);
-      if(inflight)return inflight;
+      if(inflight){dirty=true;return inflight;}
       inflight=(async()=>{
         const config=deps.getConfig()||{};
         if(!config.ready||!config.backendUrl||!config.bearer)return {ok:false,reason:'not_configured'};
         const snapshot=current();
         if(!snapshot)return {ok:false,reason:'no_directory'};
+        if(!snapshot.valid)return {ok:false,reason:'invalid_directory'};
+        if(receipt&&receipt.backendUrl===config.backendUrl&&receipt.fingerprint===snapshot.fingerprint){
+          if(!writeState(receipt))return {ok:false,delivered:true,reason:'local_receipt'};
+          lastError=null;return {ok:true,skipped:true};
+        }
         const state=readState();
         if(!force&&state.fingerprint===snapshot.fingerprint&&state.backendUrl===config.backendUrl)return {ok:true,skipped:true};
         if(!online())return {ok:false,reason:'offline'};
@@ -127,8 +141,16 @@
             lastError=response.status===401?'auth':response.status===503?'unavailable':response.status===429?'rate_limit':'http_'+response.status;
             return {ok:false,reason:lastError,status:response.status};
           }
+          if((snapshot.extended&&body.contract!==2)||body.dropped!==0||!Number.isSafeInteger(body.cities)||!Number.isSafeInteger(body.streets)||
+             body.cities<snapshot.payload.cities.length||body.streets<snapshot.payload.streets.length){
+            lastError='partial';return {ok:false,reason:lastError};
+          }
           lastError=null;
-          writeState({fingerprint:snapshot.fingerprint,pushedAt:now(),backendUrl:config.backendUrl,cities:body.cities,streets:body.streets});
+          if(!writeState({fingerprint:snapshot.fingerprint,pushedAt:now(),backendUrl:config.backendUrl,cities:body.cities,streets:body.streets})){
+            const pending=receipt;
+            setTimer(()=>{if(receipt===pending&&writeState(pending)){lastError=null;notify();}},3000);
+            return {ok:false,delivered:true,reason:lastError};
+          }
           return {ok:true,cities:body.cities,streets:body.streets};
         }catch(error){
           lastError=error&&error.name==='AbortError'?'timeout':'network';
@@ -138,7 +160,10 @@
         }
       })();
       try{return await inflight;}
-      finally{inflight=null;notify();}
+      finally{
+        inflight=null;notify();
+        if(dirty){dirty=false;if(status().pending)await flush();}
+      }
     }
 
     /* Called after every directory change: cheap fingerprint compare, then a
@@ -146,6 +171,7 @@
     function schedule(){
       const config=deps.getConfig()||{};
       if(!config.ready)return false;
+      if(inflight)dirty=true;
       const snapshot=current();
       if(!snapshot)return false;
       const state=readState();

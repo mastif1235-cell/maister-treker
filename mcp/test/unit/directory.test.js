@@ -113,7 +113,7 @@ test('createDirectoryStore: absent key → legacy state; put merges and invalida
   assert.equal((await noKv.put(directory())).code, 'KV_UNAVAILABLE');
   const broken = createDirectoryStore({kv:{get: async () => { throw new Error('boom'); }, put: async () => { throw new Error('boom'); }}, log(){}});
   assert.equal((await broken.get()).available, false);
-  assert.equal((await broken.put(directory())).code, 'KV_WRITE_FAILED');
+  assert.equal((await broken.put(directory())).code, 'KV_READ_FAILED');
   kv.map.set(directoryKey(), '{"v":1,"savedAt":"x"}');
   assert.equal((await createDirectoryStore({kv}).get()).available, false, 'a malformed envelope is ignored, not thrown');
 });

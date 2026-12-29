@@ -10,9 +10,9 @@ const mutation={entity:'ticket',id:'t1',action:'addTicket',revision:1,requestId:
   const readable=transport.create({url:()=>'/gas',secret:()=>secret,random,now:()=>1787472000000,
     fetch:async(_url,opt)=>{posts++; assert.equal(opt.mode,'cors'); return {ok:true,json:async()=>({status:'ok',state:{revision:1,tombstone:false,fingerprint}})};}});
   const readableResult=await readable.send(mutation);
-  assert.equal(readableResult.ok,true); assert.equal(posts,1);
+  assert.equal(readableResult.ok,false); assert.equal(posts,1);
   assert.equal(readableResult.confirmed,false,'a response without a receipt does not create a confirmed timestamp');
-  const receipt={status:'ok',outcome:'APPLIED',id:mutation.id,action:mutation.action,requestId:mutation.requestId,state:{revision:mutation.revision,fingerprint}};
+  const receipt={status:'ok',outcome:'APPLIED',id:mutation.id,action:mutation.action,requestId:mutation.requestId,state:{revision:mutation.revision,tombstone:false,fingerprint}};
   const receiptTransport=transport.create({url:()=>'/gas',secret:()=>secret,random,now:()=>1787472000000,
     fetch:async()=>({ok:true,json:async()=>receipt})});
   assert.equal((await receiptTransport.send(mutation)).confirmed,true);

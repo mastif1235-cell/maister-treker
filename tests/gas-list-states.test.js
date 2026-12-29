@@ -40,7 +40,7 @@ const ticketSheet = dataSheet([
 ], ['id','date','time','content','sum','tags','нотатки_майстра','повніДаніJSON']);
 const shiftSheet = dataSheet([['s1', '23.08.2026', 8, 'Сам']], ['id','date','hours','coworker']);
 
-// duplicate id (first row wins, same as syncReadEntityState_), mismatched
+// duplicate id (must block list), mismatched
 // entityType row (ignored) and a tombstone row.
 const ticketStateRows = [
   ['ticket', 't1', 5, false, 'fp-t1', 'req-t1', '2026-08-23T10:00:00.000Z'],
@@ -128,6 +128,11 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8'), 
     return context.doGet({parameter:{v:String(request.v), action:request.action, entity:request.entity, id:request.id, ts:request.ts, nonce:request.nonce, sig}});
   }
 
+  const dup=await signedGetList('list-states-nonce-0000');
+  assert.equal(JSON.parse(dup.text).code,'DUPLICATE_ID');
+  assert.deepEqual(writes,[]);
+  ticketStateRows.splice(2,1);
+  stateReads.ticket=stateReads.shift=0;
   const response = await signedGetList('list-states-nonce-0001');
   const body = JSON.parse(response.text);
   assert.equal(body.status, 'ok', 'signed list still succeeds');

@@ -292,6 +292,9 @@ const B_IDS=[21,22,23];
     assert.ok(mv&&mv.tgSepMsgId===11&&mv.tgJsonMsgId===16,'O13: the true old block is durably snapshotted');
     const restored=JSON.parse(JSON.stringify(persisted));
     const w2=makeWorld({ticket:restored,live,startId:1000});
+    assert.equal(restored.tgBackupAmbiguous,true,'killed during POST: outcome unknown');
+    assert.equal(await w2.context.backupTicketToTelegramNow(restored),false,'restart cannot replay an unknown delivery');
+    restored.tgBackupAmbiguous=false; // user verified the chat and explicitly allowed retry
     assert.equal(await w2.context.backupTicketToTelegramNow(restored),true,'O13: post-reload retry succeeds');
     assert.deepEqual(orderKinds(live),[...B_ORDER,'sep','text','photo:1','photo:2','photo:3','json'],'O13: converged to a single moved block');
     assert.ok([11,12,13,14,15,16].every(id=>!live.has(id)),'O13: old copy removed');

@@ -15,6 +15,13 @@
     for(let i=0;i<file.size;i+=CHUNK)hash.update(new Uint8Array(await file.slice(i,i+CHUNK).arrayBuffer()));
     return hash.digest();
   }
+  function validProof(r,binary){
+    return r?.saved===true&&typeof r.id==='string'&&FILE.test(r.id)&&Number.isSafeInteger(r.size)&&r.size>0&&r.size<=1024**3+65536&&
+      (r.automatic===undefined||typeof r.automatic==='boolean')&&
+      (r.when===undefined||typeof r.when==='string'&&Number.isFinite(Date.parse(r.when)))&&
+      (binary?r.format==='MTB2'&&typeof r.digest==='string'&&DIGEST.test(r.digest):
+        r.format==='JSON'&&r.digest===undefined&&!r.automatic);
+  }
   function create(options){
     const {read,write,archive,ready,online,clock,request}=options;
     let busy=false,nextAttempt=0,notice='';
@@ -24,7 +31,7 @@
       busy=true;
       try{
         let state=await read();
-        if(!state?.key||!state?.grant)return;
+        if(!state?.key||!state?.grant||state.retryAt>clock().getTime())return;
         const month=monthKey(clock());
 
         const call=(path,body,method='POST',headers={})=>{
@@ -50,6 +57,7 @@
           }
         }
         async function confirm(last,proof,mode){
+          last={...last,when:proof.when||last.when,verifiedAt:clock().toISOString()};
           const retentionPending=mode==='auto'&&proof.automatic===true&&DIGEST.test(proof.digest||'')&&Number.isSafeInteger(proof.size)
             ?{id:last.id,month:last.month,digest:proof.digest,size:proof.size}:state.retentionPending;
           state={...state,pending:null,last,...(retentionPending?{retentionPending}:{})};
@@ -67,11 +75,12 @@
         if(p){
           if(!FILE.test(p.id))throw fault('LOCAL_STATE');
           const previous=await call('/check',{id:p.id,month:p.month});
-          if(previous.saved){
+          if(previous?.saved!==false){
+            if(!validProof(previous,p.format==='MTB2'))throw fault('UNCONFIRMED');
             if(previous.id!==p.id||previous.size!==p.size||(p.digest&&previous.digest!==p.digest))throw fault('UNCONFIRMED');
-            await confirm({month:p.month,when:clock().toISOString(),id:p.id},previous,p.mode);
+            await confirm({month:p.month,when:p.createdAt,id:p.id},previous,p.mode);
             p=null;
-            if(state.last.month===month)return state.last;
+            if(!manual&&state.last.month===month)return state.last;
           } else if(p.month!==month){
             // Nothing was committed for the old month. Do not overwrite or delete any remote file.
             p=null;
@@ -80,7 +89,7 @@
         if(!manual&&!p&&state.grant){
           const remote=await call('/month',{month});
           if(remote.saved===true){
-            if(!FILE.test(remote.id)||!Number.isFinite(Date.parse(remote.when)))throw fault('UNCONFIRMED');
+            if(!validProof(remote,!!options.binary)||!Number.isFinite(Date.parse(remote.when)))throw fault('UNCONFIRMED');
             const last={month,id:remote.id,when:remote.when};
             return await confirm(last,remote,remote.automatic===true?'auto':undefined);
           }
@@ -89,47 +98,54 @@
         if(options.binary){
           // Persist only an encrypted local reference, digest, id and sealed session.
           // Re-probe Drive on every retry, even if a response was lost.
-          let file,upload,offset=0;
-          if(p?.format==='MTB2'){
-            file=await options.resume();
-            if(!file||file.size!==p.size||await fileHash(file)!==p.digest)file=null;
-          }
-          if(!file){
-            file=await archive();
-            if(!(file instanceof Blob)||!file.size||file.size>1024**3+65536)throw fault('ARCHIVE_INVALID');
-            const digest=await fileHash(file);
-            const id=p?.id||(await call('/allocate',{})).id;
-            if(!FILE.test(id))throw fault('UNCONFIRMED');
-            const mode=p?p.mode:(manual?'manual':'auto');
-            p={id,month,size:file.size,digest,format:'MTB2',...(mode?{mode}:{})};
-            if(!await write({...state,pending:p}))throw fault('LOCAL_STATE');
-          }
-          if(p.upload){
-            if(!SESSION.test(p.upload))throw fault('LOCAL_STATE');
-            const pos=await call('/position',{},'POST',{'X-Upload-Id':p.upload});
-            if(!pos.expired){
-              if(!Number.isSafeInteger(pos.next)||pos.next<0||pos.next>file.size)throw fault('UNCONFIRMED');
-              offset=pos.next;upload=p.upload;
+          async function finishBinary(intent){
+            let p=intent;
+            let file,upload,offset=0;
+            if(p?.format==='MTB2'){
+              file=await options.resume();
+              if(!file||file.size!==p.size||await fileHash(file)!==p.digest)file=null;
             }
+            if(manual&&p&&!file)p=null;
+            if(!file){
+              file=await archive();
+              if(!(file instanceof Blob)||!file.size||file.size>1024**3+65536)throw fault('ARCHIVE_INVALID');
+              const digest=await fileHash(file);
+              const id=p?.id||(await call('/allocate',{})).id;
+              if(!FILE.test(id))throw fault('UNCONFIRMED');
+              const mode=p?p.mode:(manual?'manual':'auto');
+              p={id,month,createdAt:clock().toISOString(),size:file.size,digest,format:'MTB2',...(mode?{mode}:{})};
+              if(!await write({...state,pending:p}))throw fault('LOCAL_STATE');
+            }
+            if(p.upload){
+              if(!SESSION.test(p.upload))throw fault('LOCAL_STATE');
+              const pos=await call('/position',{},'POST',{'X-Upload-Id':p.upload});
+              if(!pos.expired){
+                if(!Number.isSafeInteger(pos.next)||pos.next<0||pos.next>file.size)throw fault('UNCONFIRMED');
+                offset=pos.next;upload=p.upload;
+              }
+            }
+            if(!upload){
+              const {id,size,digest,format,mode}=p;
+              upload=(await call('/begin',{id,size,digest,format,month,...(mode?{mode}:{})})).upload;
+              if(!SESSION.test(upload))throw fault('UNCONFIRMED');
+              if(!await write({...state,pending:{...p,upload}}))throw fault('LOCAL_STATE');
+            }
+            while(offset<file.size){
+              const next=Math.min(offset+CHUNK,file.size);
+              const ack=await call('/chunk',file.slice(offset,next),'PUT',{
+                'X-Upload-Id':upload,'X-Upload-Range':'bytes '+offset+'-'+(next-1)+'/'+file.size});
+              if(next<file.size?ack.next!==next:ack.id!==p.id)throw fault('UNCONFIRMED');
+              offset=next;
+              notice='Передано '+Math.floor(offset*100/file.size)+' %. Очікую підтвердження…';options.render?.();
+            }
+            const result=await call('/check',{id:p.id,month});
+            if(!validProof(result,true)||result.id!==p.id||result.size!==file.size||result.digest!==p.digest)throw fault('UNCONFIRMED');
+            const last={month,id:p.id,when:p.createdAt};
+            return await confirm(last,result,p.mode);
           }
-          if(!upload){
-            const {id,size,digest,format,mode}=p;
-            upload=(await call('/begin',{id,size,digest,format,month,...(mode?{mode}:{})})).upload;
-            if(!SESSION.test(upload))throw fault('UNCONFIRMED');
-            if(!await write({...state,pending:{...p,upload}}))throw fault('LOCAL_STATE');
-          }
-          while(offset<file.size){
-            const next=Math.min(offset+CHUNK,file.size);
-            const ack=await call('/chunk',file.slice(offset,next),'PUT',{
-              'X-Upload-Id':upload,'X-Upload-Range':'bytes '+offset+'-'+(next-1)+'/'+file.size});
-            if(next<file.size?ack.next!==next:ack.id!==p.id)throw fault('UNCONFIRMED');
-            offset=next;
-            notice='Передано '+Math.floor(offset*100/file.size)+' %. Очікую підтвердження…';options.render?.();
-          }
-          const result=await call('/check',{id:p.id,month});
-          if(!result.saved||result.id!==p.id||result.size!==file.size||result.digest!==p.digest)throw fault('UNCONFIRMED');
-          const last={month,id:p.id,when:clock().toISOString()};
-          return await confirm(last,result,p.mode);
+          const first=await finishBinary(p);
+          if(!manual||!p||first.id!==p.id)return first;
+          return await finishBinary(null);
         }
         const file=await archive();
         if(!(file instanceof Blob)||!file.size||file.size>220*1024*1024)throw fault('ARCHIVE_INVALID');
@@ -148,13 +164,20 @@
           if(next<file.size?ack.next!==next:ack.id!==id)throw fault('UNCONFIRMED');
         }
         const result=await call('/check',{id,month});
-        if(!result.saved||result.id!==id||result.size!==file.size)throw fault('UNCONFIRMED');
+        if(!validProof(result,false)||result.id!==id||result.size!==file.size)throw fault('UNCONFIRMED');
         const last={month,when:clock().toISOString(),id};
         if(!await write({...state,pending:null,last}))throw fault('LOCAL_STATE');
         notice='';return last;
       }catch(e){
         nextAttempt=e?.code==='WAIT'||!online()?0:clock().getTime()+10*60*1000;
+        if(e?.retryMs>0&&state){
+          nextAttempt=Math.max(nextAttempt,clock().getTime()+e.retryMs);
+          const latest=await read();
+          if(latest?.grant===state.grant)await write({...latest,retryAt:nextAttempt});
+        }
         notice=({
+          RATE_LIMIT:'Сервіс обмежив запити. Повторю пізніше.',
+          OAUTH_UNAVAILABLE:'Сервіс входу тимчасово недоступний. Повторю пізніше.',
           WAIT:'Чекаю на розблокування та інтернет.',
           PASSWORD_REQUIRED:'Спочатку збережіть пароль резервних копій на пристрої.',
           MISSING_PHOTOS:'Знайдено не всі фото. Неповну копію не надсилаю.',
@@ -182,7 +205,7 @@
       body:upload?body:JSON.stringify(body)
     });
     const result=await res.json();
-    if(!res.ok)throw fault(result?.code||'NETWORK');
+    if(!res.ok)throw Object.assign(fault(result?.code||'NETWORK'),{retryMs:Number.isSafeInteger(result?.retryMs)?result.retryMs:0});
     return result;
   }
   const flowKey='mt-private-drive-connecting';

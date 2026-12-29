@@ -22,7 +22,7 @@ function createTransport({hold=false,fail=false}={}){
     const entry={item,resolve:null};
     const promise=new Promise(resolve=>{
       entry.resolve=result=>{resolve(result);const i=state.open.indexOf(entry);if(i>=0)state.open.splice(i,1);state.active--;};
-      if(!fail&&!hold)setTimeout(()=>entry.resolve({ok:true,state:{revision:item.revision,tombstone:false}}),0);
+      if(!fail&&!hold)setTimeout(()=>entry.resolve({ok:true,confirmed:true,state:{revision:item.revision,tombstone:false}}),0);
     });
     state.open.push(entry);
     return promise;
@@ -41,7 +41,7 @@ async function tick(){for(let i=0;i<40;i++)await Promise.resolve();await new Pro
     await engine.recordDiff('ticket',[],[payload('A'),payload('B'),payload('C')]);
     await tick();
     assert.equal(t.open.length,3,'незалежні entity:id стартують паралельно');
-    for(const entry of [...t.open])entry.resolve({ok:true,state:{revision:1,tombstone:false}});
+    for(const entry of [...t.open])entry.resolve({ok:true,confirmed:true,state:{revision:1,tombstone:false}});
     await engine.loop;
     assert.equal(engine.pendingCount(),0,'усі три підтверджені');
   }
@@ -91,7 +91,7 @@ async function tick(){for(let i=0;i<40;i++)await Promise.resolve();await new Pro
     await tick();
     assert.equal(t.open.length,3);
     online=false; // з'єднання зникло в польоті
-    t.open[0].resolve({ok:true,state:{revision:1,tombstone:false}});
+    t.open[0].resolve({ok:true,confirmed:true,state:{revision:1,tombstone:false}});
     for(const entry of [...t.open])entry.resolve({ok:false,result:{code:'NETWORK'}});
     await engine.loop;await tick();
     assert.equal(engine.pendingCount(),2,'лише підтверджене пішло з черги');

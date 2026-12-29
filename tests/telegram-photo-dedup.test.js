@@ -241,6 +241,9 @@ const photosOf=(world,idx)=>[...world.live.entries()].filter(([,info])=>info.kin
     assert.ok(persisted.tgSepMsgId&&persisted.tgTextMsgId,'10: separator/text progress is durably persisted');
     const restored=JSON.parse(JSON.stringify(persisted));
     const w2=makeWorld({ticket:restored,live,startId:1000}); // reload: новий контекст, та сама група
+    assert.equal(restored.tgBackupAmbiguous,true,'killed during POST: outcome unknown');
+    assert.equal(await w2.context.backupTicketToTelegramNow(restored),false,'restart cannot replay an unknown delivery');
+    restored.tgBackupAmbiguous=false; // user verified the chat and explicitly allowed retry
     assert.equal(await w2.context.backupTicketToTelegramNow(restored),true,'10: post-reload retry succeeds');
     const expected={sep:1,text:1,json:1};for(let i=1;i<=11;i++)expected['photo:'+i]=1;
     assert.deepEqual(summarize(live),expected,'10: reload+retry converges to a single copy of everything');

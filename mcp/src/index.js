@@ -32,7 +32,8 @@ import {loadConfig} from './config.js';
 import {createGasClient} from './gas/client.js';
 import {createDataPipeline} from './tools/read.js';
 import {createSnapshotProvider} from './data/snapshot.js';
-import {createDirectoryStore, DIRECTORY_LIMITS} from './data/directory.js';
+export {DirectoryCoordinator} from './data/directory.js';
+import {coordinatedDirectory, DIRECTORY_LIMITS} from './data/directory.js';
 import {createReadTools} from './tools/read.js';
 import {createMcpServer} from './mcp/server.js';
 import {authenticate} from './auth/bearer.js';
@@ -147,10 +148,7 @@ export function createApp(env, deps){
     });
     /* Stage 2D: the phone's directory (own KV key, own version) — read by the
        tools next to the ticket snapshot, written only by POST /directory. */
-    const directory = createDirectoryStore({
-      kv: (env && env.MT_SNAPSHOT_KV) || null,
-      log: function(message){ console.error('[mcp] ' + message); }
-    });
+    const directory = deps.directoryStore || coordinatedDirectory(env);
     const tools = createReadTools({gas, data: provider, directory});
     const server = createMcpServer({tools});
     const limiter = deps.limiter || createRateLimiter({limitPerMin: config.rateLimitPerMin});
@@ -215,10 +213,10 @@ export function createApp(env, deps){
     const outcome = await app.directory.put(body);
     if(!outcome.ok){
       const code = String(outcome.code || 'INVALID_DIRECTORY');
-      if(code === 'KV_UNAVAILABLE' || code === 'KV_WRITE_FAILED') return jsonResponse(503, {error:'directory_unavailable', code});
+      if(code === 'KV_UNAVAILABLE' || code === 'KV_WRITE_FAILED'||code==='KV_READ_FAILED') return jsonResponse(503, {error:'directory_unavailable', code});
       return jsonResponse(400, {error:'invalid_directory', code});
     }
-    return jsonResponse(200, {ok:true, cities:outcome.cities, streets:outcome.streets, dropped:outcome.dropped, saved_at:new Date(outcome.savedAt).toISOString()});
+    return jsonResponse(200, {ok:true, contract:outcome.contract, cities:outcome.cities, streets:outcome.streets, dropped:outcome.dropped, saved_at:new Date(outcome.savedAt).toISOString()});
   }
 
   async function askHandler(request){

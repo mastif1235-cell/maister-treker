@@ -27,7 +27,7 @@ const deps={
     const stored=JSON.parse(primary.get('mtDispatcherReportOutboxV1'));
     assert(r.tickets.concat(r.deletes).every(o=>stored.operations.some(n=>n.id===o.ticket_id&&n.version===o.source_version)));
     calls.push(r);
-    return {ok:true,inserted:0,updated:r.tickets.length,unchanged:0,deleted:r.deletes.length};
+    return {ok:true,items:require("./helpers/report-ack.cjs")(r),inserted:0,updated:r.tickets.length,unchanged:0,deleted:r.deletes.length};
   }
 };
 (async()=>{

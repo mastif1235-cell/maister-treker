@@ -1,3 +1,4 @@
+import {createDirectoryStore} from '../../src/data/directory.js';
 /* Stage 2D — AddressBook → Worker/KV → AI, through the full Worker.
 
    The phone side is the REAL app code (js/address-book.js builds the
@@ -57,7 +58,7 @@ function fixture(){
   const listPayload = () => ({status:'ok', tickets:rows.slice(), shifts:[], states:{ticket:[], shift:[]}});
   const kv = fakeKv();
   async function appWith(env){
-    const app = createApp(env || envFor(kv), {fetchImpl: mockGasFetch('ok', listPayload())});
+    const app = createApp(env || envFor(kv), {directoryStore:createDirectoryStore({kv:(env||envFor(kv)).MT_SNAPSHOT_KV}),fetchImpl: mockGasFetch('ok', listPayload())});
     await app.appPromise;
     return app;
   }
@@ -108,7 +109,7 @@ test('POST /directory: fail-closed transport (method, auth, size, shape), CORS p
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('Access-Control-Allow-Origin'), '*');
   const body = await ok.json();
-  assert.deepEqual(Object.keys(body).sort(), ['cities', 'dropped', 'ok', 'saved_at', 'streets']);
+  assert.deepEqual(Object.keys(body).sort(), ['cities', 'contract', 'dropped', 'ok', 'saved_at', 'streets']);
   assert.equal(body.cities, 3); assert.equal(body.streets, 4); assert.equal(body.dropped, 0);
   assert.ok(!JSON.stringify(body).includes('Шевченко'), 'response carries counts only');
   const stored = JSON.parse(kv.map.get(directoryKey()));

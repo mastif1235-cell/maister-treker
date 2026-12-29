@@ -69,7 +69,15 @@ function doPost(e) {
       var previous = syncFindIdempotentResult_(envelope.requestId, fingerprint);
       if (previous.error) return syncErrorResponse_('SERVER_ERROR');
       if (previous.conflict) return syncErrorResponse_('IDEMPOTENCY_CONFLICT');
-      if (previous.result) return jsonResponse(previous.result);
+      if (previous.result) {
+        if(envelope.entity!=='system' && previous.result.state){
+          var current=syncReadEntityState_(syncSpreadsheetForEntity_(envelope.entity),envelope.entity,envelope.id);
+          var proof=previous.result.state;
+          if(current.revision!==proof.revision||current.fingerprint!==proof.fingerprint||current.tombstone!==proof.tombstone)
+            return jsonResponse({status:'error',code:'CONFLICT',state:syncPublicEntityState_(current)});
+        }
+        return jsonResponse(previous.result);
+      }
       if (!syncConsumeNonce_(envelope.nonce)) return syncErrorResponse_('AUTH_FAILED');
 
       var result = syncExecutePost_(data, envelope);
@@ -79,6 +87,7 @@ function doPost(e) {
       lock.releaseLock();
     }
   } catch (err) {
+    if(err.message==='DUPLICATE_ID')return syncErrorResponse_('DUPLICATE_ID');
     return syncErrorResponse_('SERVER_ERROR');
   }
 }
@@ -124,6 +133,7 @@ function doGet(e) {
 
     return syncExecuteGet_(envelope.action, envelope.entity, envelope.id);
   } catch (err) {
+    if(err.message==='DUPLICATE_ID')return syncErrorResponse_('DUPLICATE_ID');
     return syncErrorResponse_('SERVER_ERROR');
   }
 }
@@ -397,11 +407,18 @@ function syncGetStateSheet_(ss, create) {
   return sheet;
 }
 
+function syncDuplicateId_(sheet,id){
+  if(!sheet||sheet.getLastRow()<=1)return false;
+  return sheet.getRange(2,1,sheet.getLastRow()-1,1).getValues().filter(function(row){return String(row[0])===String(id);}).length>1;
+}
 function syncReadEntityState_(ss, entityType, entityId) {
+  var dataSheet=entityType==='shift'?syncGetCanonicalShiftSheet_(ss):ss.getSheetByName('Заявки');
+  if(syncDuplicateId_(dataSheet,entityId))throw Error('DUPLICATE_ID');
   var empty = {entityType:entityType, entityId:String(entityId), revision:0, tombstone:false, fingerprint:'', requestId:'', updatedAt:'', rowIndex:-1};
   var sheet = syncGetStateSheet_(ss, false);
   if (!sheet || sheet.getLastRow() <= 1) return empty;
   var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, SYNC_STATE_HEADERS.length).getValues();
+  if(rows.filter(function(row){return String(row[0])===entityType&&String(row[1])===String(entityId);}).length>1)throw Error('DUPLICATE_ID');
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i][0]) !== String(entityType) || String(rows[i][1]) !== String(entityId)) continue;
     return {entityType:String(rows[i][0]), entityId:String(rows[i][1]), revision:Number(rows[i][2]) || 0, tombstone:rows[i][3] === true || String(rows[i][3]).toLowerCase() === 'true', fingerprint:String(rows[i][4] || ''), requestId:String(rows[i][5] || ''), updatedAt:String(rows[i][6] || ''), rowIndex:i + 2};
@@ -425,7 +442,7 @@ function syncReadAllEntityStates_(ss, entityType) {
     var id = safeString(rows[i][1]);
     if (!id) continue;
     var seenKey = '#' + id;
-    if (seen[seenKey]) continue;
+    if (seen[seenKey]) throw Error('DUPLICATE_ID');
     seen[seenKey] = true;
     states.push({
       id: id,
@@ -452,6 +469,7 @@ function syncTicketExists_(id) {
 
 function syncReadTicketById_(id) {
   var ss = syncTicketSpreadsheet_();
+  if(syncDuplicateId_(ss.getSheetByName('Заявки'),id))throw Error('DUPLICATE_ID');
   var sheet = ss.getSheetByName('Заявки');
   if (!sheet || sheet.getLastRow() <= 1) return null;
   var ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues();
@@ -463,6 +481,7 @@ function syncReadTicketById_(id) {
 }
 
 function syncReadAll_() {
+  var ticketKeys=new Set(),shiftKeys=new Set();
   var ticketSs = syncTicketSpreadsheet_();
   var shiftSs = syncShiftSpreadsheet_();
   var ticketTz = ticketSs.getSpreadsheetTimeZone();
@@ -473,11 +492,15 @@ function syncReadAll_() {
   var shifts = [];
   if (tSheet && tSheet.getLastRow() > 1) {
     tSheet.getRange(2, 1, tSheet.getLastRow() - 1, 8).getValues().forEach(function(row){
+      if(row[0]&&ticketKeys.has(String(row[0])))throw Error('DUPLICATE_ID');
+      ticketKeys.add(String(row[0]));
       if (row[0] || row[1]) tickets.push(syncTicketFromRow_(row, ticketTz));
     });
   }
   if (sSheet && sSheet.getLastRow() > 1) {
     sSheet.getRange(2, 1, sSheet.getLastRow() - 1, 4).getValues().forEach(function(row){
+      if(row[0]&&shiftKeys.has(String(row[0])))throw Error('DUPLICATE_ID');
+      shiftKeys.add(String(row[0]));
       if (row[0] || row[1]) shifts.push({id:safeString(row[0]), date:cellToDateString(row[1], shiftTz), hours:syncImportNumber_(row[2]), coworker:safeString(row[3])});
     });
   }
@@ -550,7 +573,7 @@ function syncCleanupIdempotency_(props) {
 }
 
 function syncErrorResponse_(code) {
-  var publicCode = /^(AUTH_FAILED|BAD_REQUEST|REQUEST_TOO_LARGE|INVALID_INPUT|BUSY|IDEMPOTENCY_CONFLICT|CONFLICT|REVISION_GAP|TOMBSTONED|ADMIN_RECOVERY_REQUIRED|SERVER_ERROR)$/.test(String(code)) ? String(code) : 'SERVER_ERROR';
+  var publicCode = /^(AUTH_FAILED|BAD_REQUEST|REQUEST_TOO_LARGE|INVALID_INPUT|BUSY|IDEMPOTENCY_CONFLICT|CONFLICT|REVISION_GAP|TOMBSTONED|ADMIN_RECOVERY_REQUIRED|DUPLICATE_ID|SERVER_ERROR)$/.test(String(code)) ? String(code) : 'SERVER_ERROR';
   return jsonResponse({status:'error', code:publicCode});
 }
 

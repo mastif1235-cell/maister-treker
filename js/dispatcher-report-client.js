@@ -64,7 +64,7 @@
       }
       // Validate the COMPLETE identity-bound response before changing ANY op.
       const successful=matched.filter(x=>['synced','unchanged'].includes(x.item.status)).map(x=>x.o),failed=matched.filter(x=>!successful.includes(x.o));
-      completeSent(successful,response,false);
+      if(successful.length)completeSent(successful,response,false);else state.inflight=null;
       for(const {o,item} of failed){
         if(!state.operations.includes(o))continue;
         o.attempts=Math.min(3,o.attempts+1);o.error=item.code;o.next=0;
@@ -79,19 +79,12 @@
     // ignored — the operations stay pending until a real confirmation.
     function reconcile(request,result){
       try{
-        if(!request||!result||!result.ok||!state.inflight||request.request_id!==state.inflight.request_id)return false;
+        if(!request||!result||result.ok!==true||(result.request_id!==undefined&&result.request_id!==request.request_id)||!state.inflight||request.request_id!==state.inflight.request_id)return false;
         const want=new Set(state.inflight.ops.map(o=>o.id+'#'+o.action+'#'+o.version));
         const sent=state.operations.filter(o=>want.has(o.id+'#'+o.action+'#'+o.version));
         if(!sent.length)return false;
         if('items' in result){const count=applyItemResults(sent,result);telemetry('ack_received',{ack_count:count,batch_size:sent.length});return true;}
-        if(['inserted','updated','unchanged','deleted'].every(k=>Number.isSafeInteger(result[k])&&result[k]>=0)){
-          if(result.rejected||result.errors||!['inserted','updated','unchanged','deleted'].every(k=>Number.isSafeInteger(result[k])&&result[k]>=0)||result.inserted+result.updated+result.unchanged+result.deleted!==sent.length)return false;
-        }else return false;
-        const size=sent.length;
-        completeSent(sent,result);
-        telemetry('ack_received',{ack_count:size,batch_size:size});
-        telemetry('send_result',{code:'RECONCILED',batch_size:size});
-        return true;
+        return false;
       }catch(_){return false;}
     }
     // Explicit operator-only orphan recovery. Never scheduled by lifecycle,
@@ -349,22 +342,15 @@
           break;
         }
         if(g!==generation||url!==deps.settings().dispatcherReportEndpoint)return;
-        if(!response?.ok)throw new Error(response?.code||'REPORT_NETWORK_ERROR');
+        if(response?.ok!==true)throw new Error(response?.code||'REPORT_NETWORK_ERROR');
+        if(response.request_id!==undefined&&response.request_id!==request.request_id)throw Error('REPORT_PARTIAL_ACK');
         if('items' in response){
           const count=applyItemResults(sent,response);
           telemetry('ack_received',{ack_count:count,batch_size:sent.length});
           telemetry('send_result',{code:count===sent.length?'OK':'PARTIAL',batch_size:sent.length});
           return;
         }
-        if(['inserted','updated','unchanged','deleted','rejected','errors'].some(k=>k in response)){
-          if(response.rejected||response.errors||!['inserted','updated','unchanged','deleted'].every(k=>Number.isSafeInteger(response[k])&&response[k]>=0)||response.inserted+response.updated+response.unchanged+response.deleted!==sent.length)throw new Error('REPORT_PARTIAL_ACK');
-        }
-        // Full archive ACK accounting must never infer confirmation from an
-        // empty/legacy ok:true response without mutation counters.
-        if(!['inserted','updated','unchanged','deleted'].every(k=>Number.isSafeInteger(response[k])&&response[k]>=0))throw new Error('REPORT_PARTIAL_ACK');
-        completeSent(sent,response);
-        telemetry('ack_received',{ack_count:dtos.length+deletes.length,batch_size:dtos.length+deletes.length});
-        telemetry('send_result',{code:'OK',batch_size:dtos.length+deletes.length});
+        throw new Error('REPORT_PARTIAL_ACK');
       }catch(e){
         if(g!==generation)return;
         if(e?.message==='REPORT_SEND_CANCELLED')return;
@@ -494,6 +480,7 @@
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),deps.postTimeoutMs||20000);
       try{
         const response=await (deps.fetch||fetch)(url,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(envelope),signal:controller.signal});
+        if(!response.ok)throw Error('REPORT_CONNECTION_RESET');
         return await response.json();
       }catch(_){throw new Error('REPORT_CONNECTION_RESET');}
       finally{clearTimeout(timer);}
@@ -627,7 +614,7 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9290',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9291',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
   // Keep the transport on its last confirmed configuration while the vault commits.
   let confirmedDuringSave=null;

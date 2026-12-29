@@ -31,8 +31,19 @@ async function token(fetcher,env){
     method:'POST',body:new URLSearchParams({client_id:env.DRIVE_CLIENT_ID,client_secret:env.DRIVE_CLIENT_SECRET,
       refresh_token:env.DRIVE_REFRESH_TOKEN,grant_type:'refresh_token'})
   }));
-  if(!res.ok)fail(res.status>=500?502:401,'AUTH');
-  const t=await res.json();
+  if(!res.ok){
+    const retry=res.headers.get('Retry-After');
+    const retryMs=retry&&/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
+    const throttled=res.status===429;
+    if(throttled||res.status>=500||res.status===408)
+      throw Object.assign(Error('temporary'),{status:throttled?429:503,code:throttled?'RATE_LIMIT':'OAUTH_UNAVAILABLE',
+        retryMs:Number.isFinite(retryMs)&&retryMs>0?retryMs:60000});
+    const error=await res.json().catch(()=>({}));
+    if(error.error==='invalid_grant'||res.status===401)fail(401,'AUTH');
+    fail(502,'OAUTH_UNAVAILABLE');
+  }
+  const t=await res.json().catch(()=>null);
+  if(!t||typeof t.access_token!=='string'||!t.access_token||typeof t.token_type!=='string')fail(502,'OAUTH_UNAVAILABLE');
   if((t.scope!==SCOPE&&!(env.sealedExactGrant===true&&t.scope==null))||t.token_type?.toLowerCase()!=='bearer'||typeof t.access_token!=='string'||!t.access_token)fail(401,'AUTH');
   return t.access_token;
 }
@@ -44,18 +55,20 @@ async function driveFolder(fetcher,id,access){
   if(f.appProperties?.purpose!==marker||f.id!==id||f.mimeType!=='application/vnd.google-apps.folder'||f.ownedByMe!==true||f.shared!==false||f.trashed!==false||f.capabilities?.canAddChildren!==true)fail(409,'FOLDER');
 }
 async function check(fetcher,folder,access,meta){
-  const r=await fetcher(DRIVE+'/files/'+meta.id+'?fields=id,size,sha256Checksum,parents,trashed,shared,ownedByMe,appProperties',part({headers:bearer(access)}));
+  const r=await fetcher(DRIVE+'/files/'+meta.id+'?fields=id,createdTime,size,sha256Checksum,parents,trashed,shared,ownedByMe,appProperties',part({headers:bearer(access)}));
   if(r.status===404)return {saved:false};
   if(!r.ok)fail(502,'DRIVE');
   const f=await r.json(),size=Number(f.size);
-  if(f.id!==meta.id||!f.parents?.includes(folder)||f.trashed!==false||f.shared!==false||f.ownedByMe!==true||
+  if(typeof f.size!=='string'||!/^\d+$/.test(f.size)||f.id!==meta.id||!Array.isArray(f.parents)||!f.parents.includes(folder)||f.trashed!==false||f.shared!==false||f.ownedByMe!==true||
     f.appProperties?.kind!==kind||f.appProperties?.month!==meta.month||
     !Number.isSafeInteger(size)||size<1||size>MAX)fail(409,'UNCONFIRMED');
+  if(typeof f.createdTime!=='string'||!Number.isFinite(Date.parse(f.createdTime)))fail(409,'UNCONFIRMED');
   if(f.appProperties.format==='MTB2'){
-    if(!digestPattern.test(f.sha256Checksum)||f.appProperties.digest!==f.sha256Checksum)fail(409,'UNCONFIRMED');
-    return {saved:true,id:f.id,size,digest:f.sha256Checksum,...(f.appProperties.backupMode===autoMarker?{automatic:true}:{})};
+    if(typeof f.sha256Checksum!=='string'||!digestPattern.test(f.sha256Checksum)||f.appProperties.digest!==f.sha256Checksum)fail(409,'UNCONFIRMED');
+    return {saved:true,format:'MTB2',when:f.createdTime,id:f.id,size,digest:f.sha256Checksum,...(f.appProperties.backupMode===autoMarker?{automatic:true}:{})};
   }
-  return {saved:true,id:f.id,size};
+  if(f.appProperties.format!=null||f.appProperties.digest!=null)fail(409,'UNCONFIRMED');
+  return {saved:true,format:'JSON',when:f.createdTime,id:f.id,size};
 }
 // Only copies explicitly labelled by this version, with independently verified Drive
 // SHA-256 and exact size, qualify. Unknown and older versions are never relabelled.
@@ -259,7 +272,7 @@ export function createHandler(fetcher=fetch){
       const session=u.searchParams.get('upload_id');
       if(u.origin!=='https://www.googleapis.com'||u.pathname!=='/upload/drive/v3/files'||!sessionPattern.test(session||''))fail(502,'DRIVE');
       return reply(200,{upload:await personal.uploadSession(env,u.href,binary?{id:meta.id,size:meta.size}:null)});
-    }catch(e){return e?.status&&typeof e.code==='string'?reply(e.status,{code:e.code}):reply(502,{code:'DRIVE'});}
+    }catch(e){return e?.status&&typeof e.code==='string'?reply(e.status,{code:e.code,...(e.retryMs?{retryMs:e.retryMs}:{})}):reply(502,{code:'DRIVE'});}
   };
 }
 export default{fetch:createHandler()};

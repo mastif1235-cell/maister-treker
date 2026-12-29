@@ -104,9 +104,11 @@ function bindSettingsScreen(){
   });
   document.getElementById('scriptUrlInput').addEventListener('input', e=>{
     settings.scriptUrl = e.target.value.trim(); saveSettings();
+    if(typeof syncEngine!=='undefined'&&syncEngine?.state?.authPaused)void syncEngine.resetAuthorization().catch(()=>showToast('Не вдалося поновити чергу'));
   });
   document.getElementById('syncHmacSecretInput').addEventListener('input', e=>{
     settings.syncHmacSecret = e.target.value.trim(); saveSettings();
+    if(typeof syncEngine!=='undefined'&&syncEngine?.state?.authPaused)void syncEngine.resetAuthorization().catch(()=>showToast('Не вдалося поновити чергу'));
   });
   // NEW: налаштування Telegram-бота
   document.getElementById('tgBotTokenInput').addEventListener('input', e=>{

@@ -86,3 +86,11 @@ MCP_GAS_TIMEOUT_MS = "20000"
 #
 # No D1/KV/R2 bindings are used in this stage: the server stores NO ticket
 # data — every read goes through to the existing GAS/Sheets contract.
+
+# Check free SQLite allowance and take a backup before provisioning.
+[durable_objects]
+bindings = [{name="MT_DIRECTORY", class_name="DirectoryCoordinator"}]
+
+[[migrations]]
+tag = "mt-directory-v1"
+new_sqlite_classes = ["DirectoryCoordinator"]

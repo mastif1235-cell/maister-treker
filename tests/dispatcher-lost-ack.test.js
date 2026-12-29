@@ -27,7 +27,7 @@ function mockGAS(){
     for(const t of request.tickets||[]){if(rows.has(t.ticket_id))updated++;else inserted++;rows.set(t.ticket_id,t);}
     for(const d of request.deletes||[]){if(rows.delete(d.ticket_id))deleted++;else inserted++;}
     mutations++;
-    const result={ok:true,inserted,updated,unchanged:0,deleted,rejected:0,errors:0};
+    const result={ok:true,items:require("./helpers/report-ack.cjs")(request),inserted,updated,unchanged:0,deleted,rejected:0,errors:0};
     receipts.set(request.request_id,{hash:JSON.stringify(request),result});
     return result;
   }

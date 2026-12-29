@@ -1,3 +1,4 @@
+import {createDirectoryStore} from '../../src/data/directory.js';
 /* Stage 2D follow-up polish (v91.58), through the full Worker with the real
    phone-side AddressBook projection:
      A) «Какие улицы есть в Шевченко?» → list_directory at once, deterministic
@@ -51,7 +52,7 @@ function fixture(){
   const kv = fakeKv();
   async function appWith(){
     const app = createApp({GAS_SYNC_URL:'https://script.google.com/macros/s/TESTDEPLOY/exec', GAS_SYNC_HMAC_SECRET:'0123456789abcdef0123456789abcdef',
-      MCP_BEARER_TOKENS:'test-cli:' + BEARER_TOKEN + ':read', MT_SNAPSHOT_KV:kv}, {fetchImpl: mockGasFetch('ok', {status:'ok', tickets:rows.slice(), shifts:[], states:{ticket:[], shift:[]}})});
+      MCP_BEARER_TOKENS:'test-cli:' + BEARER_TOKEN + ':read', MT_SNAPSHOT_KV:kv}, {directoryStore:createDirectoryStore({kv:kv}),fetchImpl: mockGasFetch('ok', {status:'ok', tickets:rows.slice(), shifts:[], states:{ticket:[], shift:[]}})});
     await app.appPromise;
     return app;
   }

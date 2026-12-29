@@ -80,14 +80,14 @@ function codeGsGate(server){
     const state = {revision:current.revision,tombstone:current.tombstone};
     if(mutation.revision < current.revision) return {ok:true,outcome:'STALE',state};
     if(mutation.revision === current.revision){
-      if(current.fingerprint === mutation.requestId) return {ok:true,outcome:'IDEMPOTENT_SUCCESS',state};
+      if(current.fingerprint === mutation.requestId) return {ok:true,confirmed:true,outcome:'IDEMPOTENT_SUCCESS',state};
       return {ok:false,result:{status:'error',code:'CONFLICT',state}};
     }
     if(mutation.revision !== current.revision + 1) return {ok:false,result:{status:'error',code:'REVISION_GAP',state}};
     const deleting = mutation.action === 'deleteTicket' || mutation.action === 'deleteShift';
     if(current.tombstone && !deleting) return {ok:false,result:{status:'error',code:'TOMBSTONED',state:{revision:current.revision,tombstone:true}}};
     bucket[mutation.id] = {revision:mutation.revision,tombstone:deleting,fingerprint:mutation.requestId,body:mutation.body};
-    return {ok:true,outcome:'APPLIED',state:{revision:mutation.revision,tombstone:deleting}};
+    return {ok:true,confirmed:true,outcome:'APPLIED',state:{revision:mutation.revision,tombstone:deleting}};
   };
 }
 

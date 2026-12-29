@@ -6,6 +6,7 @@ test.use({ignoreHTTPSErrors:true,launchOptions:{args:['--ignore-certificate-erro
 test.skip(!process.env.MT_68||!process.env.MT_69,'Set MT_68 and MT_69 to the two release roots');
 async function fixture(context,run){
   const roots=[process.env.MT_68,process.env.MT_69,path.resolve(__dirname,'..')];
+  if(process.env.MT_70)roots.push(process.env.MT_70);
   const servers=await Promise.all(roots.map(startStaticServer));
   const state={release:0,fault:'',hits:0};
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mt-geo-tls-'));
@@ -22,7 +23,7 @@ async function fixture(context,run){
     }
     if(req.url==='/sw.js'&&state.suffix){
       const worker=fs.readFileSync(path.join(roots[2],'sw.js'),'utf8');
-      return res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(worker.replace("runtime-9290'","runtime-9290-"+state.suffix+"'"));
+      return res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(worker.replace("runtime-9291'","runtime-9291-"+state.suffix+"'"));
     }
     const bad=req.url===(state.asset||(fault==='old'?'/app.js':'/js/offline-map-download-core.js'))&&fault;
     const target=servers[state.release].url;
@@ -66,12 +67,12 @@ async function activated({observer}){
   await expect.poll(()=>observer.evaluate(async()=>{
     const reg=await navigator.serviceWorker.getRegistration('/mt/');
     return [reg?.active?.state,reg?.waiting?.state||'-',(await caches.keys()).filter(k=>k.startsWith('maister-treker-'))];
-  }),{timeout:45000}).toEqual(['activated','-',['maister-treker-v9128-runtime-9290']]);
+  }),{timeout:45000}).toEqual(['activated','-',['maister-treker-v9128-runtime-9291']]);
 }
 const waiting=p=>expect.poll(()=>p.evaluate(async()=>{
   const reg=await navigator.serviceWorker.getRegistration();
   return [reg.waiting?.state,await caches.keys()];
-}),{timeout:30000}).toEqual(['installed',expect.arrayContaining(['maister-treker-v9128-runtime-9290'])]);
+}),{timeout:30000}).toEqual(['installed',expect.arrayContaining(['maister-treker-v9128-runtime-9291'])]);
 const snapshot=p=>p.evaluate(async()=>{
   const draft=(await readTicketDraft())?.state;
   const photo=tickets[0].photos[0],url=await photoDbGet(photo);
@@ -81,7 +82,7 @@ const snapshot=p=>p.evaluate(async()=>{
     passports:settings.homePassports,nodes:toolsNetworkPoints.map(n=>[n.id,n.name,n.lat,n.lng]),
     note:draft?.note,cable:draft?.cablePendingMeasurements};
 });
-test('9289 to 9290: two clients, real photo transaction, cable draft and offline restart',async({page,context})=>fixture(context,async(url,s)=>{
+test('9289 to 9291: two clients, real photo transaction, cable draft and offline restart',async({page,context})=>fixture(context,async(url,s)=>{
   await gotoApp(page,url);await waitServiceWorkerCacheReady(page);
   await createTicketViaUi(page,'Synthetic-9290');
   const initialId=await page.evaluate(()=>tickets[0].id);
@@ -137,7 +138,7 @@ test('9289 to 9290: two clients, real photo transaction, cable draft and offline
   const fresh=await context.newPage();
   await fresh.goto(url+'/index.html');
   await fresh.getByRole('button',{name:'Відновити',exact:true}).click({timeout:15000});
-  await waitAppReady(fresh);expect(await fresh.evaluate(()=>[MTAppRuntimeRevision,MTSingleWriterLock.canWrite()])).toEqual(['runtime-9290',true]);
+  await waitAppReady(fresh);expect(await fresh.evaluate(()=>[MTAppRuntimeRevision,MTSingleWriterLock.canWrite()])).toEqual(['runtime-9291',true]);
   expect(await snapshot(fresh)).toEqual(before);
   s.offline=true;await context.setOffline(true);await fresh.reload();
   await fresh.getByRole('button',{name:'Відновити',exact:true}).click({timeout:15000});
@@ -169,7 +170,7 @@ for(const fault of ['html','mime','corrupt','old','404','cut'])test('server reje
   await expect(page.locator('#screen-calculator')).toBeVisible();
   expect(await page.evaluate(()=>window.blankEditor)).toBe('still open');
   s.offline=true;await context.setOffline(true);await page.goto('about:blank');await activated(s);await page.goto(url+'/index.html');await waitAppReady(page);
-  expect(await page.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9290');
+  expect(await page.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9291');
 }));
 test('OPFS read retry, query assets, offline route, IDB upgrade and writer recovery',async({page,context})=>fixture(context,async(url,s)=>{
   s.release=2;await gotoApp(page,url);await waitServiceWorkerCacheReady(page);
@@ -297,6 +298,29 @@ for(const [asset,fault] of [
   await page.goto('about:blank');await activated(s);
   s.offline=true;await context.setOffline(true);
   await page.goto(url+'/index.html');await waitAppReady(page);
-  await checkRelease(page,path.resolve(__dirname,'..'),'runtime-9290');
+  await checkRelease(page,path.resolve(__dirname,'..'),'runtime-9291');
   if(asset.endsWith('backup-writer.js'))await exportWithWorker(page);
 }));
+
+test('9290 to 9291 preserves the ticket and pending journal through offline restart',async({page,context})=>{
+  test.skip(!process.env.MT_70,'Set MT_70 to the 9290 checkout');
+  await fixture(context,async(url,s)=>{
+    s.release=3;await gotoApp(page,url);await waitServiceWorkerCacheReady(page);
+    await createTicketViaUi(page,'UpgradeCase');
+    const inspect=p=>p.evaluate(async()=>{
+      await syncEngine.write;
+      return [tickets.map(t=>[t.id,t.clientName]),MTSyncEngineCore.pending(await MTSyncJournalStorage.load()).map(h=>h.requestId)];
+    });
+    const before=await inspect(page);
+    expect(before[0]).toHaveLength(1);expect(before[1]).toHaveLength(1);
+    expect(before[1][0]).toBeTruthy();
+    s.release=2;await update(page);await waiting(page);
+    expect(await page.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9290');
+    await page.close();await activated(s);
+    const fresh=await context.newPage();await fresh.goto(url+'/index.html');await waitAppReady(fresh);
+    expect(await fresh.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9291');
+    expect(await inspect(fresh)).toEqual(before);
+    s.offline=true;await context.setOffline(true);await fresh.reload();await waitAppReady(fresh);
+    expect(await inspect(fresh)).toEqual(before);
+  });
+});

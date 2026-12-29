@@ -32,8 +32,12 @@
       return this.persistTransition(state=>this.core.enqueueBatch ? this.core.enqueueBatch(state,jobs,uuid) : jobs.reduce((s,job)=>this.core.enqueue(s,job,uuid),state),{intent}).then(()=>{if(this.online())this.flush();});
     }
     commitReceipt(item, state, confirmed){
-      return this.persistTransition(s=>state ? this.core.reconcile(s,item.entity,item.id,state) :
-        this.core.acknowledge(s,item.entity,item.id,item.revision),{confirmed});
+      return this.persistTransition(s=>{
+        const head=s.records[this.core.key(item.entity,item.id)]?.head;
+        if(!confirmed||head?.requestId!==item.requestId||head.revision!==item.revision||
+           state?.revision!==item.revision)throw Error('ACK_MISMATCH');
+        return this.core.acknowledge(s,item.entity,item.id,item.revision);
+      },{confirmed});
     }
     pendingCount(){
       let count=0;
@@ -71,9 +75,28 @@
       return true;
     }
     cancelRetryTimer(){if(this.retryTimer!==null){this.clearTimer(this.retryTimer);this.retryTimer=null;}}
-    resetBackoff(){this.cancelRetryTimer();this.retryStep=0;}
-    scheduleRetry(){if(this.retryTimer!==null||!this.online()||!this.pendingCount())return;const pending=this.core.pending(this.state);if(this.retryPolicy&&!this.retryPolicy(pending)){this.onChange(this.pendingCount());return;}const delay=this.retryDelays[Math.min(this.retryStep,this.retryDelays.length-1)];this.retryStep=Math.min(this.retryStep+1,this.retryDelays.length-1);this.retryTimer=this.setTimer(()=>{this.retryTimer=null;this.flush();},delay);}
-flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.resolve(false);if(this.loop)return this.loop;this.cancelRetryTimer();if(!this.online())return Promise.resolve(false);this.lastFailureCode=null;let failed=false;
+    resetBackoff(){this.cancelRetryTimer();this.retryStep=0;this.unconfirmedRuns=0;}
+    resetAuthorization(){return this.persistTransition(s=>({...s,authPaused:false}));}
+    async pauseFor(error){
+      const auth=error?.code==='AUTH_FAILED';
+      const until=Number(error?.retryAt)||(error?.code==='HTTP_429'?Date.now()+60000:0);
+      if(!auth&&!(until>Date.now()))return;
+      await this.persistTransition(s=>({...s,authPaused:!!s.authPaused||auth,retryAt:Math.max(s.retryAt||0,until)}));
+    }
+    scheduleRetry(){
+      if(this.state.authPaused||this.retryTimer!==null||!this.online()||!this.pendingCount())return;
+      if(this.lastFailureCode==='UNCONFIRMED'){
+        this.unconfirmedRuns=(this.unconfirmedRuns||0)+1;
+        if(this.unconfirmedRuns>3)return;
+      }
+      const pending=this.core.pending(this.state);
+      if(this.retryPolicy&&!this.retryPolicy(pending)){this.onChange(this.pendingCount());return;}
+      const delay=Math.min(2147483647,Math.max((this.state.retryAt||0)-Date.now()+250,
+        this.retryDelays[Math.min(this.retryStep,this.retryDelays.length-1)]));
+      this.retryStep=Math.min(this.retryStep+1,this.retryDelays.length-1);
+      this.retryTimer=this.setTimer(()=>{this.retryTimer=null;this.flush();},delay);
+    }
+    flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.resolve(false);if(this.loop)return this.loop;this.cancelRetryTimer();if(!this.online())return Promise.resolve(false);this.lastFailureCode=null;let failed=false;
       const maxParallel=this.concurrency;const failedEntities=new Set();const inFlight=new Map();
       const keyOf=item=>`${item.entity}:${item.id}`;
       const settleOne=async item=>{
@@ -93,6 +116,7 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
         if((item.attempted||item.restoreCheck)&&typeof this.transport.verifyStrict==='function'){
           let probe=null;
           try{probe=await this.transport.verifyStrict(item);}catch(_probeError){probe=null;}
+          if(probe?.status==='paused'){failed=true;failedEntities.add(key);await this.pauseFor(probe.error);return;}
           verifiedPrevious=probe?.status==='previous'&&probe.state?.revision===item.revision-1;
           if(probe&&probe.state&&probe.status==='applied'){
             await this.commitReceipt(item,probe.state,true);
@@ -113,8 +137,12 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
         const tracked=(async()=>{
           let result;try{result=await request;}catch(sendError){result={ok:false,result:sendError&&sendError.code?sendError:{code:'NETWORK',message:String(sendError)}};}
           try{
-            if(!result.ok){
-              const error=result.result;
+            if(!result?.ok){
+              const error=result?.result;
+              if(error?.code==='DUPLICATE_ID'){
+                await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,null,error.code));
+                failedEntities.add(key);return;
+              }
               if(item.entity==='ticket' && ['INVALID_INPUT','TICKET_DETAILS_TOO_LONG'].includes(error?.code)){
                 await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,null,error.code));
                 failedEntities.add(key);
@@ -128,7 +156,8 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
                 if(recovered)return;
               }
               if(error&&error.code==='REVISION_GAP'){await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,error.state));failedEntities.add(key);return;}
-              this.lastFailureCode=error?.code;
+              this.lastFailureCode=error?.code||'UNCONFIRMED';
+              if(error?.retryAt||['AUTH_FAILED','HTTP_429'].includes(error?.code))await this.pauseFor(error);
               failed=true;failedEntities.add(key);return;
             }
             // Читабельний STALE: сервер уже тримає новішу ревізію, ніж baseline цієї
@@ -141,7 +170,10 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
               const serverState=result.state||(result.result&&result.result.state)||{};
               await this.persistTransition(s=>this.core.markConflict(s,item.entity,item.id,serverState));failedEntities.add(key);return;
             }
-            await this.commitReceipt(item,result.state,result.confirmed===true);
+            if(result.confirmed!==true||result.state?.revision!==item.revision){
+              this.lastFailureCode='UNCONFIRMED';failed=true;failedEntities.add(key);return;
+            }
+            await this.commitReceipt(item,result.state,true);
             this.resetBackoff();
           }finally{inFlight.delete(key);}
         })();
@@ -149,6 +181,7 @@ flush(){if(this.restoreBlocked||this.state.restorePaused===true)return Promise.r
       };
       this.loop=(async()=>{await this.write;
         for(;;){
+          if(this.state.authPaused||this.state.retryAt>Date.now()){failed=true;break;}
           if(inFlight.size<maxParallel&&this.online()){
             // Preserve pending() order but clone only the selected request.
             let head;

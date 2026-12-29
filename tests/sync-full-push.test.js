@@ -30,7 +30,7 @@ function makeContext({ online = true, scriptUrl = 'https://script.example', conf
   const transport = {
     send: async mutation => {
       sent.push({ entity: mutation.entity, id: mutation.id, action: mutation.action, revision: mutation.revision });
-      return send ? send(mutation) : { ok: true, state: { revision: mutation.revision, tombstone: false }, result: { status: 'ok', outcome: 'APPLIED' } };
+      return send ? send(mutation) : { ok:true,confirmed:true,state: { revision: mutation.revision, tombstone: false }, result: { status: 'ok', outcome: 'APPLIED' } };
     }
   };
   const engine = new Engine({
@@ -94,8 +94,8 @@ const shift = (id, hours) => ({ id, date: '01.09.2026', hours: hours || 8, cowor
     const env = makeContext({
       tickets: [ticket('t1'), ticket('t2')], shifts: [],
       send: m => (m.id === 't1'
-        ? { ok: true, state: { revision: 55, tombstone: false }, result: { status: 'ok', outcome: 'STALE' } }
-        : { ok: true, state: { revision: m.revision, tombstone: false }, result: { status: 'ok', outcome: 'APPLIED' } })
+        ? { ok:true,confirmed:true,state: { revision: 55, tombstone: false }, result: { status: 'ok', outcome: 'STALE' } }
+        : { ok:true,confirmed:true,state: { revision: m.revision, tombstone: false }, result: { status: 'ok', outcome: 'APPLIED' } })
     });
     await env.engine.init();
     await env.context.mtSyncFullPushLocalDatabase({});

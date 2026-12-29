@@ -28,6 +28,9 @@
     });
     try{
       const response=await Promise.race([fetchImpl(url,{...options,signal:controller.signal}),deadline]);
+      const retry=response.headers?.get?.('Retry-After');
+      const until=retry?(/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry)):0;
+      if(!response.ok)return {ok:false,body:{code:[401,403].includes(response.status)?'AUTH_FAILED':'HTTP_'+response.status,retryAt:Number.isFinite(until)?until:0}};
       const body=await Promise.race([response.json(),deadline]);
       return {ok:response.ok,body};
     }finally{clearTimeout(timer);}
@@ -60,6 +63,13 @@
     }
     return {...mutation,body};
   }
+  function matchesState(m,s){
+    return s?.revision===m.revision && s.tombstone===m.action.startsWith('delete') &&
+      (s.entityType===undefined||s.entityType===m.entity) &&
+      (s.entityId===undefined||String(s.entityId)===String(m.id)) &&
+      (s.exists===undefined||s.exists===!s.tombstone);
+  }
+  function pause(body){return body?.code==='AUTH_FAILED'||body?.retryAt>Date.now()||body?.code==='HTTP_429';}
   function create(options){
     const fetchImpl=options.fetch, random=options.random, now=options.now || Date.now;
     async function verify(mutation){
@@ -70,11 +80,12 @@
         try{
           const url=await signedStateUrl(options.url(mutation),mutation,options.secret(),random,now);
           const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
-          if(!response.ok) continue;
+          if(pause(response.body))return {ok:false,result:response.body};
+          if(!response.ok||response.body?.status!=='ok')continue;
           const data=response.body; const state=data && data.state;
           const revision=Number(state?.revision);
           if(revision>=mutation.revision){
-            if(revision===mutation.revision && state.fingerprint===expectedFingerprint)return {ok:true,state,confirmed:true};
+            if(matchesState(mutation,state) && state.fingerprint===expectedFingerprint)return {ok:true,state,confirmed:true};
             return {ok:false,result:{status:'error',code:'CONFLICT',state}};
           }
         }catch(_err){}
@@ -92,10 +103,11 @@
       try{
         const url=await signedStateUrl(options.url(mutation),mutation,options.secret(),random,now);
         const response=await fetchTimed(fetchImpl,url,{method:'GET',mode:'cors'},options.verifyTimeoutMs||1000);
-        if(!response.ok) return {status:'unknown'};
+        if(pause(response.body))return {status:'paused',error:response.body};
+        if(!response.ok||response.body?.status!=='ok')return {status:'unknown'};
         const data=response.body; const state=data&&data.state;
         if(mutation.restoreCheck&&state&&Number.isSafeInteger(state.revision)&&state.revision===mutation.revision-1)return {status:'previous',state};
-        if(!state||Number(state.revision)!==Number(mutation.revision)) return {status:'unknown'};
+        if(!matchesState(mutation,state)) return {status:'unknown'};
         const expectedFingerprint=await semanticFingerprint(mutation);
         if(state.fingerprint===expectedFingerprint || state.fingerprint===await semanticFingerprint(outgoingMutation(mutation))) return {status:'applied',state};
         return {status:'conflict',state};
@@ -117,8 +129,9 @@
           const {state}=result;
           const confirmed=['APPLIED','IDEMPOTENT_SUCCESS'].includes(result.outcome) &&
             result.requestId===mutation.requestId && result.id===String(mutation.id) &&
-            result.action===mutation.action && state?.revision===mutation.revision &&
+            result.action===mutation.action && matchesState(mutation,state) &&
             state.fingerprint===await semanticFingerprint(mutation);
+          if(!confirmed&&result.outcome!=='STALE')return {ok:false,confirmed:false,result:{code:'UNCONFIRMED'}};
           return {ok:true,state,result,confirmed};
         }
         return {ok:false,result};

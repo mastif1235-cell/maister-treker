@@ -63,7 +63,7 @@ function storage(seed){let value=JSON.parse(JSON.stringify(seed||{records:{}}));
 (async()=>{
   let online=true;const sends=[];
   const db=storage();
-  const engine=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>online,transport:{send:async m=>{sends.push(m);return{ok:true,state:{revision:m.revision,tombstone:false}};}}});
+  const engine=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>online,transport:{send:async m=>{sends.push(m);return{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}};}}});
   await engine.init();
   await engine.seedBaseline('ticket','t1',{revision:7,tombstone:false});
   assert.equal(engine.pendingCount(),0,'seeded entity not pending');
@@ -76,7 +76,7 @@ function storage(seed){let value=JSON.parse(JSON.stringify(seed||{records:{}}));
 
   const shiftSends=[];
   const shiftDb=storage();
-  const shiftEngine=new Engine({core,storage:shiftDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{shiftSends.push(m);return{ok:true,state:{revision:m.revision,tombstone:false}};}}});
+  const shiftEngine=new Engine({core,storage:shiftDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{shiftSends.push(m);return{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}};}}});
   await shiftEngine.init();
   await shiftEngine.seedBaseline('shift','s1',{revision:4,tombstone:false});
   await shiftEngine.recordDiff('shift',[{id:'s1',hours:8}],[{id:'s1',hours:9}]);

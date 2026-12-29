@@ -6,7 +6,7 @@ function storage(seed={records:{}}){let value=JSON.parse(JSON.stringify(seed));l
 const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]});
 (async()=>{
   let online=false,sends=0;const db=storage();
-  const engine=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>online,transport:{send:async m=>{sends++;return{ok:true,state:{revision:m.revision,tombstone:m.action==='deleteTicket'}};}}});
+  const engine=new Engine({core,storage:db,payload:(_entity,item)=>item,online:()=>online,transport:{send:async m=>{sends++;return{ok:true,confirmed:true,state:{revision:m.revision,tombstone:m.action==='deleteTicket'}};}}});
   await engine.init();
   await engine.recordDiff('ticket',[],[payload('t1')]);
   assert.equal(sends,0,'offline queues without network');assert.equal(core.pending(db.value()).length,1,'journal durable before send');
@@ -14,7 +14,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
 
   const pending=core.markAttempted(core.enqueue({records:{}},{entity:'ticket',id:'restart',payload:payload('restart')},()=> 'restart_request_abcdefghijkl'),'ticket','restart');
   const restartDb=storage(pending);let restartSends=0;
-  const restarted=new Engine({core,storage:restartDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{restartSends++;return{ok:true,state:{revision:m.revision,tombstone:false}};}}});
+  const restarted=new Engine({core,storage:restartDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{restartSends++;return{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}};}}});
   await restarted.init();await restarted.loop;assert.equal(restartSends,1,'already-online startup recovers head');
 
   const offlineRestartPending=core.markAttempted(core.enqueue({records:{}},{entity:'ticket',id:'offline-restart',payload:payload('offline-restart')},()=> 'offline_restart_request_abcdefghijkl'),'ticket','offline-restart');
@@ -23,7 +23,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
   try{
     globalThis.setTimeout=function(fn,delay){assert.equal(this,globalThis,'browser timer keeps its Window/global receiver');const timer={id:browserTimers.length+1,fn,delay,cancelled:false};browserTimers.push(timer);return timer.id;};
     globalThis.clearTimeout=function(id){assert.equal(this,globalThis,'browser clearTimer keeps its Window/global receiver');const timer=browserTimers.find(item=>item.id===id);if(timer)timer.cancelled=true;};
-    const offlineRestarted=new Engine({core,storage:offlineRestartDb,payload:(_entity,item)=>item,online:()=>restartOnline,transport:{send:async m=>{restartOnlineSends++;return restartTransportOk?{ok:true,state:{revision:m.revision,tombstone:false}}:{ok:false,result:{status:'error',code:'NETWORK'}};}}});
+    const offlineRestarted=new Engine({core,storage:offlineRestartDb,payload:(_entity,item)=>item,online:()=>restartOnline,transport:{send:async m=>{restartOnlineSends++;return restartTransportOk?{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}}:{ok:false,result:{status:'error',code:'NETWORK'}};}}});
     await offlineRestarted.init();assert.equal(restartOnlineSends,0,'offline cold start restores pending without sending');
     restartOnline=true;await offlineRestarted.flush();
     assert.equal(restartOnlineSends,1,'online event path starts one immediate Google send');
@@ -37,7 +37,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
   }
 
   let tail=core.enqueue({records:{}},{entity:'ticket',id:'tail',payload:payload('tail')},()=> 'head_request_abcdefghijkl');tail=core.markAttempted(tail,'ticket','tail');tail=core.enqueue(tail,{entity:'ticket',id:'tail',payload:{...payload('tail'),content:'edit'}},()=> 'tail_request_abcdefghijkl');
-  const tailDb=storage(tail);let order=[];const tailEngine=new Engine({core,storage:tailDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{order.push(m.action);return{ok:true,state:{revision:m.revision,tombstone:false}};}}});
+  const tailDb=storage(tail);let order=[];const tailEngine=new Engine({core,storage:tailDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{order.push(m.action);return{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}};}}});
   await tailEngine.init();await tailEngine.loop;assert.deepEqual(order,['addTicket','updateTicket'],'restart recovers head then tail serially');
 
   const stuckItem={entity:'ticket',id:'production-gap',action:'addTicket',revision:2,requestId:'stuck_request_abcdefghijkl',body:{...payload('production-gap'),action:'addTicket',revision:2}};
@@ -46,7 +46,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
   const recoveryEngine=new Engine({core,storage:stuckDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{
     recoveredSends.push({action:m.action,revision:m.revision,id:m.id});
     if(m.revision===2)return{ok:false,result:{status:'error',code:'REVISION_GAP',state:{revision:0,rowIndex:-1,tombstone:false}}};
-    return{ok:true,state:{revision:1,tombstone:false}};
+    return{ok:true,confirmed:true,state:{revision:1,tombstone:false}};
   }}});
   await recoveryEngine.init();await recoveryEngine.loop;
   assert.deepEqual(recoveredSends,[{action:'addTicket',revision:2,id:'production-gap'},{action:'addTicket',revision:1,id:'production-gap'}],'only exact missing-row addTicket gap is rebased once');
@@ -59,7 +59,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
   const malformedEngine=new Engine({core,storage:malformedDb,payload:(_entity,item)=>item,online:()=>true,transport:{send:async m=>{
     malformedSends.push({revision:m.revision,bodyRevision:m.body.revision,bodyAction:m.body.action,bodyId:m.body.id});
     if(m.body.revision===2)return{ok:false,result:{status:'error',code:'REVISION_GAP',state:{revision:0,rowIndex:-1,tombstone:false}}};
-    return{ok:true,state:{revision:1,tombstone:false}};
+    return{ok:true,confirmed:true,state:{revision:1,tombstone:false}};
   }}});
   await malformedEngine.init();await malformedEngine.loop;
   assert.deepEqual(malformedSends,[
@@ -84,7 +84,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
 
   let transportOk=false,backoffSends=0,timerId=0;const timers=[];
   const backoffDb=storage();
-  const backoffEngine=new Engine({core,storage:backoffDb,payload:(_entity,item)=>item,online:()=>true,retryDelays:[2000,5000,15000,30000],setTimeout:(fn,delay)=>{const timer={id:++timerId,fn,delay,cancelled:false};timers.push(timer);return timer.id;},clearTimeout:id=>{const timer=timers.find(item=>item.id===id);if(timer)timer.cancelled=true;},transport:{send:async m=>{backoffSends++;return transportOk?{ok:true,state:{revision:m.revision,tombstone:false}}:{ok:false,result:{status:'error',code:'NETWORK'}};}}});
+  const backoffEngine=new Engine({core,storage:backoffDb,payload:(_entity,item)=>item,online:()=>true,retryDelays:[2000,5000,15000,30000],setTimeout:(fn,delay)=>{const timer={id:++timerId,fn,delay,cancelled:false};timers.push(timer);return timer.id;},clearTimeout:id=>{const timer=timers.find(item=>item.id===id);if(timer)timer.cancelled=true;},transport:{send:async m=>{backoffSends++;return transportOk?{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}}:{ok:false,result:{status:'error',code:'NETWORK'}};}}});
   await backoffEngine.init();await backoffEngine.recordDiff('ticket',[],[payload('backoff')]);await backoffEngine.loop;
   assert.equal(backoffSends,1,'transport failure performs only one immediate request');
   assert.equal(timers.length,1,'transport failure schedules one retry timer');
@@ -100,7 +100,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
   assert.equal(backoffEngine.pendingCount(),0,'successful delayed retry clears pending');
 
   transportOk=false;const manualTimers=[];let manualSends=0;
-  const manualEngine=new Engine({core,storage:storage(),payload:(_entity,item)=>item,online:()=>true,retryDelays:[2000,5000,15000,30000],setTimeout:(fn,delay)=>{const timer={id:manualTimers.length+1,fn,delay,cancelled:false};manualTimers.push(timer);return timer.id;},clearTimeout:id=>{const timer=manualTimers.find(item=>item.id===id);if(timer)timer.cancelled=true;},transport:{send:async m=>{manualSends++;return transportOk?{ok:true,state:{revision:m.revision,tombstone:false}}:{ok:false,result:{status:'error',code:'NETWORK'}};}}});
+  const manualEngine=new Engine({core,storage:storage(),payload:(_entity,item)=>item,online:()=>true,retryDelays:[2000,5000,15000,30000],setTimeout:(fn,delay)=>{const timer={id:manualTimers.length+1,fn,delay,cancelled:false};manualTimers.push(timer);return timer.id;},clearTimeout:id=>{const timer=manualTimers.find(item=>item.id===id);if(timer)timer.cancelled=true;},transport:{send:async m=>{manualSends++;return transportOk?{ok:true,confirmed:true,state:{revision:m.revision,tombstone:false}}:{ok:false,result:{status:'error',code:'NETWORK'}};}}});
   await manualEngine.init();await manualEngine.recordDiff('ticket',[],[payload('manual')]);await manualEngine.loop;
   assert.equal(manualSends,1,'manual scenario begins with one failed request');
   transportOk=true;await manualEngine.flush();
@@ -112,7 +112,7 @@ const payload=id=>({id,date:'23.08.2026',time:'10:00',content:'x',sum:1,tags:[]}
   const independentEngine=new Engine({core,storage:independentDb,payload:(_entity,item)=>item,online:()=>true,setTimeout:()=>1,clearTimeout:()=>{},transport:{send:async item=>{
     independentCalls.push(`${item.entity}:${item.id}:${item.revision}`);
     if(item.id==='A')return{ok:false,result:{status:'error',code:'VALIDATION_FAILED'}};
-    return{ok:true,state:{revision:item.revision,tombstone:false}};
+    return{ok:true,confirmed:true,state:{revision:item.revision,tombstone:false}};
   }}});
   await independentEngine.init();
   await independentEngine.recordDiff('ticket',[],[payload('A'),payload('B')]);

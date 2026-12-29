@@ -132,29 +132,37 @@ async function syncShiftsMonthlyTelegramMessage(){
   try{
     const monthKey = localMonthKey(new Date());
     const text = buildCurrentMonthShiftsTelegramText();
-    if(settings.tgShiftsMsgId && settings.tgShiftsMsgMonth === monthKey){
-      // той самий місяць — редагуємо вже надіслане повідомлення
-      const res = await fetch(`https://api.telegram.org/bot${token}/editMessageText`, {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({chat_id: chatId, message_id: settings.tgShiftsMsgId, text: text.slice(0,4000)})
-      });
-      const data = await res.json();
-      if(data.ok) return;
-      // NEW: якщо редагування не вдалось (наприклад, повідомлення видалили
-      // вручну з чату) — не мовчимо, а надсилаємо нове замість втраченого
-    }
-    // новий місяць або ще не надсилали цього місяця — нове повідомлення
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({chat_id: chatId, text: text.slice(0,4000)})
+    if(text.length>4096){globalThis.showToast?.('Звіт змін завеликий для Telegram. Скопіюйте повний текст.');return;}
+    const key='mtShiftTelegram:'+monthKey+':'+chatId,store=globalThis.localStorage;
+    const marker=store?.getItem(key)||settings.tgShiftIntent?.[key];
+    if(marker==='pending'){globalThis.showToast?.('Доставка змін невідома. Перевірте Telegram.');return;}
+    const previous=Number(marker)||(settings.tgShiftsMsgMonth===monthKey&&(!settings.tgShiftsMsgChat||settings.tgShiftsMsgChat===chatId)?settings.tgShiftsMsgId:0);
+    const mark=value=>{
+      if(store){if(value)store.setItem(key,value);else store.removeItem(key);}
+      else{settings.tgShiftIntent||={};settings.tgShiftIntent[key]=value;saveSettings();}
+    };
+    const send=(method,fields)=>fetch(`https://api.telegram.org/bot${token}/${method}`,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      signal:globalThis.AbortSignal?.timeout?.(30000),body:JSON.stringify({chat_id:chatId,text,...fields})
     });
-    const data = await res.json();
-    if(data.ok){
-      settings.tgShiftsMsgId = data.result.message_id;
-      settings.tgShiftsMsgMonth = monthKey;
-      saveSettings();
+    if(previous){
+      const res=await send('editMessageText',{message_id:previous});
+      const data=await res.json();
+      if(res.ok&&data.ok===true||res.status===400&&/message is not modified/i.test(data.description))return;
+      if(res.status!==400||data.ok!==false||!/message to edit not found/i.test(data.description)){
+        globalThis.showToast?.('Не вдалося оновити зміни. Старе повідомлення збережено.');return;
+      }
     }
-  }catch(e){ /* немає інтернету чи Telegram недоступний — не критично, спробуємо при наступній зміні */ }
+    mark('pending');
+    const res=await send('sendMessage',{});
+    const data=await res.json();
+    if(data.ok===false&&res.status<500){mark('');return;}
+    const id=data.result?.message_id;
+    if(!res.ok||data.ok!==true||!Number.isSafeInteger(id)||id<1||String(data.result?.chat?.id)!==chatId)throw Error('TELEGRAM_UNKNOWN');
+    mark(String(id));
+    settings.tgShiftsMsgId=id;settings.tgShiftsMsgMonth=monthKey;settings.tgShiftsMsgChat=chatId;
+    saveSettings();
+  }catch(e){globalThis.showToast?.('Доставку змін не підтверджено. Перевірте Telegram.');}
   finally{
     shiftsTelegramSyncBusy = false;
     if(shiftsTelegramSyncQueued){

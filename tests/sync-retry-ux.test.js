@@ -27,7 +27,7 @@ function harness(options){
     online:()=>options.online !== false,
     onChange:(_pending,confirmedAt)=>{if(confirmedAt) confirmations.push(confirmedAt);},
     setTimeout:()=>0,clearTimeout(){},
-    transport:{send:async message=>{ sent.push(message); if(options.onSend) return options.onSend(message); return {ok:true, state:{revision:message.revision, tombstone:false}}; }}
+    transport:{send:async message=>{ sent.push(message); if(options.onSend) return options.onSend(message); return {ok:true,confirmed:true,state:{revision:message.revision, tombstone:false}}; }}
   });
   const nodes = {
     syncQueueRetryBtn:{disabled:false, textContent:'Повторити'},
@@ -79,7 +79,7 @@ const queued = (id, content='x')=>core.enqueue({records:{}}, {entity:'ticket', i
   let releaseSend = null;
   const busy = harness({
     state:queued('t2'),
-    onSend:message=>new Promise(resolve=>{ releaseSend = ()=>resolve({ok:true, state:{revision:message.revision, tombstone:false}}); })
+    onSend:message=>new Promise(resolve=>{ releaseSend = ()=>resolve({ok:true,confirmed:true,state:{revision:message.revision, tombstone:false}}); })
   });
   await busy.engine.init();
   const running = busy.engine.flush(); // фоновa синхронізація вже почалась
@@ -146,7 +146,11 @@ const queued = (id, content='x')=>core.enqueue({records:{}}, {entity:'ticket', i
   await exact.engine.init();
   await exact.context.retrySyncQueue();
   assert.equal(exact.confirmations.length,1);
-  assert.equal(idle.confirmations.length,0,'a reply without a verified receipt does not show a confirmation time');
+  assert.equal(idle.confirmations.length,1);
+  const invalid=harness({state:queued('t8'),onSend:async item=>({ok:true,state:{revision:item.revision}})});
+  await invalid.engine.init();await invalid.context.retrySyncQueue();
+  assert.equal(invalid.engine.pendingCount(),1);
+  assert.equal(invalid.confirmations.length,0,'a reply without a verified receipt does not show a confirmation time');
 
   const settingsSource=fs.readFileSync(path.join(__dirname,'..','js','settings-render.js'),'utf8');
   const local=new Map(),label={textContent:''};

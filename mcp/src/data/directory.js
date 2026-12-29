@@ -6,12 +6,12 @@
    only READ this key next to the ticket snapshot. The directory contains
    place names and their aliases only (no tickets, no clients, no phones).
 
-   Storage: ONE key `mt:directory:v1` with the envelope
+   Read-only migration source in KV, key `mt:directory:v1` with the envelope
      {v:1, savedAt:<ms>, data:{cities:[...], streets:[...]}}
    City   = {id, name, aliases[], active, updatedAt}
    Street = {id, cityId, name, aliases[], active, updatedAt}
 
-   Merge semantics: KV is the UNION of every phone's directory keyed by UUID.
+   Merge semantics: the SQLite coordinator stores the UNION of every phone's directory keyed by UUID.
    A second phone with its own directory (same or different UUIDs) can never
    erase the first one's identities; for one UUID the newer `updatedAt` wins
    (rename, alias, archive), the incoming copy wins a tie. Nothing is ever
@@ -30,9 +30,9 @@ export const DIRECTORY_LIMITS = {
   maxBodyBytes: 1048576,
   maxCities: 2000,
   maxStreets: 20000,
-  maxName: 120,
-  maxAliases: 40,
-  maxAliasChars: 120,
+  maxName: 300,
+  maxAliases: 100,
+  maxAliasChars: 300,
   maxUpdatedAt: 40
 };
 
@@ -144,6 +144,14 @@ export function mergeDirectories(existing, incoming){
   return {cities: Array.from(cities.values()), streets: Array.from(streets.values())};
 }
 
+function outsideLimits(data){
+  return [...data.cities,...data.streets].some(r=>
+    r.name.length>DIRECTORY_LIMITS.maxName ||
+    (r.aliases!==undefined&&(!Array.isArray(r.aliases)||r.aliases.length>DIRECTORY_LIMITS.maxAliases||
+       r.aliases.some(a=>typeof a!=='string'||!a.trim()||a.length>DIRECTORY_LIMITS.maxAliasChars)))||
+    (r.updatedAt!==undefined&&(typeof r.updatedAt!=='string'||r.updatedAt.length>DIRECTORY_LIMITS.maxUpdatedAt))||
+    (r.active!==undefined&&typeof r.active!=='boolean'));
+}
 function parseEnvelope(raw){
   if(!raw) return null;
   let parsed = null;
@@ -151,12 +159,13 @@ function parseEnvelope(raw){
   catch(_err){ return null; }
   if(!parsed || parsed.v !== DIRECTORY_VERSION || typeof parsed.savedAt !== 'number' || !parsed.data) return null;
   const cleaned = sanitizeDirectory({v:DIRECTORY_VERSION, cities:parsed.data.cities, streets:parsed.data.streets});
-  if(!cleaned.ok) return null;
+  if(!cleaned.ok||cleaned.dropped||outsideLimits(parsed.data)) return null;
   return {savedAt: parsed.savedAt, data: cleaned.data};
 }
 
 /* KV-backed store. get() is memoised for a few seconds inside the isolate so
    one /ask turn (several tool calls) reads KV once; put() invalidates it. */
+const writes=new WeakMap();
 export function createDirectoryStore(options){
   const kv = (options && options.kv) || null;
   const now = (options && options.now) || Date.now;
@@ -182,19 +191,92 @@ export function createDirectoryStore(options){
   }
 
   async function put(raw){
+    if(!kv)return {ok:false,code:'KV_UNAVAILABLE'};
+    // Same-adapter serialization for local fixtures. The Worker uses the durable transaction.
+    const prior=writes.get(kv)||Promise.resolve();
+    const current=prior.catch(()=>{}).then(()=>commit(raw));
+    writes.set(kv,current);
+    try{return await current;}finally{if(writes.get(kv)===current)writes.delete(kv);}
+  }
+  async function commit(raw){
     const cleaned = sanitizeDirectory(raw);
     if(!cleaned.ok) return cleaned;
     if(!kv) return {ok:false, code:'KV_UNAVAILABLE'};
-    const existing = await readEnvelope();
+    if(cleaned.dropped||outsideLimits(raw))return {ok:false,code:'INVALID_DIRECTORY'};
+    let existing;
+    try{
+      const stored=await kv.get(directoryKey());
+      if(stored!=null&&!(existing=parseEnvelope(stored)))throw Error('BAD_DIRECTORY');
+    }catch{return {ok:false,code:'KV_READ_FAILED'};}
     const merged = mergeDirectories(existing ? existing.data : null, cleaned.data);
+    if(merged.cities.length>DIRECTORY_LIMITS.maxCities||merged.streets.length>DIRECTORY_LIMITS.maxStreets)
+      return {ok:false,code:'DIRECTORY_TOO_LARGE'};
     const savedAt = now();
     try{ await kv.put(directoryKey(), JSON.stringify({v:DIRECTORY_VERSION, savedAt, data:merged})); }
     catch(_err){ log('directory_kv_write_failed'); return {ok:false, code:'KV_WRITE_FAILED'}; }
     memo = null;
-    return {ok:true, cities:merged.cities.length, streets:merged.streets.length, dropped:cleaned.dropped, savedAt};
+    return {ok:true, contract:2, cities:merged.cities.length, streets:merged.streets.length, dropped:cleaned.dropped, savedAt};
   }
 
   function invalidate(){ memo = null; }
 
   return {get, put, invalidate};
+}
+
+export class DirectoryCoordinator {
+  constructor(ctx,env){this.storage=ctx.storage;this.legacy=env.MT_SNAPSHOT_KV;}
+  async fetch(request){
+    try{
+      const incoming=request.method==='POST'?await request.json():null;
+      const db=this.storage;
+      let seed=null;
+      if(await db.get('parts')===undefined){
+        if(!this.legacy)throw Error('NO_BASELINE');
+        seed=await this.legacy.get(directoryKey());
+        if(seed!=null&&!parseEnvelope(seed))throw Error('BAD_BASELINE');
+      }
+      const result=await db.transaction(async tx=>{
+        const count=await tx.get('parts');
+        const adapter={
+          async get(){
+            if(count===undefined)return seed;
+            if(!Number.isSafeInteger(count)||count<1)throw Error('BAD_COUNT');
+            let data='';
+            for(let i=0;i<count;i++){
+              const part=await tx.get('dir:'+i);
+              if(typeof part!=='string')throw Error('BAD_PART');
+              data+=part;
+            }
+            return data;
+          },
+          async put(_,data){
+            const parts=data.match(/[\s\S]{1,20000}/gu);
+            for(const [i,part] of parts.entries())await tx.put('dir:'+i,part);
+            for(let i=parts.length;i<count;i++)await tx.delete('dir:'+i);
+            await tx.put('parts',parts.length);
+          }
+        };
+        const store=createDirectoryStore({kv:adapter});
+        if(request.method!=='POST')return store.get();
+        const answer=await store.put(incoming);
+        if(answer.code==='KV_WRITE_FAILED')throw Error('WRITE_ABORT');
+        return answer;
+      });
+      return Response.json(result);
+    }catch{return Response.json({ok:false,available:false,code:'KV_UNAVAILABLE'},{status:503});}
+  }
+}
+
+export function coordinatedDirectory(env){
+  const namespace=env.MT_DIRECTORY;
+  async function call(data){
+    try{
+      if(!namespace)throw Error('NO_COORDINATOR');
+      const stub=namespace.get(namespace.idFromName('mt:directory:v1'));
+      const res=await stub.fetch('https://directory.internal/book',data!==undefined?{method:'POST',body:JSON.stringify(data)}:{method:'GET'});
+      if(!res.ok)throw Error('UNAVAILABLE');
+      return await res.json();
+    }catch{return {ok:false,available:false,code:'KV_UNAVAILABLE'};}
+  }
+  return {get:()=>call(),put:call,invalidate(){}};
 }

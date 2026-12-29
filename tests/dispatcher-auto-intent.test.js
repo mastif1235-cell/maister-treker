@@ -4,7 +4,7 @@ const source=fs.readFileSync('js/dispatcher-report-client.js','utf8');
 function harness(){
   let raw=null,clock=1000,unavailable=false;const timers=new Map(),calls=[],config={dispatcherReportEndpoint:'https://script.google.com/macros/s/synthetic/exec',dispatcherReportEnabled:false};
   const ctx={URL};vm.runInNewContext(source,ctx);
-  const deps={storage:{getItem:()=>raw,setItem:(_k,v)=>{raw=v;}},settings:()=>config,tickets:()=>[],ticket:()=>null,now:()=>clock,requestId:()=> 'synthetic-request-'+clock++,setTimeout:fn=>{const id=clock++;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),send:async(_u,r)=>{calls.push(r);if(unavailable)throw new Error('REPORT_NETWORK_ERROR');return {ok:true,inserted:0,updated:0,unchanged:0,deleted:r.deletes.length};}};
+  const deps={storage:{getItem:()=>raw,setItem:(_k,v)=>{raw=v;}},settings:()=>config,tickets:()=>[],ticket:()=>null,now:()=>clock,requestId:()=> 'synthetic-request-'+clock++,setTimeout:fn=>{const id=clock++;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),send:async(_u,r)=>{calls.push(r);if(unavailable)throw new Error('REPORT_NETWORK_ERROR');return {ok:true,items:require("./helpers/report-ack.cjs")(r),inserted:0,updated:0,unchanged:0,deleted:r.deletes.length};}};
   let q=ctx.MTDispatcherReportClient.createOutbox(deps);
   return {get q(){return q;},config,calls,raw:()=>JSON.parse(raw),timers,fail:v=>{unavailable=v;},advance:()=>{clock+=10000;},reload:()=>{q=ctx.MTDispatcherReportClient.createOutbox(deps);},tick:async()=>{const tasks=[...timers.values()];timers.clear();for(const fn of tasks)fn();await q.flush({reason:'auto'});}};
 }
@@ -35,7 +35,7 @@ function harness(){
   saved.operations.push({id:'real-stale',action:'delete',version:1,attempts:1,error:'STALE_VERSION'},{id:'historical',action:'delete',version:1,attempts:0,error:'INVALID_DTO'});store.set('mtDispatcherReportOutboxV1',JSON.stringify(saved));
   vm.runInNewContext(source,ctx);await docEvents.DOMContentLoaded();assert.equal(sends,0);assert.equal(ctx.MTDispatcherReport.delivery('real-stale').code,'STALE_VERSION');assert.equal(ctx.MTDispatcherReport.delivery('historical').code,'INVALID_DTO');
   ctx.settings.dispatcherReportEnabled=true;
-  ctx.fetch=async(_u,opts)=>{sends++;const r=JSON.parse(opts.body);assert.equal(JSON.stringify(r.body.deletes.map(d=>d.ticket_id)),JSON.stringify(['pending']),'ON resume never retries permanent errors');return {json:async()=>({ok:true,inserted:0,updated:0,unchanged:0,deleted:1})};};
+  ctx.fetch=async(_u,opts)=>{sends++;const r=JSON.parse(opts.body);assert.equal(JSON.stringify(r.body.deletes.map(d=>d.ticket_id)),JSON.stringify(['pending']),'ON resume never retries permanent errors');return {ok:true,json:async()=>({ok:true,items:require("./helpers/report-ack.cjs")(r.body),inserted:0,updated:0,unchanged:0,deleted:1})};};
   await events.focus();await ctx.MTDispatcherReport.flush({reason:'auto'});assert.equal(sends,1);assert.equal(ctx.MTDispatcherReport.status().failed,2);
   // OFF changed while projection is awaited must stop before network I/O.
   let resolveDTO;const race=harness();race.config.dispatcherReportEnabled=true;

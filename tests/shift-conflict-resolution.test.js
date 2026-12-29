@@ -41,7 +41,7 @@ function harness(options){
   const engine = new Engine({
     core, storage:db, payload:(_entity, item)=>item, online:()=>true,
     transport:{
-      send:async message=>{ sent.push(message); return {ok:true, state:{revision:message.revision, tombstone:message.action === 'deleteShift'}}; },
+      send:async message=>{ sent.push(message); return {ok:true,confirmed:true,state:{revision:message.revision, tombstone:message.action === 'deleteShift'}}; },
       getEntityState:options.getEntityState,
       listAll:options.listAll
     }

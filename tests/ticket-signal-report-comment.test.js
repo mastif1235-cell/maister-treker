@@ -66,7 +66,7 @@ vm.runInContext(telegramSource,telegramContext);
 const dispatcherText=telegramContext.dispatcherTicketText('Заявка\nMAC: AA:BB\n📶 Сигнал ONU: -23 dBm\nsignal: -23\nonuSignal: -23\nРоботи виконано');
 assert.equal(dispatcherText,'Заявка\nMAC: AA:BB\nРоботи виконано','dispatcher text excludes all ONU signal representations');
 assert.match(telegramContext.buildTelegramBackupText({content:contentWithSignal}),/📶 Сигнал ONU: -20 dBm/,'personal Telegram backup text includes ONU signal through content');
-assert.match(telegramSource,/sendToTelegramChat\(id2, dispatcherTicketText\(t\.content\)/,'saved-ticket dispatcher path sanitizes text');
+assert.match(telegramSource,/mtForward\(String\(id\),chatIds,dispatcherTicketText\(t\.content\)/,'saved-ticket dispatcher path sanitizes text');
 assert.match(telegramSource,/const text = dispatcherTicketText\(getCurrentTicketText\(\)\)/,'current-form dispatcher path sanitizes text');
 
 const tickets=[{id:'one',content:'unchanged'}],before=JSON.stringify(tickets);

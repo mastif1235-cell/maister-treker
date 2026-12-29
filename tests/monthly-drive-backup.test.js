@@ -314,3 +314,19 @@ test('retention refuses manual/legacy anchors and wrong size or digest',async()=
   await assert.rejects(request({id:auto.id,month:'2027-02',size:Number(auto.size),digest:'0'.repeat(64)}),/RETENTION/);
   assert.equal(trashActions(h).length,0);
 });
+
+for(const partial of [true,false])test('9291: manual save after lost '+(partial?'first chunk':'last ACK')+' preserves old and fresh bytes',async()=>{
+  const h=await harness(),old=partial?new Blob([Buffer.alloc(4194305,3)]):binaryFile,current=new Blob(['newer bytes']);
+  h.change({lost:true});
+  await h.make(async()=>old,{binary:true}).run();
+  const id=h.state.pending.id;
+  assert.equal(h.files.size,partial?0:1);
+  const last=await h.make(async()=>current,{binary:true,resume:async()=>old}).run({manual:true});
+  assert.notEqual(last.id,id);
+  assert.equal(h.files.get(id).size,String(old.size));
+  assert.equal(h.files.get(last.id).size,String(current.size));
+  assert.equal(h.chunks,partial?3:2);
+  assert.equal(String(h.data),await current.text());
+  assert.ok(Date.parse(last.verifiedAt)&&Date.parse(last.when));
+  assert.equal(h.state.pending,null);
+});

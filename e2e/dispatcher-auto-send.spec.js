@@ -37,7 +37,7 @@ function makeServer(){
     mutations++;
     const result=request.action==='report_status'
       ?{ok:true,active_count:rows.size,deleted_count:0,id_set_hash:'',earliest_date:'2026-10-10',latest_date:'2026-10-10'}
-      :{ok:true,inserted,updated,unchanged:0,deleted,rejected:0,errors:0};
+      :{ok:true,items:require('../tests/helpers/report-ack.cjs')(request),inserted,updated,unchanged:0,deleted,rejected:0,errors:0};
     acks.set(request.request_id,result);
     return result;
   }
