@@ -57,12 +57,12 @@ export default { ...app, async fetch(req,env,ctx) {
  if(hash!=='__DIGEST__')return new Response('not found',{status:404});
  if(!env.MT_DIRECTORY)return Response.json({ok:false},{status:503});
  const ns=env.MT_DIRECTORY, stub=ns.get(ns.idFromName('mt:directory:v1:dev-probe:9291'));
- const mk=i=>({v:1,cities:[{id:'test-mt9291-'+i,name:'Synthetic '+i,aliases:[],active:true,updatedAt:'2026-12-29T00:00:00.000Z'}],streets:[]});
+ const mk=i=>({v:1,cities:[{id:('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')),name:'Synthetic '+i,aliases:[],active:true,updatedAt:'2026-12-29T00:00:00.000Z'}],streets:[]});
  const writes=await Promise.all(Array.from({length:12},(_,i)=>stub.fetch('https://directory.internal/book',{method:'POST',body:JSON.stringify(mk(i))}).then(r=>r.json())));
  const read=await stub.fetch('https://directory.internal/book').then(r=>r.json());
  const ids=new Set((read.data?.cities||[]).map(x=>x.id));
- const ok=writes.every(x=>x.ok===true)&&Array.from({length:12},(_,i)=>ids.has('test-mt9291-'+i)).every(Boolean);
- return Response.json({ok,successCount:writes.filter(x=>x.ok).length,stored:Array.from({length:12},(_,i)=>ids.has('test-mt9291-'+i)).filter(Boolean).length}, {status:ok?200:500});
+ const ok=writes.every(x=>x.ok===true)&&Array.from({length:12},(_,i)=>ids.has(('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')))).every(Boolean);
+ return Response.json({ok,successCount:writes.filter(x=>x.ok).length,stored:Array.from({length:12},(_,i)=>ids.has(('00000000-0000-4000-8000-0000000092'+String(i).padStart(2,'0')))).filter(Boolean).length}, {status:ok?200:500});
 }};
 """.replace("__DIGEST__",digest)
 entry=pathlib.Path("mcp/.mt9291-probe.mjs");entry.write_text(wrapper)
