@@ -15,13 +15,20 @@
   async function load(){ let request; await transaction('readonly',store=>{request=store.get(KEY);}); return request.result || {records:{}}; }
   // Private crash recovery data never enters the exported journal or transport.
   const RECOVERY='local-recovery-v1';
+  async function migrateRecovery(){
+    const db=await open();
+    try{await root.MTSubscriberVault.migrate(db,STORE,RECOVERY,'recovery');}
+    finally{db.close();}
+  }
   async function recovery(){
     let request;
     await transaction('readonly',store=>{request=store.get(RECOVERY);});
-    return request.result;
+    return root.MTSubscriberVault?root.MTSubscriberVault.reveal(request.result,'recovery'):request.result;
   }
   async function beginRestore(previous){
-    await transaction('readwrite',store=>store.add({kind:'restore',previous},RECOVERY));
+    const record={kind:'restore',previous};
+    const saved=root.MTSubscriberVault?await root.MTSubscriberVault.seal(record,'recovery'):record;
+    await transaction('readwrite',store=>store.add(saved,RECOVERY));
   }
   async function finishRecovery(id){
     await transaction('readwrite',store=>{
@@ -30,10 +37,11 @@
     });
   }
   async function save(state,options){
+    const intent=options?.intent&&root.MTSubscriberVault?await root.MTSubscriberVault.seal(options.intent,'recovery'):options?.intent;
     await transaction('readwrite',store=>{
       store.put(state,KEY);
       if(options?.commitRestore)store.delete(RECOVERY);
-      else if(options?.intent)store.put(options.intent,RECOVERY);
+      else if(options?.intent)store.put(intent,RECOVERY);
     });
     return state;
   }
@@ -61,5 +69,5 @@
     });
     return accepted;
   }
-  root.MTSyncJournalStorage={DB_NAME,DB_VERSION,STORE,KEY,load,save,recovery,beginRestore,finishRecovery,loadReportIntents,changeReportIntent};
+  root.MTSyncJournalStorage={DB_NAME,DB_VERSION,STORE,KEY,load,save,recovery,migrateRecovery,beginRestore,finishRecovery,loadReportIntents,changeReportIntent};
 })(typeof globalThis!=='undefined'?globalThis:this);

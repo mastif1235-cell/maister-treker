@@ -169,13 +169,40 @@ function readPrimaryTicketDraft(){
 }
 async function readTicketDraft(){
   await draftWrite;
-  const primary=readPrimaryTicketDraft(),rescue=await draftRescueTransaction('readonly');
+  let primary=readPrimaryTicketDraft();
+  const rescue=await draftRescueTransaction('readonly');
+  if(globalThis.MTSubscriberVault){
+    primary=await MTSubscriberVault.reveal(primary,'draft');
+    if(rescue.value)rescue.value=await MTSubscriberVault.reveal(rescue.value,'draft');
+  }
   if(!rescue.ok&&(draftFallbackActive||typeof ticketsDb!=='undefined'&&ticketsDb))throw Error('DRAFT_READ_FAILED');
   if(rescue.ok)draftFallbackActive=!!rescue.value;
   if(rescue.value&&(!primary||Number(rescue.value.ts)>=Number(primary.ts)))return rescue.value.draft||null;
   return primary;
 }
+// Reuse an already authenticated box only for the same unchanged field and owner.
+let mtDraftCredential=null;
 function writeTicketDraft(draft,reconcile=false){
+  const fields=globalThis.MTSubscriberVault?.fields(draft);
+  if(!fields?.length){
+    mtDraftCredential=null;
+    return mtCommitDraft(draft,reconcile);
+  }
+  const single=fields.length===1&&fields[0][0]===draft.state;
+  const secret=single?draft.state.password:null,owner=fields[0][1];
+  if(single&&mtDraftCredential?.owner===owner&&mtDraftCredential.secret===secret){
+    const safe={...draft,state:{...draft.state,password:mtDraftCredential.box}};
+    return mtCommitDraft(safe,reconcile);
+  }
+  const version=++draftWriteVersion;
+  draftWrite=MTSubscriberVault.seal(draft,'draft').then(safe=>{
+    if(version!==draftWriteVersion)return false;
+    mtDraftCredential=single?{secret,owner,box:safe.state.password}:null;
+    return mtCommitDraft(safe,reconcile);
+  }).catch(()=>{draftWarning();return false;});
+  return draftWrite;
+}
+function mtCommitDraft(draft,reconcile){
   if(globalThis.MTSingleWriterLock?.warn()===false)return Promise.resolve(false);
   const ts=Math.max(Date.now(),Number(draft?.ts)||0),version=++draftWriteVersion;
   let localOk=false;

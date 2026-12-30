@@ -70,7 +70,16 @@ function ticketsDbReadOnce(){
     }catch(e){ console.error('IndexedDB заявок: читання викинуло виняток', e); done({status:'error', message:'TX_THROW'}); }
   });
 }
-function ticketsDbRead(){
+async function ticketsDbRead(){
+  await mtTicketWriteTail;
+  const read=await mtTicketRawRead();
+  if(read.status==='ok'&&globalThis.MTSubscriberVault){
+    try{read.value=await MTSubscriberVault.reveal(read.value,'tickets');}
+    catch{return {status:'error',message:'CREDENTIAL_READ'};}
+  }
+  return read;
+}
+function mtTicketRawRead(){
   return ticketsDbReadOnce().then((result)=>{
     if(result && result.status==='error'){
       // одноразовий повтор ловить короткі транзакційні збої (навантаження/конкурентна транзакція)
@@ -84,7 +93,14 @@ function ticketsDbRead(){
 function ticketsDbGet(){
   return ticketsDbRead().then((result)=> result && result.status==='ok' ? result.value : undefined);
 }
+let mtTicketWriteTail=Promise.resolve();
 function ticketsDbPut(value){
+  if(!globalThis.MTSubscriberVault)return mtTicketRawPut(value);
+  const snapshot=structuredClone(value);
+  mtTicketWriteTail=mtTicketWriteTail.then(async()=>mtTicketRawPut(await MTSubscriberVault.seal(snapshot,'tickets'))).catch(()=>false);
+  return mtTicketWriteTail;
+}
+function mtTicketRawPut(value){
   return new Promise((resolve)=>{
     if(!ticketsDb){ resolve(false); return; }
     try{

@@ -35,7 +35,7 @@ function makeWorld({ticket,live,startId=100}){
       throw new Error('unexpected fetch: '+url);
     },
   };
-  vm.createContext(context);vm.runInContext(source,context);
+  vm.createContext(context);vm.runInContext(source,context);require('./helpers/load-telegram-security.cjs')(context);
   context.resolvePhotoAsync=async()=>'data:image/jpeg;base64,AA==';
   context.fetchWithRetry=async function(url,opts){
     const endpoint=String(url).match(/\/(sendMessage|sendPhoto|sendMediaGroup|sendDocument|editMessageText|editMessageMedia)$/)?.[1];

@@ -314,7 +314,7 @@ async function sendCurrentTicketToDispatcher(){
    текст, фото (якщо є) і повний JSON-знімок усіх полів заявки окремим
    файлом — так група завжди показує АКТУАЛЬНИЙ стан, а не застарілу версію
    після редагування, і жодне поле не губиться (навіть те, чого нема в тексті:
-   логін/пароль, вулиця/будинок/квартира, теги, geo-посилання тощо).
+   логін без пароля, вулиця/будинок/квартира, теги, geo-посилання тощо).
    Спрацьовує лише якщо в Налаштуваннях заповнені tgBotToken і tgBackupChatId,
    інакше нічого не робить. Не блокує збереження заявки — викликається без await. */
 // Telegram не дає видалити частину повідомлень ніколи (ліміт віку, права в
@@ -362,7 +362,7 @@ function buildTelegramBackupText(t){
   const geoUrl=typeof MTToolsCore!=='undefined' ? MTToolsCore.googleMapsUrl(t) : (t.geoLink||'');
   if(geoUrl && !String(t.content||'').includes(geoUrl)) extra.push(`📍 Геолокація: ${geoUrl}`);
   if(t.login) extra.push(`👤 Логін: ${t.login}`);
-  if(t.password) extra.push(`🔑 Пароль: ${t.password}`);
+
   if(!extra.length) return t.content || '';
   return `${t.content||''}\n------------------\n${extra.join('\n')}`;
 }
@@ -677,7 +677,7 @@ async function backupTicketToTelegramNow(t){
         if(moveBlock)t.tgBackupCleanupMsgIds=[...new Set([...(t.tgBackupCleanupMsgIds||[]),data.result.message_id])];
         await saveTicketsLocalOnly();}}
     }
-    // 1) текст — повна версія, включно з приватною міткою/геолокацією/логіном-паролем
+    // 1) текст — повна версія, включно з приватною міткою/геолокацією/логіном
     if(t.content){
       const text = buildTelegramBackupText(t); // ліміт Telegram на текст повідомлення
       if(oldMsgIds.tgTextMsgId&&!moveBlock){if(!await editTelegramBackupTextMessage(t,chatId,oldMsgIds.tgTextMsgId,text))throw new Error('TELEGRAM_EDIT_TEXT_FAILED');textOk=true;reusedText=true;t.tgTextMsgId=oldMsgIds.tgTextMsgId;}
@@ -803,7 +803,7 @@ async function backupTicketToTelegramNow(t){
     // кінець нового блоку (id durably в черзі очищення до успіху).
     let jsonOk = false;
     try{
-      const jsonTicket = typeof securityStripSystemSecrets==='function' ? securityStripSystemSecrets(t) : {...t};
+      const jsonTicket = securityTelegramSanitizeTicketForArchive(t);
       delete jsonTicket.tgBackupPending;
       const jsonBlob = new Blob([JSON.stringify(jsonTicket, null, 2)], {type:'application/json'});
       if(oldMsgIds.tgJsonMsgId&&!moveBlock){
@@ -902,7 +902,7 @@ async function backupTicketToTelegramNow(t){
 
 /* ---- Відновлення ОДНІЄЇ заявки з Telegram-архіву -------------------------
    Кожна заявка при бекапі (backupTicketToTelegram) додатково зберігається в
-   групі повним JSON-файлом (ticket-<id>.json) з УСІМА полями: логін/пароль,
+   групі повним JSON-файлом (ticket-<id>.json) з УСІМА полями: логін без пароля,
    номер договору, geo, нотатка майстра, а також ідентифікатори оригінальних
    повідомлень у групі (tgSepMsgId/tgTextMsgId/tgPhotoMsgId/tgJsonMsgId) —
    тому після відновлення кнопки "🕘" і "☁️✅" продовжують працювати так,

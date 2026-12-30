@@ -10,7 +10,7 @@ const settingsSource=fs.readFileSync(path.join(root,'js','settings-core.js'),'ut
 const ticketsSource=fs.readFileSync(path.join(root,'js','tickets-domain.js'),'utf8');
 const appSource=fs.readFileSync(path.join(root,'app.js'),'utf8');
 
-const saveDeletedSource=ticketsSource.slice(ticketsSource.indexOf('function saveDeletedTickets('),ticketsSource.indexOf('\nasync function restoreDeletedTicket',ticketsSource.indexOf('function saveDeletedTickets(')));
+const saveDeletedSource=ticketsSource.slice(ticketsSource.indexOf('async function saveDeletedTickets('),ticketsSource.indexOf('\nasync function restoreDeletedTicket',ticketsSource.indexOf('async function saveDeletedTickets(')));
 const migrationSource=appSource.slice(appSource.indexOf('async function migrateLegacySyncState(){'),appSource.indexOf('\nfunction isEntitySynced',appSource.indexOf('async function migrateLegacySyncState(){')));
 
 function settingsContext(lock){
@@ -39,11 +39,11 @@ async function migrationContext(lock){
 (async()=>{
   const readerSettings=settingsContext(false);readerSettings.context.saveSettings();
   assert.equal(readerSettings.writes.length,0,'SW-A reader cannot persist settings');
-  const readerTrash=deletedContext(false);readerTrash.context.saveDeletedTickets();
+  const readerTrash=deletedContext(false);await readerTrash.context.saveDeletedTickets();
   assert.equal(readerTrash.writes.length,0,'SW-B reader cannot persist deleted tickets');
 
   const writerSettings=settingsContext(true);writerSettings.context.saveSettings();
-  const writerTrash=deletedContext(true);writerTrash.context.saveDeletedTickets();
+  const writerTrash=deletedContext(true);await writerTrash.context.saveDeletedTickets();
   assert.equal(writerSettings.writes.length,1,'SW-C writer still saves settings');
   assert.equal(writerTrash.writes.length,1,'SW-C writer still saves deleted tickets');
 
@@ -51,7 +51,7 @@ async function migrationContext(lock){
   assert.deepEqual(readerMigration,{writes:[],journalWrites:0,ticketWrites:0,trashWrites:0},'SW-D reader skips all startup migration persistence');
 
   assert.doesNotThrow(()=>settingsContext(undefined).context.saveSettings(),'SW-E settings save remains compatible without lock runtime');
-  assert.doesNotThrow(()=>deletedContext(undefined).context.saveDeletedTickets(),'SW-E trash save remains compatible without lock runtime');
+  await assert.doesNotReject(()=>deletedContext(undefined).context.saveDeletedTickets(),'SW-E trash save remains compatible without lock runtime');
   await assert.doesNotReject(()=>migrationContext(undefined),'SW-E migration remains compatible without lock runtime');
   console.log('PASS settings, trash and legacy migration persistence obey the single-writer gate');
 })().catch(error=>{console.error(error);process.exitCode=1;});

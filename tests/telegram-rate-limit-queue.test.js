@@ -26,7 +26,7 @@ const context={AbortController,Blob,FormData,console:{error(){}},navigator:{onLi
     return response({ok:true,result:{message_id:nextMessage++}});
   }
 };
-vm.createContext(context);vm.runInContext(source,context);
+vm.createContext(context);vm.runInContext(source,context);require('./helpers/load-telegram-security.cjs')(context);
 
 (async()=>{
   await Promise.all([context.backupTicketToTelegram(tickets[0]),context.backupTicketToTelegram(tickets[1])]);

@@ -42,7 +42,7 @@ function harness(options){
     }
   };
   vm.createContext(context);
-  vm.runInContext(source, context, {filename:'js/photo-telegram-domain.js'});
+  vm.runInContext(source, context, {filename:'js/photo-telegram-domain.js'});require('./helpers/load-telegram-security.cjs')(context);
   context.fetchWithRetry = async (url, opts)=>{
     const endpoint = String(url).match(/\/(sendMessage|sendPhoto|sendDocument|editMessageText)$/)?.[1];
     if(endpoint === 'editMessageText') return response({ok:true, result:{message_id:JSON.parse(opts?.body || '{}').message_id}});

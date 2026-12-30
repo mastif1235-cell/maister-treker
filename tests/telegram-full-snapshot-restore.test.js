@@ -62,7 +62,7 @@ function makeWorld(opts){
   };
   vm.createContext(context);
   vm.runInContext(securitySource,context,{filename:'js/security-hardening.js'});
-  vm.runInContext(source,context,{filename:'js/telegram-full-snapshot.js'});
+  vm.runInContext(source,context,{filename:'js/telegram-full-snapshot.js'});require('./helpers/load-telegram-security.cjs')(context);
   // Підміни СТРОГО після runInContext
   context.fetchWithRetry=async(url,opts)=>{
     url=String(url);

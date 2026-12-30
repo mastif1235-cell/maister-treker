@@ -1,5 +1,9 @@
 /* ---- Нейтральні операції localStorage для локального стану ---- */
 function loadJSON(key, fallback){
+  if(key==='tickets'&&globalThis.MTSubscriberVault){
+    const raw=localStorage.getItem(key);
+    if(raw)try{return MTSubscriberVault.localRead(key,raw);}catch{return fallback;}
+  }
   return MTStorageRegistry.safeJsonGet(localStorage,key,fallback,value=>value!==null&&value!==undefined);
 }
 

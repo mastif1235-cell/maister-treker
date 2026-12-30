@@ -25,7 +25,7 @@ for(const mode of ['partial','lost','rejected','double','long','mixed','ok']){
  sent.push([id,text.length]);if(mode==='lost')throw Error('lost')
  return Response.json({ok:true,result:{message_id:sent.length,chat:{id}}})
  }}
- vm.runInNewContext(read('js/photo-telegram-domain.js'),c);c.buildMonthlyTelegramReport=async()=> 'report'
+ vm.runInNewContext(read('js/photo-telegram-domain.js'),c);require('../helpers/load-telegram-security.cjs')(c);c.buildMonthlyTelegramReport=async()=> 'report'
  if(['double','long','mixed'].includes(mode)){
  const jobs=[];if(mode==='mixed')c.chooseDispatcherAndSend=f=>jobs.push(f(['1','2']))
  for(let i=0;i<(mode==='long'?1:2);i++)await c.sendTicketToDispatcher(1)

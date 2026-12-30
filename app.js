@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.72 · 2026-12-29';
+const APP_VERSION = 'v92.73 · 2026-12-30';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9292';
+globalThis.MTAppRuntimeRevision = 'runtime-9293';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -162,7 +162,7 @@ async function migrateLegacySyncState(){
   tickets.forEach(t=>{delete t.syncAction;delete t.synced;});
   deletedTickets.forEach(t=>{delete t.pendingCloudDelete;});
   if(hadLegacyTicketFields && ((typeof ticketsStoreWritable!=='function')||ticketsStoreWritable())) await ticketsDbPut(tickets);
-  if(hadLegacyDeletes) saveDeletedTickets();
+  if(hadLegacyDeletes) await saveDeletedTickets();
 }
 function isEntitySynced(entity,id,missing){
   if(!syncEngine) return false;
@@ -191,8 +191,7 @@ function ticketToSyncPayload(t){
   // Фікс аудиту (P0): відкритий текст пароля в Google Sheets — це витік:
   // таблиця зазвичай спільна для бригади, а стовпець «нотатки_майстра» читає
   // будь-хто з доступом до листа. Тому в хмару йде лише позначка, що пароль
-  // ІСНУЄ — сам він лишається в локальній IndexedDB і в особистому
-  // Telegram-бекапі майстра. Зворотний бік: парсер нотатки розуміє цю
+  // ІСНУЄ — сам він лишається в локальній IndexedDB та у зашифрованому файлі власника. Зворотний бік: парсер нотатки розуміє цю
   // позначку і не перетворює її на «пароль».
   if(t.password) backupExtra.push('Пароль: @local-only');
   // NEW: "Завантажити дані з хмари" раніше замінювала заявки лише на
@@ -388,6 +387,14 @@ async function init(){
   }catch(dbOpenError){
     ticketsDb = null;
     globalThis.MTSafeError?.reportError?.(dbOpenError,{scope:'tickets-db-open',userMessage:'Локальна база заявок недоступна.'});
+  }
+  try{
+    await MTSubscriberVault.init(ticketsDb,backupDb);
+    const trashRaw=localStorage.getItem('deletedTickets');
+    if(trashRaw)deletedTickets=MTSubscriberVault.localRead('deletedTickets',trashRaw);
+  }catch{
+    document.body.textContent='Не вдалося перевірити захищені поля. Збережені записи не видалено. Відкрийте цей профіль знову. Не очищайте дані застосунку.';
+    return;
   }
   if(typeof mtRecoverLocalWrite==='function' && ticketsDb){
     try{await mtRecoverLocalWrite();}

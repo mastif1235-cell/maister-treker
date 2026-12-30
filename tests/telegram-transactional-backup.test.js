@@ -20,7 +20,7 @@ function makeHarness({photo=true,failAt=''}){
       throw new Error('unexpected direct fetch');
     }
   };
-  vm.createContext(context);vm.runInContext(source,context);
+  vm.createContext(context);vm.runInContext(source,context);require('./helpers/load-telegram-security.cjs')(context);
   context.resolvePhotoAsync=async()=>photo?'data:image/jpeg;base64,AA==':null;
   context.fetchWithRetry=async (url,opts)=>{
     const endpoint=String(url).match(/\/(sendMessage|sendPhoto|sendDocument|editMessageText)$/)?.[1];

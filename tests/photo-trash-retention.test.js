@@ -74,8 +74,8 @@ function harness({deletedTickets=[],persistFails=false,ticketPersistFails=false,
   await sharedPhoto.context.cleanupExpiredDeletedTickets(now);
   assert.deepEqual(sharedPhoto.physicalDeletes,[],'an expired trash record never destroys a photo still referenced by a live ticket');
 
-  assert.match(source,/if\(!saveDeletedTickets\(retained\)\)[\s\S]*?return \{ok:false[\s\S]*?deleteUnreferencedTicketPhotos/,'expiry cannot enter physical cleanup before metadata persistence succeeds');
-  assert.match(source,/if\(!saveDeletedTickets\(next\)\)return \{ok:false[\s\S]*?deleteUnreferencedTicketPhotos/,'normal trash cannot enter physical cleanup before metadata persistence succeeds');
+  assert.match(source,/if\(!await saveDeletedTickets\(retained\)\)[\s\S]*?return \{ok:false[\s\S]*?deleteUnreferencedTicketPhotos/,'expiry cannot enter physical cleanup before metadata persistence succeeds');
+  assert.match(source,/if\(!await saveDeletedTickets\(next\)\)return \{ok:false[\s\S]*?deleteUnreferencedTicketPhotos/,'normal trash cannot enter physical cleanup before metadata persistence succeeds');
   assert.doesNotMatch(source,/DELETED_TICKETS_MAX/,'the old automatic 31st-ticket/photo purge remains removed');
   console.log('PASS photo trash commits metadata first and preserves blobs across persistence/cleanup failures');
 })().catch(error=>{console.error(error);process.exitCode=1;});

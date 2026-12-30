@@ -426,7 +426,7 @@ async function mtTrashRecover(){
       next.push({...t,trashPending:false});
     }catch{next.push(t);showToast('Видалення очікує запису в чергу');}
   }
-  if(saveDeletedTickets(next))deletedTickets=next;
+  if(await saveDeletedTickets(next))deletedTickets=next;
 }
 function mtDeleteQueued(id){
   const row=syncEngine?.state?.records?.['ticket:'+id];
@@ -460,7 +460,7 @@ async function mtDeleteOne(id){
       renderTicketsScreen();showToast('Видалено локально. Запис до черги не підтверджено.');return true;
     }
     moved.copy.trashPending=false;
-    if(!saveDeletedTickets())moved.copy.trashPending=true;
+    if(!await saveDeletedTickets())moved.copy.trashPending=true;
   }
   const notice=await recordDispatcherTicketChange(ticket,'delete');
   renderTicketsScreen();
@@ -536,7 +536,7 @@ async function mtExpire(now){
   const {expired,retained}=splitExpiredDeletedTickets(now);
   if(!expired.length)return {ok:true,removed:0,cleanupFailed:false};
   // Durable metadata transition is the commit point. No photo deletion before it.
-  if(!saveDeletedTickets(retained)){
+  if(!await saveDeletedTickets(retained)){
     showToast('⚠️ Не вдалося зберегти очищення кошика. Фото не видалені; спробуємо пізніше.');
     return {ok:false,removed:0,cleanupFailed:false};
   }
@@ -552,16 +552,20 @@ async function moveTicketToTrash(ticket){
   copy.trashPending=true;
   const {expired,retained}=splitExpiredDeletedTickets(copy.deletedAt);
   const next=[copy,...retained];
-  if(!saveDeletedTickets(next))return {ok:false,copy:null,cleanupFailed:false};
+  if(!await saveDeletedTickets(next))return {ok:false,copy:null,cleanupFailed:false};
   deletedTickets=next;
   const cleanup=await deleteUnreferencedTicketPhotos(expired,next);
   if(!cleanup.ok)showToast('⚠️ Заявку збережено в кошику, але частину прострочених фото не вдалося прибрати. Фото лишились на пристрої.');
   return {ok:true,copy,cleanupFailed:!cleanup.ok};
 }
 
-function saveDeletedTickets(nextTickets=deletedTickets){
+async function saveDeletedTickets(nextTickets=deletedTickets){
   if(typeof MTSingleWriterLock!=='undefined'&&!MTSingleWriterLock.warn())return false;
-  try{localStorage.setItem('deletedTickets',JSON.stringify(nextTickets));return true;}
+  try{
+    if(globalThis.MTSubscriberVault)await MTSubscriberVault.localWrite('deletedTickets',nextTickets);
+    else localStorage.setItem('deletedTickets',JSON.stringify(nextTickets));
+    return true;
+  }
   catch(error){
     globalThis.MTSafeError?.reportError?.(error,{scope:'deleted-tickets-persist'});
     if(typeof showToast==='function')showToast('⚠️ Не вдалося зберегти кошик. Не закривайте застосунок і звільніть місце.');
@@ -637,7 +641,7 @@ async function mtRestoreOne(deletedAt,restoreKey){
     }
     const reportNotice=await recordDispatcherTicketChange(restored,'upsert');
     const next=deletedTickets.filter(t=>t.trashId!==source.trashId);
-    if(!saveDeletedTickets(next)){
+    if(!await saveDeletedTickets(next)){
       // Жива заявка durably збережена (маркер усередині неї), запис кошика
       // лишається: повторний «Відновити» безпечно повторить лише cleanup.
       showToast(reportNotice|| (pending
@@ -665,7 +669,7 @@ async function mtPurgeOne(deletedAt){
   if(!ticket||ticket.trashPending)return false;
   if(!await openConfirmModal({title:'Видалити заявку з кошика остаточно?',message:'Відновити після цього буде неможливо; фото цієї заявки також буде видалено з пристрою.',confirmLabel:'Видалити назавжди',danger:true}))return false;
   const next=deletedTickets.filter(t=>t.trashId!==ticket.trashId);
-  if(!saveDeletedTickets(next)){
+  if(!await saveDeletedTickets(next)){
     showToast('Не вдалося зберегти кошик. Фото не видалені, заявку можна відновити.');
     return false;
   }

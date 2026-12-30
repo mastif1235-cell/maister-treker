@@ -20,7 +20,7 @@ function ticketEmergencyRecord(){
   try{
     const raw=localStorage.getItem(PENDING_TICKETS_FALLBACK_KEY);
     if(raw==null)return null;
-    const data=JSON.parse(raw);
+    const data=globalThis.MTSubscriberVault?MTSubscriberVault.localRead(PENDING_TICKETS_FALLBACK_KEY,raw):JSON.parse(raw);
     if(Array.isArray(data))return {rows:data};
     if(data?.version===2&&Array.isArray(data.rows)&&Array.isArray(data.changes))return data;
   }catch(_){}
@@ -50,6 +50,7 @@ function ticketDelta(before,after){
   return changes;
 }
 async function ticketCommitCleanup(intentId){
+  if(globalThis.MTSubscriberVault)await MTSubscriberVault.drain(PENDING_TICKETS_FALLBACK_KEY);
   if(pendingTicketsConflict)return;
   const storage=globalThis.MTSyncJournalStorage||globalThis.syncEngine?.storage;
   for(const id of new Set([pendingTicketIntentId,intentId])){
@@ -117,7 +118,7 @@ function showPendingTicketsFallbackWarning(message){
   pendingTicketsFallbackWarningShown = true;
   showToast(message);
 }
-function savePendingTicketsFallback(intentId){
+async function savePendingTicketsFallback(intentId){
   if(globalThis.MTSingleWriterLock?.canWrite?.()===false)return false;
   if(pendingTicketsConflict) return false;
   try{
@@ -125,7 +126,8 @@ function savePendingTicketsFallback(intentId){
     const value=ticketPrimarySnapshot===null?tickets:{
       version:2,rows:tickets,changes:ticketDelta(ticketPrimarySnapshot,tickets),intentId:id
     };
-    localStorage.setItem(PENDING_TICKETS_FALLBACK_KEY,JSON.stringify(value));
+    if(globalThis.MTSubscriberVault)await MTSubscriberVault.localWrite(PENDING_TICKETS_FALLBACK_KEY,value);
+    else localStorage.setItem(PENDING_TICKETS_FALLBACK_KEY,JSON.stringify(value));
     pendingTicketIntentId=id;
     showPendingTicketsFallbackWarning('⚠️ Локальна база не записалася в IndexedDB. Дані тимчасово збережено в аварійній копії.');
     return true;
@@ -254,13 +256,11 @@ function saveTickets(reportId){
     // режимі) має лишатись усередині: дані в аварійну копію, false — викликану
     // стороні, необроблених реєкцій по сторінці більше немає.
     globalThis.MTSafeError?.reportError?.(error,{scope:'tickets-save'});
-    try{ savePendingTicketsFallback(); }catch(_fallbackError){}
-    return false;
+    return savePendingTicketsFallback().then(()=>false,()=>false);
   });
   }catch(syncError){
     try{ globalThis.MTSafeError?.reportError?.(syncError,{scope:'tickets-save-sync'}); }catch(_reportError){}
-    try{ savePendingTicketsFallback(); }catch(_fallbackError){}
-    return Promise.resolve(false);
+    return savePendingTicketsFallback().then(()=>false,()=>false);
   }
 }
 function saveTicketsLocalOnly(){
@@ -274,13 +274,11 @@ function saveTicketsLocalOnly(){
   }).catch(error=>{
     // Та сама гарантія «без необроблених реєкцій», що й у saveTickets().
     globalThis.MTSafeError?.reportError?.(error,{scope:'tickets-save-local'});
-    try{ savePendingTicketsFallback(); }catch(_fallbackError){}
-    return false;
+    return savePendingTicketsFallback().then(()=>false,()=>false);
   });
   }catch(syncError){
     try{ globalThis.MTSafeError?.reportError?.(syncError,{scope:'tickets-save-local-sync'}); }catch(_reportError){}
-    try{ savePendingTicketsFallback(); }catch(_fallbackError){}
-    return Promise.resolve(false);
+    return savePendingTicketsFallback().then(()=>false,()=>false);
   }
 }
 /* Єдиний безпечний шлях повного перезапису бази заявок. Якщо останнє читання

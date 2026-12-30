@@ -302,6 +302,7 @@ if(typeof window!=='undefined'){
   globalThis.mtRecoverLocalWrite=async function(){
     const storage=globalThis.MTSyncJournalStorage;
     if(!storage?.recovery || !MTSingleWriterLock.canWrite())return;
+    if(storage.migrateRecovery)await storage.migrateRecovery();
     const entry=await storage.recovery();
     if(!entry)return;
     let reportNotice='';
@@ -572,7 +573,7 @@ if(typeof window!=='undefined'){
   }
   async function mtBackupMigrateLegacySlots(){
     const raw=localStorage.getItem('autoBackupSlots');if(!raw||!backupDb)return;
-    let slots;try{slots=JSON.parse(raw);}catch(_e){return;}if(!Array.isArray(slots)||slots.length>3)return;
+    let slots;try{slots=globalThis.MTSubscriberVault?MTSubscriberVault.localRead('autoBackupSlots',raw):JSON.parse(raw);}catch(_e){return;}if(!Array.isArray(slots)||slots.length>3)return;
     const index=loadDailyBackupIndex();
     for(let i=0;i<slots.length;i++){
       const slot=slots[i],payload={app:'master-tracker',backupVersion:6,exportedAt:new Date(Number(slot?.ts)||Date.now()).toISOString(),tickets:slot?.tickets,shifts:slot?.shifts,settings:{},legacyMigrated:true};
@@ -619,6 +620,7 @@ if(typeof window!=='undefined'){
   const extraKeys=['deletedTickets','naryadQueue','ticketDraft','mtToolsCalculatorDraftV1'];
   async function extraState(){
     const out=Object.fromEntries(extraKeys.map(k=>[k,k==='ticketDraft'?null:JSON.parse(localStorage.getItem(k)||'null')]));
+    if(globalThis.MTSubscriberVault)out.deletedTickets=await MTSubscriberVault.reveal(out.deletedTickets,'deletedTickets');
     out.ticketDraft=typeof readTicketDraft==='function'?await readTicketDraft():JSON.parse(localStorage.getItem('ticketDraft')||'null');
     return out;
   }
@@ -626,6 +628,7 @@ if(typeof window!=='undefined'){
     for(const k of extraKeys){
       if(k==='ticketDraft'&&typeof writeTicketDraft==='function'){if(!await writeTicketDraft(values[k],true)||JSON.stringify(await readTicketDraft())!==JSON.stringify(values[k]))throw Error('DRAFT_WRITE_FAILED');continue;}
       if(values[k]==null)localStorage.removeItem(k);
+      else if(k==='deletedTickets'&&globalThis.MTSubscriberVault)await MTSubscriberVault.localWrite(k,values[k]);
       else localStorage.setItem(k,JSON.stringify(values[k]));
     }
     deletedTickets=values.deletedTickets||[];
@@ -633,8 +636,12 @@ if(typeof window!=='undefined'){
     toolsCalculatorDraft=values.mtToolsCalculatorDraftV1;
   }
   function safeLarge(data){
-    return JSON.parse(JSON.stringify(securityStripSystemSecrets(data),(k,v)=>
-      /^(?:password|passphrase|access_token|refresh_token|client_secret|clientSecret|apiKey|token|saveIntent|grant|privateKey|secret|botToken|bearerToken|pendingCloudDelete|syncAction|synced)$/i.test(k)?undefined:v));
+    const clean=securityStripSystemSecrets(data);
+    const owners=new Set([...(clean.tickets||[]),...(clean.extras?.deletedTickets||[]),clean.extras?.ticketDraft?.state]);
+    return JSON.parse(JSON.stringify(clean,function(k,v){
+      if(k==='password'&&owners.has(this)&&typeof v==='string')return v;
+      return /^(?:password|passphrase|access_token|refresh_token|client_secret|clientSecret|apiKey|token|saveIntent|grant|privateKey|secret|botToken|bearerToken|pendingCloudDelete|syncAction|synced)$/i.test(k)?undefined:v;
+    }));
   }
   function uniqueRows(rows){
     return Array.isArray(rows)&&rows.every(x=>x&&['number','string'].includes(typeof x.id)&&String(x.id).trim())&&

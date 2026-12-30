@@ -11,7 +11,10 @@ function openBackupDb(){
     return null;
   });
 }
-function backupDbPut(key, value){
+async function backupDbPut(key, value){
+  if(globalThis.MTSubscriberVault?.snapshot(key)){
+    try{value=await MTSubscriberVault.seal(value,'daily:'+key);}catch{return false;}
+  }
   return new Promise((resolve)=>{
     if(!backupDb){ resolve(false); return; }
     try{
@@ -24,7 +27,11 @@ function backupDbPut(key, value){
     }catch(e){ resolve(false); }
   });
 }
-function backupDbGet(key){
+async function backupDbGet(key){
+  const value=await mtRawBackupGet(key);
+  return globalThis.MTSubscriberVault?.snapshot(key)?MTSubscriberVault.reveal(value,'daily:'+key):value;
+}
+function mtRawBackupGet(key){
   return new Promise((resolve)=>{
     if(!backupDb){ resolve(null); return; }
     try{
@@ -58,8 +65,14 @@ function mtBackupStrict(mode,request){
     tx.onerror=tx.onabort=()=>reject(tx.error||Error('BACKUP_ABORT'));
   });
 }
-function mtReadBackupStrict(key){return mtBackupStrict('readonly',s=>s.get(key));}
-function mtAddBackupSlot(key,value){return mtBackupStrict('readwrite',s=>s.add(value,key));}
+async function mtReadBackupStrict(key){
+  const value=await mtBackupStrict('readonly',s=>s.get(key));
+  return globalThis.MTSubscriberVault?.snapshot(key)?MTSubscriberVault.reveal(value,'daily:'+key):value;
+}
+async function mtAddBackupSlot(key,value){
+  if(globalThis.MTSubscriberVault?.snapshot(key))value=await MTSubscriberVault.seal(value,'daily:'+key);
+  return mtBackupStrict('readwrite',s=>s.add(value,key));
+}
 async function mtRepairBackupIndex(){
   const keys=await mtBackupStrict('readonly',s=>s.getAllKeys());
   const index=loadDailyBackupIndex();

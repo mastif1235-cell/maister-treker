@@ -21,6 +21,7 @@
   "js/finance-utils.js",
   "js/shift-utils.js",
   "js/report-utils.js",
+  "js/subscriber-vault.js",
   "js/backup-storage.js",
   "js/settings-secrets-vault.js",
   "js/ticket-storage.js",

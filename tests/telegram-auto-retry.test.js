@@ -47,7 +47,7 @@ const context = {
 };
 
 vm.createContext(context);
-vm.runInContext(source, context);
+vm.runInContext(source, context);require('./helpers/load-telegram-security.cjs')(context);
 
 (async()=>{
   await context.backupTicketToTelegram(ticket);

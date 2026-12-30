@@ -91,7 +91,7 @@ function makeWorld({ticket,live,startId=100}){
       throw new Error('unexpected fetch: '+url);
     },
   };
-  vm.createContext(context);vm.runInContext(source,context);
+  vm.createContext(context);vm.runInContext(source,context);require('./helpers/load-telegram-security.cjs')(context);
   // Підміни СТРОГО після runInContext (hoisting джерела перетирає попередні).
   context.resolvePhotoAsync=async()=>'data:image/jpeg;base64,AA==';
   return {context,world,ticket};

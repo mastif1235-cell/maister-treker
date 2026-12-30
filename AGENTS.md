@@ -52,3 +52,5 @@
 - Синхронізація 9291, серверні контракти, Durable Object і відкат — [docs/SYNC-9291.md](docs/SYNC-9291.md).
 
 - Продуктивність 9292, власники кешів і межі повторного використання — [архітектура](docs/ARCHITECTURE.md#продуктивність-9292) і [збереження](docs/STORAGE.md#знімки-9292). Регресії — `tests/perf-9292-*.test.cjs`.
+
+- 9293. Записи із полем password проводь через js/subscriber-vault.js. Не копіюй ключ у резервний файл. Для Telegram використовуй securityTelegramSanitizeTicketForArchive. Перед тестом міграції прочитай docs/STORAGE.md і використовуй окремий синтетичний профіль.

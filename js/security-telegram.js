@@ -16,16 +16,17 @@ function securityTelegramRedactPasswordLines(text){
 }
 
 function securityTelegramSanitizeTicketForArchive(source){
-  const clean = JSON.parse(JSON.stringify(source || {}));
-
-  // Головний секрет абонента не повинен жити у Telegram навіть у закритій
-  // групі. Локально поле не змінюємо — воно як і раніше доступне в застосунку
-  // та договорі/QR.
-  delete clean.password;
-
-  // У cloud/raw заявках пароль інколи може бути вписаний прямо у content.
-  // Прибираємо лише явно підписані рядки, не намагаючись вгадувати числа.
-  if(typeof clean.content === 'string') clean.content = securityTelegramRedactPasswordLines(clean.content);
+  // Strip nested credentials too. Never mutate the source used by the contract.
+  const copy=JSON.parse(JSON.stringify(source||{},(name,value)=>
+    /^(?:password|fullDataJson|__mtCredentialV1)$/i.test(name)?undefined:value));
+  const clean=typeof securityStripSystemSecrets==='function'?securityStripSystemSecrets(copy):copy;
+  const secret=typeof source?.password==='string'?source.password:'';
+  for(const field of ['content','backupNote','note','masterNote','otherNote','abonentNote']){
+    if(typeof clean[field]!=='string')continue;
+    let text=securityTelegramRedactPasswordLines(clean[field]);
+    if(secret)text=text.split(secret).join('[приховано]');
+    clean[field]=text;
+  }
 
   // Тимчасові поля редактора не мають цінності для відновлення заявки.
   delete clean._origContent;
@@ -40,6 +41,7 @@ function securityTelegramSanitizeTicketForArchive(source){
 // приватна примітка, геолокація та логін. Пароль сюди більше не додаємо.
 if(typeof buildTelegramBackupText === 'function'){
   buildTelegramBackupText = function(t){
+    t=securityTelegramSanitizeTicketForArchive(t);
     const base = securityTelegramRedactPasswordLines(t?.content || '');
     const extra = [];
     if(t?.masterNote) extra.push(`🔒 Тільки для вас: ${t.masterNote}`);
@@ -51,10 +53,8 @@ if(typeof buildTelegramBackupText === 'function'){
   };
 }
 
-// app.js формує ticket-<id>.json без окремого hook. Єдиний реальний
-// consumer sendDocument — telegramBackupFetchJson() з photo-telegram-domain.
-// Загальний window.fetch не змінюємо: санітизуємо лише його точку відправки.
-const SECURITY_TELEGRAM_ARCHIVE_DOCUMENT_RE=/^https:\/\/api\.telegram\.org\/bot[^/]+\/sendDocument(?:\?|$)/i;
+// Defense in depth for both attachment operations.
+const SECURITY_TELEGRAM_ARCHIVE_DOCUMENT_RE=/^https:\/\/api\.telegram\.org\/bot[^/]+\/(?:sendDocument|editMessageMedia)(?:\?|$)/i;
 async function securityTelegramArchiveRequestOptions(url,options){
   const body=options&&options.body;
   if(!SECURITY_TELEGRAM_ARCHIVE_DOCUMENT_RE.test(String(url||''))||typeof FormData==='undefined'||!(body instanceof FormData))return options;
