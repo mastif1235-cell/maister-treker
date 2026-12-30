@@ -28,7 +28,8 @@ const r={online:true,summaryStatus:'ok',resources:[]},a=core.makeDiagnosticRecor
 assert.deepEqual(core.appendDiagnosticHistory(core.appendDiagnosticHistory([],a),b).map(x=>x.id),[a.id,b.id],'multiple diagnostics append without overwrite');
 
 assert.match(html,/Вигляд міток карти/);assert.match(html,/id="mapMarkerPreferencesEditor"/);
-assert.match(settingsRender,/match:\[[^\]]*'Вигляд міток карти'/,'marker settings are discoverable in the existing map/data settings hub');
+assert.match(html,/<details[^>]*data-settings-section="maps"[^>]*>\s*<summary>[^<]*Вигляд міток карти/,'marker settings are discoverable in the dedicated map settings hub');
+assert.match(settingsRender,/key:'maps'/);
 assert.match(settings,/mapMarkerPreset:'classic'/);assert.match(settings,/normalizeMapMarkerPreferences/,'legacy preset safely migrates into per-category preferences');assert.match(settingsUi,/settings\.mapMarkerPreferences=prefs/);assert.match(settingsRender,/renderMapMarkerPreferences/,'preferences are restored after reload');
 assert.match(map,/iconFor\(category,false,options\.markerPreset,options\.markerPreferences\)/,'Leaflet applies shared per-category preferences');assert.match(maplibre,/options\.markerPreferences/,'MapLibre OSM, satellite and offline styles use the same preferences');
 assert.match(marker,/private[\s\S]*Муфта/);assert.match(styles,/marker-contrast/);assert.ok(40<46,'largest object marker remains smaller than GPS marker');

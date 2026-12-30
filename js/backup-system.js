@@ -202,9 +202,17 @@ if(typeof window!=='undefined'){
   };
   function mtExternalDailyPayload(){const tools=typeof toolsExportData==='function'?toolsExportData():{};return mtBackupWithJournal({app:'master-tracker',backupVersion:6,exportedAt:new Date().toISOString(),tickets:mtBackupSafeExport(mtBackupStripPhotoData(tickets||[])),shifts:mtBackupSafeExport(mtBackupStripPhotoData(shifts||[])),settings:securitySanitizeSettingsForBackup(settings),diagnostics:mtBackupSafeExport(tools.diagnostics||[]),networkPoints:mtBackupSafeExport(tools.networkPoints||[]),secretsExcluded:true});}
   function mtHideExternalDailyBackupOffer(){const root=document.getElementById('externalDailyBackupRoot');if(root)root.innerHTML='';}
-  function mtRenderExternalDailyBackupOffer(dateKey){const root=document.getElementById('externalDailyBackupRoot');if(!root)return;root.innerHTML=`<div class="card" style="position:fixed; left:12px; right:12px; bottom:82px; z-index:115; max-width:560px; margin:auto; display:flex; align-items:center; gap:10px; box-shadow:0 10px 28px rgba(0,0,0,.28);"><div style="flex:1; font-size:13px; line-height:1.35;">Збережіть щоденну зашифровану копію без фото.</div><button type="button" class="btn btn-accent btn-sm" id="externalDailyBackupSaveBtn">Зберегти копію без фото</button></div>`;const button=document.getElementById('externalDailyBackupSaveBtn');if(button)button.onclick=async()=>{button.disabled=true;const ok=await downloadExternalDailyBackup({dateKey});if(!ok)button.disabled=false;};}
-  downloadExternalDailyBackup=async function(opts={}){const dateKey=String(opts.dateKey||localDateKey(new Date()));const password=await mtBackupPasswordForExport();if(!password)return false;try{const payload=mtExternalDailyPayload();if(Object.prototype.hasOwnProperty.call(payload,'photoData'))throw new Error('PHOTO_DATA_FORBIDDEN');const envelope=await MTBackupSystem.encrypt(payload,password);if(!mtBackupDownload(envelope,`master-tracker-daily-${dateKey}-encrypted.json`))throw new Error('DOWNLOAD_FAILED');localStorage.setItem(MT_EXTERNAL_DAILY_BACKUP_DATE_KEY,dateKey);mtHideExternalDailyBackupOffer();showToast('🔐 Щоденний файл бекапу збережено');return true;}catch(error){globalThis.MTSafeError?.reportError?.(error,{scope:'backup-daily-export'});showToast('Не вдалося створити щоденний файл бекапу');return false;}};
-  maybeOfferExternalDailyBackup=function(now=new Date()){const today=localDateKey(now);if(localStorage.getItem(MT_EXTERNAL_DAILY_BACKUP_DATE_KEY)===today){mtHideExternalDailyBackupOffer();return false;}mtRenderExternalDailyBackupOffer(today);return true;};
+  let mtDailyOfferDismissedDate='';
+  function mtRenderExternalDailyBackupOffer(dateKey){
+    const root=document.getElementById('externalDailyBackupRoot');if(!root)return;
+    root.innerHTML='<div class="external-daily-offer"><div class="external-daily-caption">💾 Щоденна зашифрована копія</div><div class="mt-action-grid"><button type="button" class="btn btn-accent btn-sm" id="externalDailyBackupSaveBtn">Зберегти копію без фото</button><button type="button" class="btn btn-sm" id="externalDailyBackupLaterBtn">Пізніше</button></div></div>';
+    const button=document.getElementById('externalDailyBackupSaveBtn');
+    if(button)button.onclick=async()=>{button.disabled=true;const ok=await downloadExternalDailyBackup({dateKey});if(!ok)button.disabled=false;};
+    const later=document.getElementById('externalDailyBackupLaterBtn');
+    if(later)later.onclick=()=>{mtDailyOfferDismissedDate=dateKey;mtHideExternalDailyBackupOffer();};
+  }
+  downloadExternalDailyBackup=async function(opts={}){const dateKey=String(opts.dateKey||localDateKey(new Date()));const password=await mtBackupPasswordForExport();if(!password)return false;try{const payload=mtExternalDailyPayload();if(Object.prototype.hasOwnProperty.call(payload,'photoData'))throw new Error('PHOTO_DATA_FORBIDDEN');const envelope=await MTBackupSystem.encrypt(payload,password);if(!mtBackupDownload(envelope,`master-tracker-daily-${dateKey}-encrypted.json`))throw new Error('DOWNLOAD_FAILED');localStorage.setItem(MT_EXTERNAL_DAILY_BACKUP_DATE_KEY,dateKey);globalThis.mtRecordSettingsBackupReceipt?.('daily');mtHideExternalDailyBackupOffer();showToast('🔐 Щоденний файл копії створено');return true;}catch(error){globalThis.MTSafeError?.reportError?.(error,{scope:'backup-daily-export'});showToast('Не вдалося створити щоденний файл бекапу');return false;}};
+  maybeOfferExternalDailyBackup=function(now=new Date()){const today=localDateKey(now);if(localStorage.getItem(MT_EXTERNAL_DAILY_BACKUP_DATE_KEY)===today||mtDailyOfferDismissedDate===today){mtHideExternalDailyBackupOffer();return false;}mtRenderExternalDailyBackupOffer(today);return true;};
   // Незмінна копія поточного стану перед заміною даних. Використовуємо той
   // самий механізм, що й відновлення з Google Sheets, щоб у користувача була
   // точка повернення навіть після невдалого імпорту бекапу.
@@ -790,8 +798,10 @@ if(typeof window!=='undefined'){
         if((await dest.getFile()).size)throw Error('EXISTS');
         await file.stream().pipeTo(await dest.createWritable());
         await MTBackupBlocks.read(await dest.getFile(),password,validLarge);
+        globalThis.mtRecordSettingsBackupReceipt?.('verified');
         statusLarge('Файл записано й перевірено.');
       });
+      globalThis.mtRecordSettingsBackupReceipt?.('large');
       statusLarge('Копію підготовлено. Збережіть файл і перевірте його через «Перевірити файл».');
     });
     for(const [id,restore] of [['largeVerify',false],['largeRestore',true]]){
@@ -852,7 +862,7 @@ if(typeof window!=='undefined'){
       const {envelope,missingPhotos}=await mtBuildFullRecoveryArchive(password);
       const name=`master-tracker-backup-${localDateKey(new Date())}-encrypted.json`;
       const detail=missingPhotos?` Не знайдено фото: ${missingPhotos}. Їх немає в копії.`:'';
-      if(!opts.share){mtBackupDownload(envelope,name);showToast('🔐 Бекап зашифровано.'+detail);return;}
+      if(!opts.share){if(!mtBackupDownload(envelope,name))throw Error('DOWNLOAD_FAILED');if(!missingPhotos)globalThis.mtRecordSettingsBackupReceipt?.('json');showToast('🔐 Бекап зашифровано.'+detail);return;}
       openModal('Зберегти зашифровану копію',`<p>Передайте файл на Google Диск або інший пристрій. Пароль зберігайте окремо.${detail}</p>
         <div class="row wrap"><button type="button" class="btn btn-accent" id="sendRecoveryFileBtn">Поділитися файлом</button>
         <button type="button" class="btn" id="saveRecoveryFileBtn">Завантажити файл</button></div>`,{onOpen:body=>{
@@ -860,10 +870,10 @@ if(typeof window!=='undefined'){
         const file=typeof File==='function'?new File([JSON.stringify(envelope)],name,{type:'application/json'}):null;
         share.hidden=!file||!(navigator.share&&navigator.canShare?.({files:[file]}));
         share.onclick=async()=>{
-          try{await navigator.share({files:[file],title:'Майстер-Трекер: зашифрована копія'});closeModal();}
+          try{await navigator.share({files:[file],title:'Майстер-Трекер: зашифрована копія'});if(!missingPhotos)globalThis.mtRecordSettingsBackupReceipt?.('json');closeModal();}
           catch(e){if(e?.name!=='AbortError')showToast('Спільний доступ недоступний. Завантажте файл.');}
         };
-        download.onclick=()=>{mtBackupDownload(envelope,name);closeModal();showToast('Файл завантажено. Перенесіть його за межі телефону.');};
+        download.onclick=()=>{if(!mtBackupDownload(envelope,name)){showToast('Не вдалося створити файл');return;}if(!missingPhotos)globalThis.mtRecordSettingsBackupReceipt?.('json');closeModal();showToast('Файл створено. Перенесіть його за межі телефону.');};
       }});
     }catch(error){
       if(error?.message==='RECOVERY_PENDING'){showToast('Спершу завершіть аварійне збереження заявок або змін. Копію не створено.');return;}

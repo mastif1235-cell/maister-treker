@@ -243,6 +243,7 @@
         else link.href='https://drive.google.com/open?id='+state.last.id;
       }
       const last=state?.last?.when?new Date(state.last.when).toLocaleString('uk-UA'):'ще немає';
+      if(status.dataset){status.dataset.mtConnected=state?.grant?'1':'0';status.dataset.mtConfirmedAt=state?.last?.when?String(new Date(state.last.when).getTime()):'';}
       status.textContent=state?.grant?('Остання підтверджена копія: '+last+'. '+
         (job.notice||setupNotice||(!navigator.onLine?'Чекаю на інтернет.':!options.ready()?'Чекаю на повні дані.':''))):
         (setupNotice||'Автоматичні копії вимкнено.');

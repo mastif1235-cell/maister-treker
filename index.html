@@ -31,6 +31,7 @@
     </div>
   </header>
 
+  <div id="externalDailyBackupRoot"></div>
   <main class="screens">
 
     <!-- ===================== ЕКРАН: ЗАЯВКИ ===================== -->
@@ -442,7 +443,7 @@
 
       <div class="card" style="text-align:center; padding:10px; font-size:12.5px; color:var(--text-dim);" id="appVersionLabel">Версія застосунку: …</div>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="calculator" data-settings-order="5">
         <summary>Теги <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div class="tag-mgmt-list" id="tagMgmtList"></div>
@@ -454,7 +455,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="address" data-settings-order="0">
         <summary>Міста <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Список для підказок при введенні міста в калькуляторі. Вводити вручну все одно можна — підказки лише допомагають.</div>
@@ -466,7 +467,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="address" data-settings-order="1">
         <summary>Вулиці <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Підказки при введенні вулиці в калькуляторі — окремий список для кожного міста, щоб однакові назви в різних містах не плутались.</div>
@@ -486,7 +487,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="address" data-settings-order="3">
         <summary>Напарники <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div class="cw-mgmt-list" id="cwMgmtList"></div>
@@ -497,7 +498,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="address" data-settings-order="2">
         <summary>Майстри (номер договору) <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Літера підставляється в номер договору при підключенні (наприклад, перша літера прізвища). Додайте нового майстра або приберіть того, хто більше не працює.</div>
@@ -510,7 +511,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="calculator" data-settings-order="2">
         <summary>Матеріали (обладнання в калькуляторі) <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Назва та ціна за замовчуванням. Ціну можна змінити в калькуляторі.</div>
@@ -523,7 +524,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="calculator" data-settings-order="3">
         <summary>Роботи з переліку (калькулятор) <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Назва та ціна за замовчуванням для розгортаючогося списку робіт. Кількість і ціну можна змінити прямо в заявці.</div>
@@ -536,7 +537,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="calculator" data-settings-order="4">
         <summary>Типи кабелів (калькулятор) <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Назва і ціна за метр за замовчуванням. Додайте свій тип кабелю (наприклад, вуличний), якщо потрібно — з'явиться в заявці поряд з UTP і Оптикою. Ціну можна змінити прямо в заявці.</div>
@@ -549,7 +550,7 @@
         </div>
       </details>
 
-      <details class="card acc-card" id="mtVoicePackages">
+      <details class="card acc-card" id="mtVoicePackages" data-settings-section="maps" data-settings-order="3">
         <summary>Голос офлайн <span class="acc-chevron">▾</span></summary>
         <div id="mtVoicePackagesBody" style="margin-top:10px">
           <div class="field"><label for="mtCableVoiceLanguageSetting">Мова лічильника кабелю</label><select id="mtCableVoiceLanguageSetting"><option value="ru-RU">Російська</option><option value="uk-UA">Українська</option></select><p class="ticket-voice-hint">Мікрофони біля чисел працюють офлайн в обох режимах. Голосове стеження за залишком доступне у «Плані».</p></div>
@@ -560,13 +561,16 @@
           <p class="ticket-voice-hint">Для голосової відповіді лічильника потрібен також встановлений локальний голос Android.</p>
         </div>
       </details>
-      <details class="card acc-card">
-        <summary>Параметри <span class="acc-chevron">▾</span></summary>
-        <div style="margin-top:10px;">
-        <div class="settings-row">
+      <details class="card acc-card" data-settings-section="calculator" data-settings-order="1"><summary>💵 Ставка <span class="acc-chevron">▾</span></summary><div class="settings-row">
           <div><div class="sr-title">Ставка, грн/год</div></div>
           <input type="text" inputmode="decimal" id="hourlyRateInput" style="width:100px; min-height:38px; padding:6px 10px;">
-        </div>
+        </div></details>
+      <details class="card acc-card" data-settings-section="app" data-settings-order="0">
+        <summary>Тема оформлення <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div class="mt-settings-theme-grid" role="group" aria-label="Тема оформлення"><button type="button" class="btn" data-settings-theme="light">☀️ Світла</button><button type="button" class="btn" data-settings-theme="dark">🌙 Темна</button><button type="button" class="btn" data-settings-theme="winter">❄️ Зимова</button></div>
+        <div class="hidden" aria-hidden="true">
+
         <div class="settings-row">
           <div>
             <div class="sr-title">Темна тема</div>
@@ -582,9 +586,10 @@
           <label class="switch"><input type="checkbox" id="winterThemeSwitch" aria-label="Новорічна тема"><span class="track"><span class="thumb"></span></span></label>
         </div>
         </div>
+        </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="security" data-settings-order="0">
         <summary>🔒 Захист входу <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Якщо телефон загубиться чи потрапить у чужі руки — без пароля базу абонентів не відкриють. Це захист від чужого погляду на екран, а не від технічного злому.</div>
@@ -606,8 +611,8 @@
         </div>
       </details>
 
-      <details class="card acc-card">
-        <summary>Візитка та договір <span class="acc-chevron">▾</span></summary>
+      <details class="card acc-card" data-settings-section="address" data-settings-order="5">
+        <summary>Візитка <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Посилання на візитку LNET (сторінка з контактами диспетчера) — вставте сюди URL вашого вже опублікованого сайту-візитки. За цим посиланням формуватиметься QR-код у вкладці «Заявки».</div>
         <div class="field">
@@ -617,7 +622,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="address" data-settings-order="4">
         <summary>☎️ Швидкий набір <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Номери диспетчерів чи інших контактів, які часто набираєте. Кнопки з'являться внизу вкладки «Заявки», під візиткою — тап одразу відкриває набір номера.</div>
@@ -632,8 +637,8 @@
         </div>
       </details>
 
-      <details class="card acc-card">
-        <summary>Звіт диспетчеру — окремий канал <span class="acc-chevron">▾</span></summary>
+      <details class="card acc-card" data-settings-section="sync" data-settings-order="1">
+        <summary>📊 Звіт диспетчеру · Таблиця Д <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
           <div class="field"><label for="dispatcherReportEndpoint">URL окремого GAS Web App</label><input type="url" id="dispatcherReportEndpoint" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off"></div>
           <div class="field"><label for="dispatcherHmacSecret">HMAC-ключ прямого каналу (dispatcher secret)</label><input type="password" id="dispatcherHmacSecret" autocomplete="new-password" placeholder="Окремий секрет, мінімум 32 символи"></div>
@@ -656,8 +661,8 @@
         </div>
       </details>
 
-      <details class="card acc-card">
-        <summary>Синхронізація — Заявки <span class="acc-chevron">▾</span></summary>
+      <details class="card acc-card" data-settings-section="sync" data-settings-order="0">
+        <summary>☁️ Google Таблиця <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div class="field">
           <label>URL Apps Script для заявок</label>
@@ -669,9 +674,9 @@
         </div>
         <div style="font-size:11px; color:var(--text-faint); margin:-4px 0 10px;">Ключ не додається до URL або body: ним локально підписується HMAC-SHA256 envelope. У GAS має бути встановлена та сама Script Property <code>MT_SYNC_HMAC_SECRET</code>.</div>
         <div class="row wrap">
-          <button class="btn" id="loadCloudBtn">☁️ Завантажити з хмари</button>
+          <button class="btn" id="loadCloudBtn" hidden>☁️ Завантажити з хмари</button>
           <button class="btn" id="sendAllBtn">⬆️ Надіслати зміни до хмари</button>
-          <button class="btn btn-accent btn-block" id="restoreCloudBtn" style="margin-top:8px;">🔄 Відновити дані з таблиці</button>
+          <button class="btn btn-accent btn-block" id="restoreCloudBtn" style="margin-top:8px;">Відновити заявки</button>
         </div>
         <p id="syncLastConfirmation" style="font-size:12px; color:var(--text-dim);"></p>
         <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
@@ -694,7 +699,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="sync" data-settings-order="2">
         <summary>✈️ Telegram-бот <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:12px;">
@@ -705,7 +710,7 @@
           <input type="password" id="tgBotTokenInput" autocomplete="new-password" spellcheck="false" placeholder="123456789:AA...">
         </div>
 
-        <div style="font-weight:700; font-size:13.5px; margin:16px 0 6px;">1️⃣ Диспетчеру — за кнопкою, вручну</div>
+        <details class="mt-settings-sub"><summary>Диспетчери</summary>
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">Кнопка "✈️ Диспетчеру" на заявці (у списку і в калькуляторі) одразу надсилає ТЕКСТ цієї заявки диспетчеру в особисті (без фото — воно й так є в бекап-групі нижче) — без відкриття системного меню "Поділитися". Якщо заповнені обидва диспетчери — при натисканні кнопки застосунок запитає, кому конкретно надіслати (одному з двох чи обом одразу).</div>
         <div class="field">
           <label>Ім'я диспетчера 1 <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(для зручності, щоб не плутати)</span></label>
@@ -727,36 +732,40 @@
         <button type="button" class="btn btn-sm btn-block" id="tgTestDisp2Btn" style="margin-top:4px;">🧪 Перевірити диспетчера 2</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:6px;">Якщо впишете сюди й свій особистий Chat ID (той самий, що і в розділі "Місячний звіт" нижче) як одного з "диспетчерів" — копія теж прилітатиме і вам. Спеціальної функції "копія собі" немає — це просто ще один Chat ID у списку.</div>
 
-        <div style="font-weight:700; font-size:13.5px; margin:18px 0 6px;">2️⃣ Резервна копія — тихо, автоматично</div>
+        </details>
+<details class="mt-settings-sub"><summary>Архів Telegram</summary>
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">При збереженні кожної заявки текст і фото додатково тихо відправляються в закриту групу. Фото й далі зберігається на телефоні як звичайно — це лише додаткова копія на випадок, якщо локальна колись загубиться. Якщо локального фото не буде — застосунок сам підтягне його назад із цієї групи.</div>
         <div class="field">
           <label>Chat ID закритої групи-архіву</label>
           <input type="text" id="tgBackupChatIdInput" placeholder="напр. -1001234567890">
         </div>
         <button type="button" class="btn btn-sm btn-block" id="tgTestBtn" style="margin-top:4px;">🧪 Перевірити зв'язок з групою</button>
-        <button type="button" class="btn btn-sm btn-block" id="tgBulkExportBtn" style="margin-top:8px;">📤 Вивантажити всі наявні заявки в групу (одноразово)</button>
+        <button type="button" class="btn btn-sm btn-block" id="tgBulkExportBtn" style="margin-top:8px;">Надіслати всі в архів</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Для заявок, які вже є в базі, але ще не потрапили в групу (створені до налаштування бота). Займає час — надсилає по одній заявці з паузою, щоб не впертися в ліміти Telegram. Заявки, які вже позначені ☁️✅, повторно не надсилаються.</div>
-        <button type="button" class="btn btn-sm btn-block" id="tgResyncAllBtn" style="margin-top:10px;">🔄 Перезаписати ВСІ заявки в групі повністю</button>
+        <button type="button" class="btn btn-sm btn-block" id="tgResyncAllBtn" style="margin-top:10px;">Перезаписати всі заявки</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Видаляє й наново надсилає геть усі заявки, включно з уже надісланими — щоб у групі точно опинилась актуальна версія кожної (текст + фото + повний JSON-файл). Використовуйте, якщо група збиралась ще до появи JSON-файлу нижче, або якщо просто хочете "почистити й пересинхронізувати" все з нуля.</div>
         <button type="button" class="btn btn-accent btn-sm btn-block" id="tgRestoreOneBtn" style="margin-top:10px;">♻️ Відновити ОДНУ заявку з Telegram</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Якщо заявку видалили на телефоні (і вона вже випала з Кошика нижче) — її можна повернути з архівної групи: там при кожній заявці лежить файл <span style="font-family:var(--mono); font-size:11px;">ticket-XXXXXXXXXXXXX.json</span> з усіма полями. Натисніть кнопку, вставте вміст цього файлу — і заявка з'явиться в застосунку знову.</div>
 
-        <div style="font-weight:700; font-size:13.5px; margin:18px 0 6px;">🚨 Аварійне відновлення — повний снапшот</div>
+        </details>
+<details class="mt-settings-sub"><summary>Снапшот і відновлення</summary>
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">Один JSON-файл із ВСІМА заявками (без фото-бінарників і системних секретів), закріплений у групі-архіві. Якщо телефон загублено/зламано або застосунок перевстановлено — бот знайде закріплений снапшот і поверне заявки (фото підтягнуться з групи за file_id).</div>
         <button type="button" class="btn btn-sm btn-block" id="mtFullSnapshotCreateBtn">📸 Створити повний снапшот і закріпити</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Спершу файл повністю надсилається і лише потім закріплюється. Попередній снапшот не видаляється — він лишається резервною точкою відновлення. Робіть це періодично, особливо після великих змін.</div>
         <button type="button" class="btn btn-sm btn-block" id="mtFullSnapshotRestoreBtn" style="margin-top:10px;">♻️ Відновити з Telegram (повний снапшот)</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Для чистого встановлення або нового телефону: заповніть цей самий токен і Chat ID архіву — застосунок знайде закріплений снапшот, покаже, скільки заявок нових/існуючих, і відновить їх з оригінальними id. Нічого не видаляє, нікуди повторно не надсилає.</div>
 
-        <div style="font-weight:700; font-size:13.5px; margin:18px 0 6px;">3️⃣ Місячний звіт — раз на місяць, автоматично</div>
+        </details>
+<details class="mt-settings-sub"><summary>Місячний звіт</summary>
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">1-го числа кожного місяця бот сам надсилає вам особисто короткий звіт за щойно завершений місяць: скільки змін/годин, скільки заявок і на яку суму, яке обладнання і скільки встановлено.</div>
         <div class="field">
           <label>Ваш особистий Chat ID</label>
           <input type="text" id="tgMyChatIdInput" placeholder="напр. 123456789">
         </div>
-        <button type="button" class="btn btn-sm btn-block" id="tgTestMonthlyBtn" style="margin-top:4px;">📊 Надіслати звіт за минулий місяць зараз</button>
+        <button type="button" class="btn btn-sm btn-block" id="tgTestMonthlyBtn" style="margin-top:4px;">Надіслати місячний звіт</button>
         <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Той самий Chat ID використовує й кнопка "✈️ Надіслати звіт по змінах у Telegram" на екрані "Зміни" — там можна надіслати звіт саме по змінах за будь-який обраний місяць, коли вам зручно, а не лише 1-го числа.</div>
 
+        </details>
         <details class="instructions" style="margin-top:16px;">
           <summary>📖 Детальна інструкція: як усе налаштувати</summary>
           <div style="font-size:12.5px; color:var(--text-dim); line-height:1.6;">
@@ -783,26 +792,28 @@
       </details>
 
 
-      <details class="card acc-card">
-        <summary>Синхронізація — Зміни <span class="acc-chevron">▾</span></summary>
+      <details class="card acc-card" data-settings-section="sync" data-settings-order="4">
+        <summary>🕒 Робочі зміни <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:10px;">
           Зміни й заявки тепер використовують один canonical GAS URL і один durable sync engine.
           Окремий старий URL показано лише для сумісності налаштувань і більше не використовується транспортом.
         </div>
-        <div class="field">
+        <details><summary>Додаткові параметри (старий URL)</summary><div class="field">
           <label>Legacy URL Apps Script для змін (не використовується)</label>
           <input type="text" id="shiftsScriptUrlInput" disabled>
-        </div>
+        </div></details>
         <div class="row wrap">
-          <button class="btn" id="loadShiftsCloudBtn">☁️ Завантажити зміни з хмари</button>
+          <button class="btn" id="loadShiftsCloudBtn" hidden>☁️ Завантажити зміни з хмари</button>
           <button class="btn" id="sendShiftsAllBtn">⬆️ Надіслати всі зміни</button>
-          <button class="btn btn-accent btn-block" id="restoreShiftsCloudBtn" style="margin-top:8px;">🔄 Відновити зміни з таблиці</button>
+          <button class="btn btn-accent btn-block" id="restoreShiftsCloudBtn" style="margin-top:8px;">Відновити зміни</button>
         </div>
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="1"><summary>📦 Експорт та імпорт <span class="acc-chevron">▾</span></summary><div class="mt-action-grid"><button class="btn btn-block" id="exportBtn" style="margin-bottom:10px;">📦 Експорт для NotebookLM</button><button class="btn btn-block" id="importBtn" style="margin-bottom:10px;">📥 Масовий імпорт заявок</button></div></details>
+      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="2"><summary>🛠️ Обслуговування бази <span class="acc-chevron">▾</span></summary><div class="mt-action-grid"><button class="btn btn-block" id="repairTicketsBtn" style="margin-bottom:10px;">🩹 Полагодити зіпсовані записи</button><button class="btn btn-block" id="dedupTicketsBtn" style="margin-bottom:10px;">🧹 Видалити дублікати заявок</button></div><details class="mt-settings-danger"><summary>Небезпечні дії</summary><button class="btn btn-danger btn-block" id="clearAllBtn">🗑️ Очистити всю базу</button></details></details>
+      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="0">
         <summary>🗑️ Кошик (останні видалені) <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Кожна видалена заявка та її фото зберігаються 30 днів від моменту видалення. Після цього строку вони очищуються остаточно автоматично.</div>
@@ -810,10 +821,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
-        <summary>Дані <span class="acc-chevron">▾</span></summary>
-        <div style="margin-top:10px;">
-        <details id="largeBackup"><summary>Повна копія до 1 ГіБ · .mtbackup</summary>
+      <details class="card acc-card" id="largeBackup" data-settings-section="data" data-settings-order="1"><summary>Велика повна копія (.mtbackup) <span class="acc-chevron">▾</span></summary>
           <p>Потрібне вільне місце для тимчасового файла. Не закривайте застосунок. Збережіть пароль окремо.</p>
           <button type="button" class="btn btn-block" id="largeSave">Створити повну копію</button>
           <button type="button" class="btn" id="largePick" hidden>Записати у вибраний файл</button>
@@ -823,12 +831,8 @@
           <button type="button" class="btn" id="largeRestore">Відновити з файла</button>
           <p id="largeStatus" role="status"></p>
         </details>
-        <button class="btn btn-block" id="exportJsonBtn" style="margin-bottom:10px;">💾 Експорт у JSON (повний бекап: заявки, зміни, налаштування)</button>
-        <button class="btn btn-block" id="importJsonBtn" style="margin-bottom:10px;">📤 Імпорт із JSON</button>
-        <button class="btn btn-block" id="shareRecoveryBackupBtn" type="button" style="margin-bottom:10px;">📁 Зберегти копію поза телефоном</button>
-        <p class="muted">Повний зашифрований архів містить фото й точки. Офлайн-карта до архіву не входить: на новому пристрої завантажте її знову. Пароль зберігайте окремо. Ключі підключень і біометрія не переносяться.</p>
-        <details id="monthlyDriveBackupSettings">
-          <summary>Повна щомісячна копія на Google Диск</summary>
+      <details class="card acc-card" id="monthlyDriveBackupSettings" data-settings-section="data" data-settings-order="3">
+          <summary>Google Диск <span class="acc-chevron">▾</span></summary>
           <p class="muted">Закрита папка «Майстер-Трекер · Резервні копії». Перша копія після підключення, далі раз на календарний місяць після відкриття й розблокування з інтернетом. Заявки, фото, зміни, точки, налаштування без секретів і черга. Офлайн-карта зберігається окремо. Коли застосунок закритий, копія не запускається. Файл шифрується на пристрої. Після підтвердження нової автоматичної копії зберігаються три останні підтверджені календарні місяці; старі автоматичні копії нового формату переміщуються до кошика. Ручні й попередні непозначені копії не видаляються. Кошик займає місце до остаточного видалення Google через 30 днів. Пароль копії зберігайте окремо.</p>
           <p id="monthlyDriveBackupStatus" aria-live="polite"></p>
           <a id="monthlyDriveBackupLink" target="_blank" rel="noopener noreferrer" hidden>Відкрити підтверджений файл на Диску</a>
@@ -838,20 +842,30 @@
             <button type="button" class="btn" id="monthlyDriveBackupDisable" hidden>Вимкнути</button>
           </div>
         </details>
+      <details class="card acc-card" data-settings-section="data" data-settings-order="2">
+        <summary>📁 Файли та відновлення <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+
+        <button class="btn btn-block" id="exportJsonBtn" style="margin-bottom:10px;">💾 Повна копія з фото (.json, до 120 МіБ)</button>
+        <button type="button" class="btn btn-accent btn-block" id="settingsRestoreFileBtn" style="margin-bottom:10px;">♻️ Відновити з файла</button>
+        <button class="btn btn-block" id="importJsonBtn" style="margin-bottom:10px;">📤 Відновити з JSON</button>
+        <button class="btn btn-block" id="shareRecoveryBackupBtn" type="button" style="margin-bottom:10px;">📁 Поділитися повною JSON-копією</button>
+        <p class="muted">Повний зашифрований архів містить фото й точки. Офлайн-карта до архіву не входить: на новому пристрої завантажте її знову. Пароль зберігайте окремо. Ключі підключень, Chat ID диспетчерів та архіву, біометрія й голосові пакети не переносяться.</p>
+
         <div id="backupRecoveryState" aria-live="polite" style="margin-bottom:10px;"></div>
         <button class="btn btn-block hidden" id="resumeBackupSyncBtn" type="button" style="margin-bottom:10px;">Відновити надсилання черги</button>
         <input type="file" id="jsonImportInput" accept=".json,application/json" class="hidden">
-        <button class="btn btn-block" id="exportBtn" style="margin-bottom:10px;">📦 Експорт для NotebookLM</button>
-        <button class="btn btn-block" id="importBtn" style="margin-bottom:10px;">📥 Масовий імпорт заявок</button>
-        <button class="btn btn-block" id="repairTicketsBtn" style="margin-bottom:10px;">🩹 Полагодити зіпсовані записи</button>
-        <button class="btn btn-block" id="dedupTicketsBtn" style="margin-bottom:10px;">🧹 Видалити дублікати заявок</button>
-        <button class="btn btn-block" id="restoreBackupBtn" style="margin-bottom:10px;">♻️ Відновити з автобекапу</button>
-        <button class="btn btn-accent btn-block" id="restoreFromSheetsBtn" style="margin-bottom:10px;">🔄 Відновити з Google Sheets</button>
-        <button class="btn btn-danger btn-block" id="clearAllBtn">🗑️ Очистити всю базу</button>
+
+
+
+
+        <button class="btn btn-block" id="restoreBackupBtn" style="margin-bottom:10px;">♻️ Відновити зі знімка</button>
+        <button class="btn btn-accent btn-block" id="restoreFromSheetsBtn" style="margin-bottom:10px;">☁️ Відновити з Google Таблиці</button>
+
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="maps" data-settings-order="0">
         <summary>🗺️ Офлайн-карта <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
           <div id="offlineMapSettingsStatus" style="font-size:12.5px;color:var(--text-dim);margin-bottom:10px;">Перевіряю стан…</div>
@@ -860,7 +874,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="maps" data-settings-order="1">
         <summary>📍 Вигляд міток карти <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
           <div id="mapMarkerPreferencesEditor" class="map-marker-preferences"></div>
@@ -868,7 +882,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="maps" data-settings-order="2">
         <summary>🛰️ Супутникова карта <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
           <div style="font-size:12.5px;color:var(--text-dim);margin-bottom:10px;">Для супутникової карти потрібен власний MapTiler API key. Ключ зберігається тільки на цьому пристрої та не входить у бекапи або синхронізацію.</div>
@@ -878,7 +892,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details class="card acc-card" data-settings-section="data" data-settings-order="0">
         <summary>📅 Щоденні бекапи <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">
@@ -934,27 +948,26 @@
 <div id="modalRoot"></div>
 <div id="toastRoot" role="status" aria-live="polite"></div>
 <div id="cleanupReminderRoot"></div>
-<div id="externalDailyBackupRoot"></div>
 <div id="appUpdateRoot"></div>
 <script src="js/core-utils.js" integrity="sha256-b+kFrAgNxviUu4OL3WXyNJ7zcfBdOZJIu/3OWkSSWug="></script>
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-jTXaLdiU1VJYl+TTbGYVJLkNKgWD34SbkanFR87xlvI="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-tDfw13kWnqRPvdkr7G3zgBz6kxC3bWrCggf4/k89Rpg="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-7LfQpvT0ojXIRW3TTuGk4KrjfJzvCSV4Coe8afg7XK0="></script>
 <script src="js/boot-1e4a48d04015fe5e.js" integrity="sha256-HkpI0EAV/l4kDWB2CEPjCdhcXCzyDOu/PKUPPHTdKYA="></script>
-<script src="js/boot-1b59473c7ba9f4c9.js" integrity="sha256-G1lHPHup9MmlsL8N/arLsL4AQWiiurSdq3JgusQGZ4g="></script>
-<script src="js/tickets-render.js" integrity="sha256-QU8IYZxmhSQL3DOk7aFW/rJBDX0v8UF3PALmMa7ftFA="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-7mzKf/6rxvs6haBDp9aWT2uU0pPsUHPHjLnLl8nbIFA="></script>
+<script src="js/boot-d137c1f42a731ac3.js" integrity="sha256-0TfB9CpzGsN5uB20vbm2J49IEH88wlmssaKZEQd718Y="></script>
+<script src="js/tickets-render.js" integrity="sha256-38oFmQPwJW4mJ4KsLWTvBSJznRqD3K2E8wS5DsoJkSc="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-x6El5AAEy033J92hEPQh6Oh2jNjTnE1LdisL52H8Tz8="></script>
 <script src="js/boot-92a3cdf9264cac26.js" integrity="sha256-kqPN+SZMrCbWnIgHia7Dzt+zCI4Roq3MelLGCDJtjkY="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-QvAU/x9GIYYZv3cgxX8qRl5zQKMN/Zd8ojulncaluIA="></script>
-<script src="app.js" integrity="sha256-oZqdCkpxOrHH58JUun+K9GI/OT2aG0v5j/UyG6EMbgs="></script>
-<script src="js/runtime-guard.js" integrity="sha256-X4VUqEP76snlCCV0B7WqynRAKEBWWsKMGKiwpSTzcQs="></script>
+<script src="app.js" integrity="sha256-ODXUryW4UJUWcEHq08tIEJ6AjxWmAMJ3q/j9UvPvBFs="></script>
+<script src="js/runtime-guard.js" integrity="sha256-sUhd/anIvVn7VXErIyZK4k8cu7mfToddb0c9IGb4OZ8="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-nr4p6LSSGegCZr4vyFYfkrt6i/nr49F23/9/+q+khoA="></script>
-<script src="js/storage-orchestration.js" integrity="sha256-eo+3b/xhqvkGWcIP66dUWY0NkFAdxRoRILRrZlR8rzg="></script>
+<script src="js/storage-orchestration.js" integrity="sha256-jAEM58KzFtymXBRgWBM46boyjxBOHkKHqVDCORY4bIk="></script>
 <script src="js/boot-dece7a3ec77bea0c.js" integrity="sha256-3s56Psd76gydWUwc1N88ZwjCEkmAUqmTYBLpzNI8GgY="></script>
 <script src="js/share-domain.js" integrity="sha256-ueiTWt8h23K8Mz+4vnhhmtHNBbIhF/03wlwi/Qdkk0c="></script>
-<script src="js/boot-bc6723346942a3a7.js" integrity="sha256-vGcjNGlCo6cCDMIZ0Qh1HQmhQQepu8xWvgLQmq1Mgq4="></script>
+<script src="js/boot-b633273629f7e1b0.js" integrity="sha256-tjMnNin34bCKiMHg/tSP5OdFPiVjN2+g8eKWDDEypd8="></script>
 <script src="js/ticket-address-domain.js" integrity="sha256-nTsDLoWkvqifOGEHptSwf76rKt2jAr1rqX9hmpaGAjk="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-VEYAJHhLbCt7nUCJBbw53wUOnJg9lvqOUFu5kakNXSc="></script>
 <script src="js/boot-54073ab557e602a0.js" integrity="sha256-VAc6tVfmAqDgy0H8I+Xs9uUa8SVxSHEK9hsQzHY6vIM="></script>
@@ -967,8 +980,8 @@
 <script src="js/security-dom-final-v65-18.js" integrity="sha256-eyTgNMUcFrM7385ajzxstP83cLTUNshp+AV3O6sdRiA="></script>
 <script src="js/offline-map-sha256.js" integrity="sha256-/9KAW3T2BaL05hSRLh2Q3uav8+mFuypMFKcuqbgsAC0="></script>
 <script src="js/backup-blocks.js" integrity="sha256-aydvgm7+Lg5u3pXiNyRHq1gqK94ZEQrUXWYFSfn7BlY="></script>
-<script src="js/backup-system.js" integrity="sha256-zt9HR4NOjXsYKOC22H2iFWILCb2RX09h67DQdE/cpKs="></script>
-<script src="js/monthly-drive-backup.js" integrity="sha256-GBgAH74I9Qzr5D5kV0dtAQbfqjXK0eu4vo8Hm6MaVzY="></script>
+<script src="js/backup-system.js" integrity="sha256-DpgQCN244/KxQAKWeMS8VkSEHGRWO80dkhNeDLn04Mw="></script>
+<script src="js/monthly-drive-backup.js" integrity="sha256-V5GWfw7iAVlyKKkBn8BhYxHppa82D1/6vJNy9aRsBxE="></script>
 <script src="js/restore-from-sheets.js" integrity="sha256-+Ud53T2ii5fnYLSGqBM31cSKn0XZ+GHvqvQ8zms9uE0="></script>
 <script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>
 <script src="js/boot-42acc0a61e15dbae.js" integrity="sha256-QqzAph4V267LeEKwxJsTLrOvACr3gDnsZA5+llW+8lU="></script>

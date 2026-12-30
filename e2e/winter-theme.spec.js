@@ -8,7 +8,7 @@ async function themeSettings(page){
   const control=page.locator('#winterThemeSwitch');
   const details=control.locator('xpath=ancestor::details[1]');
   if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
-  await expect(control.locator('xpath=parent::label')).toBeVisible();
+  await expect(page.locator('[data-settings-theme="winter"]')).toBeVisible();
   return control;
 }
 
@@ -21,9 +21,9 @@ test('winter theme is opt-in, readable, offline-persistent, and restores previou
   await expect(root).not.toHaveAttribute('data-holiday','winter');
   let winter=await themeSettings(page);
   const normal=page.locator('#themeSwitch');
-  if(await normal.isChecked())await normal.locator('xpath=parent::label').click();
+  await page.locator('[data-settings-theme="light"]').click();
   await expect(root).toHaveAttribute('data-theme','light');
-  await winter.locator('xpath=parent::label').click();
+  await page.locator('[data-settings-theme="winter"]').click();
   await expect(winter).toBeChecked();
   await expect(root).toHaveAttribute('data-holiday','winter');
   await expect(normal).toBeDisabled();
@@ -59,7 +59,7 @@ test('winter theme is opt-in, readable, offline-persistent, and restores previou
   await expect(page.locator('#f_client')).toBeVisible();
   if(process.env.MT_WINTER_SCREENSHOTS)await page.screenshot({path:path.join(process.env.MT_WINTER_SCREENSHOTS,'winter-contrast-form.png'),animations:'disabled'});
   winter=await themeSettings(page);
-  await winter.locator('xpath=parent::label').click();
+  await page.locator('[data-settings-theme="light"]').click();
   await expect(winter).not.toBeChecked();
   await expect(root).not.toHaveAttribute('data-holiday','winter');
   await expect(root).toHaveAttribute('data-theme','light');
@@ -77,7 +77,7 @@ test('dark default is preserved and a failed settings write leaves the existing 
   await page.context().setOffline(true);
   const root=page.locator('html');
   const winter=await themeSettings(page);
-  const label=winter.locator('xpath=parent::label');
+  const label=page.locator('[data-settings-theme="winter"]');
   await expect(root).toHaveAttribute('data-theme','dark');
   await page.evaluate(()=>{
     window.__realStorageSetItem=Storage.prototype.setItem;
@@ -89,7 +89,7 @@ test('dark default is preserved and a failed settings write leaves the existing 
   await page.evaluate(()=>{Storage.prototype.setItem=window.__realStorageSetItem;delete window.__realStorageSetItem;});
   await label.click();
   await expect(root).toHaveAttribute('data-holiday','winter');
-  await label.click();
+  await page.locator('[data-settings-theme="dark"]').click();
   await expect(root).toHaveAttribute('data-theme','dark');
   await expect(root).not.toHaveAttribute('data-holiday','winter');
 });

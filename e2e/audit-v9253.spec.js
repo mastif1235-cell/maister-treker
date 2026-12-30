@@ -17,7 +17,7 @@ test('decimal hours, pay rate and catalog prices survive editing',async({page})=
   await page.click('[data-tab="shifts"]');
   await page.locator('#shiftHours').pressSequentially('7,5');await page.click('#addShiftBtn');
   await expect.poll(()=>page.evaluate(()=>shifts[0]?.hours)).toBe(7.5);
-  await page.click('[data-tab="settings"]');await page.click('[data-settings-hub="app"]');
+  await page.click('[data-tab="settings"]');await page.click('[data-settings-hub="calculator"]');
   await open(page,'#hourlyRateInput');
   const rate=page.locator('#hourlyRateInput');
   await rate.fill('');await rate.pressSequentially('7,5');await rate.blur();

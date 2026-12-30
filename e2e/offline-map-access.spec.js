@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path');
 async function openSettings(page){
   await page.click('.tab-btn[data-tab="settings"]');
   if(await page.locator('#settingsHubBackBtn').isVisible())await page.locator('#settingsHubBackBtn').click();
-  await page.locator('[data-settings-hub="data"]').click();
+  await page.locator('[data-settings-hub="maps"]').click();
   await page.locator('#settingsHubContent details').filter({has:page.locator('#openOfflineMapSettingsBtn')}).locator('summary').click();
   await page.locator('#openOfflineMapSettingsBtn').click();await expect(page.locator('#toolsOfflineDownloadCard')).toBeVisible();
 }

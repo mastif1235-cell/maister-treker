@@ -65,7 +65,7 @@ test('labels and closed historical ONU action are present in settings DOM',async
   await page.locator('#settingsHubContent summary').filter({hasText:/Вулиці/}).click();
   await expect(page.locator('#streetMgmtCitySelect')).toHaveAccessibleName('Місто');
   await page.locator('#settingsHubBackBtn').click();
-  await page.locator('[data-settings-hub="data"]').click();
+  await page.locator('[data-settings-hub="maps"]').click();
   await page.locator('#settingsHubContent summary').filter({hasText:/Супутникова карта/}).click();
   await expect(page.locator('#mapTilerKeyInput')).toHaveAccessibleName('MapTiler API key');
   await page.locator('#settingsHubBackBtn').click();

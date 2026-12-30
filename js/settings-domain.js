@@ -71,6 +71,16 @@ function bindSettingsScreen(){
     }
     applyTheme();
   });
+  document.querySelectorAll('[data-settings-theme]').forEach(btn=>btn.addEventListener('click',()=>{
+    const theme=btn.dataset.settingsTheme;if(!['light','dark','winter'].includes(theme))return;
+    const prior={theme:settings.theme,winter:settings.winterThemeEnabled};
+    if(theme==='winter')settings.winterThemeEnabled=true;
+    else{settings.theme=theme;settings.winterThemeEnabled=false;}
+    try{if(saveSettings()===false)throw Error('storage');}
+    catch(_error){settings.theme=prior.theme;settings.winterThemeEnabled=prior.winter;showToast('Не вдалося зберегти тему.');}
+    applyTheme();
+  }));
+  document.getElementById('settingsRestoreFileBtn')?.addEventListener('click',mtSettingsRestoreFileChooser);
   // NEW: захист входу
   document.getElementById('appLockToggle').addEventListener('change', async e=>{
     if(e.target.checked){

@@ -329,6 +329,8 @@ async function backupLocalData(){
 }
 
 function restoreFromBackup(){
-  showToast('Відновлення доступне у списку щоденних бекапів нижче');
-  document.getElementById('dailyBackupList')?.scrollIntoView({behavior:'smooth',block:'center'});
+  if(typeof mtRevealSettingsControl==='function' && mtRevealSettingsControl('dailyBackupList','data'))return;
+  const list=document.getElementById('dailyBackupList');
+  if(list?.closest?.('details'))list.closest('details').open=true;
+  list?.scrollIntoView({behavior:'smooth',block:'center'});
 }

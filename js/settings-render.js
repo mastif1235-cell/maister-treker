@@ -218,6 +218,10 @@ function renderThemeSettings(){
   const winter=document.getElementById('winterThemeSwitch');
   if(normal){normal.checked=settings.theme==='dark';normal.disabled=settings.winterThemeEnabled===true;}
   if(winter)winter.checked=settings.winterThemeEnabled===true;
+  const choice=settings.winterThemeEnabled?'winter':settings.theme==='dark'?'dark':'light';
+  document.querySelectorAll?.('[data-settings-theme]').forEach(btn=>{
+    const on=btn.dataset.settingsTheme===choice;btn.classList.toggle('btn-accent',on);btn.setAttribute('aria-pressed',String(on));
+  });
 }
 
 function applyTheme(){
@@ -238,17 +242,59 @@ let settingsHubInitialized = false;
 let settingsHubCurrentKey = '';
 
 const SETTINGS_HUB_SECTIONS = [
-  {key:'address', icon:'📍', title:'Адреси', sub:'Міста та вулиці', match:['Міста','Вулиці']},
-  {key:'calculator', icon:'🧮', title:'Калькулятор і ціни', sub:'Теги, матеріали, роботи, кабелі та тарифи', match:['Теги','Матеріали','Роботи з переліку','Типи кабелів','Ціни за замовчуванням','Ціни']},
-  {key:'people', icon:'👷', title:'Люди і контакти', sub:'Майстри, напарники, швидкий набір, візитка й договір', match:['Напарники','Майстри','Візитка та договір','Швидкий набір']},
-  {key:'sync', icon:'☁️', title:'Синхронізація', sub:'Google для заявок, змін і окремого звіту', match:['Синхронізація — Заявки','Синхронізація — Зміни','Звіт диспетчеру']},
-  {key:'telegram', icon:'✈️', title:'Telegram', sub:'Диспетчери, архів і звіти', match:['Telegram-бот']},
-  {key:'security', icon:'🔐', title:'Безпека', sub:'Пароль та відбиток пальця', match:['Захист входу']},
-  {key:'data', icon:'💾', title:'Дані та резервні копії', sub:'Кошик, імпорт, експорт, карти і бекапи', match:['Кошик','Дані','Офлайн-карта','Вигляд міток карти','Супутникова карта','Щоденні бекапи']},
-  {key:'voice', icon:'🎙', title:'Голос офлайн', sub:'Мовні пакети для заявок і лічильника', match:['Голос офлайн']},
-  {key:'app', icon:'⚙️', title:'Застосунок', sub:'Ставка, тема та загальні параметри', match:['Параметри']},
-  {key:'ai', icon:'🤖', title:'AI-асистент', sub:'Питання по заявках, режим READ-ONLY', match:['AI-асистент']},
+  {key:'data', icon:'💾', title:'Копії та відновлення', sub:'Файли, Google Диск, знімки'},
+  {key:'sync', icon:'🔄', title:'Підключення', sub:'Google, Таблиця Д, Telegram, AI'},
+  {key:'calculator', icon:'💰', title:'Тарифи й калькулятор', sub:'Ціни, ставка, роботи, матеріали'},
+  {key:'address', icon:'📍', title:'Адреси та контакти', sub:'Міста, вулиці, майстри, напарники'},
+  {key:'maps', icon:'🗺️', title:'Карта й офлайн', sub:'Карта, мітки, голос лічильника'},
+  {key:'app', icon:'⚙️', title:'Вигляд застосунку', sub:'Світла, темна, зимова тема'},
+  {key:'security', icon:'🔐', title:'Безпека', sub:'Захист входу, відбиток'},
+  {key:'maintenance', icon:'🛠️', title:'Обслуговування', sub:'Кошик, експорт, діагностика'},
 ];
+let settingsHubHomeScroll=0;
+function settingsHubStableKey(card){
+  return card.dataset.settingsSection || (card.id==='pricingCard'?'calculator':card.id==='aiSettingsCard'?'sync':'');
+}
+function settingsHubCardOrder(card){
+  if(card.id==='pricingCard')return 0;
+  if(card.id==='aiSettingsCard')return 3;
+  return Number(card.dataset.settingsOrder)||0;
+}
+function renderSettingsBackupStatus(){
+  const root=document.getElementById('settingsHubBackupStatus');if(!root)return;
+  let receipt=null,daily='';
+  try{receipt=JSON.parse(localStorage.getItem('mtSettingsBackupReceiptV1')||'null');daily=localStorage.getItem('externalDailyBackupDate')||'';}catch(_){}
+  const kinds={daily:'Без фото · JSON',json:'З фото · JSON',large:'З фото · MTB2',verified:'З фото · MTB2 (перевірено)'};
+  const at=Number(receipt?.at),kind=kinds[receipt?.kind];
+  const when=date=>new Date(date).toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'});
+  root.querySelector('[data-copy-local]').textContent=kind&&Number.isFinite(at)&&at>0?((receipt.kind==='verified'?'Файл записано й перевірено: ':'Файл підготовлено: ')+when(at)+' · '+kind):daily?'Без фото: '+daily+' · файл створено':'Файл ще не створено на цьому пристрої';
+  const drive=document.getElementById('monthlyDriveBackupStatus'),driveAt=Number(drive?.dataset?.mtConfirmedAt);
+  const driveLabel=drive?.dataset?.mtConnected==='1'?(Number.isFinite(driveAt)&&driveAt>0?when(driveAt):'ще немає підтвердження'):'не підключено';
+  root.querySelector('[data-copy-drive]').textContent='Диск: '+driveLabel;
+  const saved=document.getElementById('backupPasswordChangeBtn');
+  root.querySelector('[data-copy-password]').textContent=saved&&!saved.classList.contains('hidden')?'🔐 Пароль є':'🔐 Пароль не задано';
+}
+function mtRecordSettingsBackupReceipt(kind){
+  if(!['daily','json','large','verified'].includes(kind))return;
+  try{localStorage.setItem('mtSettingsBackupReceiptV1',JSON.stringify({kind,at:Date.now()}));}catch(_){}
+  renderSettingsBackupStatus();
+}
+function mtRevealSettingsControl(id,key='data',invoke=false){
+  const node=document.getElementById(id);if(!node)return false;
+  if(!document.getElementById('screen-settings')?.classList.contains('active'))switchTab('settings');
+  if(settingsHubCurrentKey!==key)openSettingsHubSection(key);
+  let part=node.parentElement;
+  while(part){if(part.tagName==='DETAILS')part.open=true;part=part.parentElement;}
+  node.scrollIntoView?.({block:'center',behavior:'smooth'});
+  if(invoke)node.click();
+  return true;
+}
+function mtSettingsRestoreFileChooser(){
+  openModal('Відновити з файла','<p>Оберіть формат вашої копії.</p><div class="mt-action-grid"><button type="button" class="btn" data-restore-mode="json">📄 .json</button><button type="button" class="btn" data-restore-mode="mtbackup">📦 .mtbackup</button></div><p class="muted">Відновлення потребує пароля. Перед заміною даних застосунок запитає підтвердження.</p>',{onOpen:body=>body.querySelectorAll('[data-restore-mode]').forEach(btn=>btn.onclick=()=>{const id=btn.dataset.restoreMode==='json'?'importJsonBtn':'largeRestore';closeModal();mtRevealSettingsControl(id,'data',true);})});
+}
+function mtSettingsFullCopyChooser(){
+  openModal('Повна копія з фото','<div class="mt-action-grid"><button type="button" class="btn btn-accent" data-copy-mode="large">📦 MTB2 до 1 ГіБ</button><button type="button" class="btn" data-copy-mode="drive">☁️ Google Диск</button><button type="button" class="btn" data-copy-mode="json">📄 JSON до 120 МіБ</button></div><p class="muted">Зберігайте пароль окремо. Для великих копій рекомендовано MTB2.</p>',{onOpen:body=>body.querySelectorAll('[data-copy-mode]').forEach(btn=>btn.onclick=()=>{const mode=btn.dataset.copyMode;closeModal();if(mode==='large')mtRevealSettingsControl('largeSave','data',true);else if(mode==='json')mtRevealSettingsControl('exportJsonBtn','data',true);else{const now=document.getElementById('monthlyDriveBackupNow');mtRevealSettingsControl(now&&!now.hidden?'monthlyDriveBackupNow':'monthlyDriveBackupEnable','data',false);}})});
+}
 
 const SETTINGS_HUB_ITEM_ICONS = [
   ['Теги','🏷️'],
@@ -274,26 +320,23 @@ const SETTINGS_HUB_ITEM_ICONS = [
 ];
 
 function settingsHubSummaryText(detailsEl){
-  const summary = detailsEl.querySelector(':scope > summary');
-  return summary ? summary.textContent.replace('▾','').trim() : '';
+  const summary=detailsEl.querySelector(':scope > summary');
+  return summary?summary.textContent.replace('▾','').trim():'';
 }
-
 function settingsHubSectionFor(detailsEl){
-  const text = settingsHubSummaryText(detailsEl);
-  return SETTINGS_HUB_SECTIONS.find(section => section.match.some(part => text.includes(part))) || null;
+  return SETTINGS_HUB_SECTIONS.find(section=>section.key===settingsHubStableKey(detailsEl))||null;
 }
-
 function decorateSettingsHubSummaries(detailsList){
   detailsList.forEach(details=>{
-    const summary = details.querySelector(':scope > summary');
-    if(!summary || summary.dataset.hubIconized==='1') return;
-    const text = summary.textContent.replace('▾','').trim();
-    const match = SETTINGS_HUB_ITEM_ICONS.find(([part])=>text.includes(part));
-    if(match && !text.startsWith(match[1])) summary.insertAdjacentText('afterbegin', `${match[1]} `);
-    summary.dataset.hubIconized = '1';
+    const summary=details.querySelector(':scope > summary');
+    if(!summary||summary.dataset.hubIconized==='1')return;
+    const text=settingsHubSummaryText(details);
+    const match=SETTINGS_HUB_ITEM_ICONS.find(([part])=>text.includes(part));
+    // Text already prefixed by an icon must never receive a second one.
+    if(match&&/^[\p{L}\p{N}]/u.test(text))summary.insertAdjacentText('afterbegin',match[1]+' ');
+    summary.dataset.hubIconized='1';
   });
 }
-
 function ensureSettingsHub(){
   if(settingsHubInitialized) return;
   const screen = document.getElementById('screen-settings');
@@ -308,20 +351,30 @@ function ensureSettingsHub(){
   style.id = 'settingsHubStyles';
   style.textContent = `
     .settings-hub-intro{font-size:12.5px;color:var(--text-dim);margin:2px 2px 12px;}
-    .settings-hub-grid{display:grid;grid-template-columns:1fr;gap:10px;}
-    .settings-hub-card{width:100%;text-align:left;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px;background:var(--surface);color:var(--text);}
+    .settings-hub-grid{display:grid;grid-template-columns:1fr;gap:6px;}
+    .settings-hub-card{width:100%;text-align:left;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 11px;margin:0;min-height:54px;background:var(--surface);color:var(--text);}
     .settings-hub-card:active{transform:scale(.985);}
     .settings-hub-icon{font-size:23px;line-height:1;width:32px;text-align:center;flex:0 0 32px;}
     .settings-hub-copy{min-width:0;flex:1;}
-    .settings-hub-title{font-size:15px;font-weight:700;line-height:1.25;}
-    .settings-hub-sub{font-size:12px;color:var(--text-dim);margin-top:3px;line-height:1.35;}
+    .settings-hub-title{display:block;font-size:15px;font-weight:700;line-height:1.25;}
+    .settings-hub-sub{display:block;font-size:12px;color:var(--text-dim);margin-top:3px;line-height:1.35;}
     .settings-hub-arrow{font-size:20px;color:var(--text-faint);}
     .settings-hub-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
     .settings-hub-head-copy{min-width:0;flex:1;}
     .settings-hub-head-title{font-size:17px;font-weight:800;line-height:1.2;}
     .settings-hub-head-sub{font-size:12px;color:var(--text-dim);margin-top:2px;}
     .settings-hub-content > .acc-card{margin-bottom:10px;}
-    #settingsHubPage{padding-bottom:calc(130px + env(safe-area-inset-bottom));}
+    #settingsHubPage{padding-bottom:24px;}
+    #settingsHubHome #appVersionLabel{font-size:12px;text-align:center;margin:10px 0 0;}
+    .settings-backup-summary{margin-bottom:10px;padding:12px;}
+    .settings-hub-backup-title{font-size:16px;font-weight:750;}
+    .settings-hub-backup-local{font-size:13px;margin:7px 0;overflow-wrap:anywhere;}
+    .settings-hub-backup-meta{display:flex;justify-content:space-between;gap:6px;margin-top:8px;font-size:12px;color:var(--text-dim);flex-wrap:wrap;}
+    .settings-hub-backup-meta span{min-width:0;overflow-wrap:anywhere;}
+    #screen-settings .mt-settings-sub{margin:10px 0;padding:8px;border:1px solid var(--border);border-radius:10px;}
+    #screen-settings .mt-settings-sub>summary{font-weight:700;}
+    #screen-settings .mt-settings-danger{border-top:1px solid var(--border);margin-top:10px;padding-top:8px;}
+    #screen-settings .settings-hub-content{overflow-wrap:anywhere;}
     .settings-hub-content{padding-bottom:24px;}
     .settings-hub-parking{display:none!important;}
   `;
@@ -330,7 +383,12 @@ function ensureSettingsHub(){
   const home = document.createElement('div');
   home.id = 'settingsHubHome';
   home.innerHTML = `
-    <div class="settings-hub-intro">Оберіть розділ — усі звичні налаштування залишилися на місці, тільки тепер вони згруповані.</div>
+    <div class="card settings-backup-summary" id="settingsHubBackupStatus">
+      <div class="settings-hub-backup-title">💾 Стан копій</div>
+      <div class="settings-hub-backup-local" data-copy-local aria-live="polite"></div>
+      <div class="mt-action-grid"><button type="button" class="btn btn-accent" id="settingsQuickDaily">📄 Без фото</button><button type="button" class="btn" id="settingsQuickFull">📦 З фото</button></div>
+      <div class="settings-hub-backup-meta"><span data-copy-drive></span><span data-copy-password></span></div>
+    </div>
     <div class="settings-hub-grid"></div>
   `;
 
@@ -354,6 +412,7 @@ function ensureSettingsHub(){
 
   screen.insertBefore(home, version.nextSibling);
   screen.insertBefore(page, home.nextSibling);
+  home.appendChild(version);
   screen.appendChild(parking);
   allDetails.forEach(details => parking.appendChild(details));
 
@@ -379,12 +438,29 @@ function ensureSettingsHub(){
     const btn = e.target.closest('[data-settings-hub]');
     if(btn) openSettingsHubSection(btn.dataset.settingsHub);
   });
-  page.querySelector('#settingsHubBackBtn').addEventListener('click', closeSettingsHubSection);
+  page.querySelector('#settingsHubBackBtn').addEventListener('click', ()=>closeSettingsHubSection());
+  home.querySelector('#settingsQuickDaily').addEventListener('click',async e=>{
+    const btn=e.currentTarget;btn.disabled=true;
+    try{await downloadExternalDailyBackup();}finally{btn.disabled=false;renderSettingsBackupStatus();}
+  });
+  home.querySelector('#settingsQuickFull').addEventListener('click',mtSettingsFullCopyChooser);
+  if(typeof MutationObserver!=='undefined'){
+    const observer=new MutationObserver(renderSettingsBackupStatus);
+    ['monthlyDriveBackupStatus','backupPasswordChangeBtn'].forEach(id=>{
+      const el=document.getElementById(id);if(el)observer.observe(el,{attributes:true,childList:true,characterData:true,subtree:true});
+    });
+  }
+  window.addEventListener('popstate',event=>{
+    if(settingsHubCurrentKey&&!event.state?.mtSettingsHub)closeSettingsHubSection(false);
+    else if(event.state?.mtSettingsHub&&document.getElementById('screen-settings')?.classList.contains('active'))openSettingsHubSection(event.state.mtSettingsHub,false);
+  });
 
   settingsHubInitialized = true;
+  renderSettingsBackupStatus();
 }
 
-function openSettingsHubSection(key){
+function openSettingsHubSection(key,recordHistory=true){
+  key=({people:'address',telegram:'sync',ai:'sync',voice:'maps'})[key]||key;
   ensureSettingsHub();
   const home = document.getElementById('settingsHubHome');
   const page = document.getElementById('settingsHubPage');
@@ -392,6 +468,12 @@ function openSettingsHubSection(key){
   const parking = document.getElementById('settingsHubParking');
   if(!home || !page || !content || !parking) return;
 
+  const screens=document.querySelector('main.screens');
+  if(!settingsHubCurrentKey){settingsHubHomeScroll=screens?.scrollTop||0;}
+  if(recordHistory&&document.getElementById('screen-settings')?.classList.contains('active')){
+    if(history.state?.mtSettingsHub)history.replaceState({...history.state,mtSettingsHub:key},'');
+    else history.pushState({...history.state,mtSettingsHub:key},'');
+  }
   while(content.firstChild) parking.appendChild(content.firstChild);
 
   const section = SETTINGS_HUB_SECTIONS.find(item=>item.key===key);
@@ -400,8 +482,9 @@ function openSettingsHubSection(key){
     ? candidates.filter(details=>!settingsHubSectionFor(details))
     : candidates.filter(details=>settingsHubSectionFor(details)?.key===key);
 
+  selected.sort((a,b)=>settingsHubCardOrder(a)-settingsHubCardOrder(b));
   selected.forEach(details=>{
-    details.open = false;
+    details.open = selected.length===1;
     content.appendChild(details);
   });
 
@@ -417,11 +500,10 @@ function openSettingsHubSection(key){
   page.classList.remove('hidden');
   settingsHubCurrentKey = key;
 
-  const screens = document.querySelector('main.screens');
   if(screens) screens.scrollTop = 0;
 }
 
-function closeSettingsHubSection(){
+function closeSettingsHubSection(recordHistory=true){
   const home = document.getElementById('settingsHubHome');
   const page = document.getElementById('settingsHubPage');
   const content = document.getElementById('settingsHubContent');
@@ -433,9 +515,10 @@ function closeSettingsHubSection(){
   home.classList.remove('hidden');
   document.getElementById('appVersionLabel').classList.remove('hidden');
   settingsHubCurrentKey = '';
-
+  renderSettingsBackupStatus();
   const screens = document.querySelector('main.screens');
-  if(screens) screens.scrollTop = 0;
+  if(screens&&document.getElementById('screen-settings')?.classList.contains('active'))screens.scrollTop=settingsHubHomeScroll;
+  if(recordHistory&&history.state?.mtSettingsHub)history.back();
 }
 function renderAddressSuggestionMenu(kind){
   const target=document.getElementById('f_'+kind);
