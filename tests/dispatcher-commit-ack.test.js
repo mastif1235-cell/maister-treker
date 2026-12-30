@@ -64,7 +64,7 @@ function harness(){
   // A subsequent request must finalize the matching old evidence BEFORE it
   // can legitimately edit that row. The original ACK stays exact afterwards.
   staged.execute(staged.request([staged.dto('staged',1001,'later')]));
-  assert.equal(JSON.stringify(staged.execute(stageReq)),JSON.stringify(stageAck));assert.equal(staged.writes(),2);
+  const {view_request,...durableAck}=stageAck;assert.equal(view_request,stageReq.request_id);const stageReplay=staged.execute(stageReq);assert.equal(stageReplay.view_request,undefined);assert.equal(JSON.stringify(stageReplay),JSON.stringify(durableAck));assert.equal(staged.writes(),2);
   // No data write when the durable intent cannot be stored.
   const unavailable=harness();unavailable.c.reportReceiptJournal_=()=>({find:()=>null,pending:()=>[],prepare:()=>{throw Error('journal unavailable');}});
   assert.throws(()=>unavailable.execute(unavailable.request([unavailable.dto('no-write')])),/journal unavailable/);assert.equal(unavailable.writes(),0);
@@ -81,7 +81,7 @@ function harness(){
   const metadata=harness(),metadataReq=metadata.request([metadata.dto('metadata')]),mc=metadata.c.reportConfig_();
   mc.p.setProperty=()=>{throw Error('PRIVATE-CANARY metadata failure');};
   metadata.c.CacheService.getScriptCache=()=>({get:k=>metadata.cache.get(k),put:(k,v)=>{if(k.startsWith('REPORT_ACK_'))throw Error('cache unavailable');metadata.cache.set(k,v);}});
-  const metadataAck=metadata.c.reportExecute_(mc,metadataReq);assert.equal(metadataAck.items[0].status,'synced');assert.equal(metadata.writes(),1);
+  const {view_request:shown,...metadataAck}=metadata.c.reportExecute_(mc,metadataReq);assert.equal(shown,metadataReq.request_id);assert.equal(metadataAck.items[0].status,'synced');assert.equal(metadata.writes(),1);
   metadata.cache.clear();assert.equal(JSON.stringify(metadata.execute(metadataReq)),JSON.stringify(metadataAck));assert.equal(metadata.writes(),1);
   // Restart the GAS globals while keeping only isolated sheet/property state.
   const persistedRead=metadata.c.reportStore_,persistedWrite=metadata.c.reportWrite_,render=metadata.c.reportRender_;

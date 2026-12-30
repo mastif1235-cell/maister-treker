@@ -1,10 +1,10 @@
 /* ---- Пасивний візуальний рендеринг заявок ----
    Читає готові дані та оновлює лише DOM. */
-globalThis.MTTicketRendererRevision='runtime-9294';
+globalThis.MTTicketRendererRevision='runtime-9297';
 function ticketDeliveryBadges(t){
   const legacy=ticketTableBadge(t);
   const report=globalThis.MTDispatcherReport,d=report?.delivery?.(t.id)||{state:'not_configured',code:'REPORT_NOT_CONFIGURED'};
-  return legacy+(['disabled','not_configured'].includes(d.state)?'':`<span class="tc-sync-badge" data-dispatcher-ticket-status="${escapeHtml(t.id)}" data-delivery-state="${escapeHtml(d.state)}" title="${escapeHtml(d.code||'')}">${escapeHtml(report?.badge?.(t.id)||'Таблиця Д ⏳')}</span>`);
+  return legacy+(['disabled','not_configured'].includes(d.state)?'':`<span class="tc-sync-badge" data-dispatcher-ticket-status="${escapeHtml(t.id)}" data-delivery-state="${escapeHtml(d.code==='REPORT_VIEW_UNKNOWN'?'unknown':d.code==='REPORT_VIEW_PENDING'?'pending':d.state)}" title="${escapeHtml(d.code||'')}">${escapeHtml(report?.badge?.(t.id)||'Таблиця Д ⏳')}</span>`);
 }
 function ticketTableBadge(t,missing){
   let legacy;

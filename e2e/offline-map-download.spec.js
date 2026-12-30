@@ -264,8 +264,12 @@ test('cold offline start opens downloaded vector map without warmed HTTP cache',
   const session=await context.newCDPSession(cold);
   await session.send('Network.enable');
   await session.send('Network.setCacheDisabled',{cacheDisabled:true});
+  // A new CDP session can reset the renderer's online flag while requests
+  // remain blocked by the context. Verify both signals before opening the map.
+  await session.send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await cold.goto(appEnv.url+'/index.html',{waitUntil:'domcontentloaded'});
   await cold.waitForFunction(()=>window.__mtAppInitDone===true,null,{timeout:15000});
+  expect(await cold.evaluate(()=>navigator.onLine)).toBe(false);
   await cold.evaluate(()=>{MTOfflineMap.setMode('offline');});
   await cold.click('.tab-btn[data-tab="tools"]');
   await cold.locator('[data-tools-view="map"]').click({timeout:4500});

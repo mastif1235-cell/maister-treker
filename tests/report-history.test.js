@@ -1,0 +1,102 @@
+const fs=require('fs'),assert=require('node:assert/strict'),vm=require('vm');
+function harness(seed){
+  const ctx={globalThis:{},URL,setTimeout,clearTimeout};
+  vm.runInNewContext(fs.readFileSync('js/dispatcher-report-client.js','utf8'),ctx);
+  let time=100,serial=0,raw=JSON.stringify(seed),timer;
+  const config={dispatcherReportEnabled:true,dispatcherReportEndpoint:'https://script.google.com/macros/s/synthetic/exec'};
+  const requests=[];
+  const deps={settings:()=>config,storage:{getItem:()=>raw,setItem:(_,v)=>raw=v},now:()=>time,requestId:()=> 'request-id-'+(++serial),setTimeout:(fn,ms)=>timer={fn,ms},clearTimeout:()=>timer=null,ticket:id=>({id}),dto:async(t,v)=>({ticket_id:t.id,source_version:v}),send:async(_,r)=>{requests.push(r);return {ok:true}}};
+  const q=ctx.globalThis.MTDispatcherReportClient.createOutbox(deps);
+  return {q,deps,config,requests,read:()=>JSON.parse(raw),timer:()=>timer,advance:ms=>time+=ms};
+}
+const seed={endpoint:harness().config.dispatcherReportEndpoint,operations:[],receipts:Array.from({length:605},(_,i)=>({id:'t'+i,version:i+1}))};
+(async()=>{
+  const h=harness(seed);
+  await h.q.flush();await h.q.flush();
+  console.log('initial',h.q.status().waitingView,h.requests.length,h.timer()?.ms);
+  assert.equal(h.q.status().waitingView,0);
+  assert.equal(h.q.status().legacyView,605);
+  assert.equal(h.q.delivery('t0').code,'REPORT_VIEW_UNKNOWN');
+  assert.equal(h.q.delivery('t0').state,'sent');
+  assert.equal(h.requests.length,1);assert.equal(h.requests[0].proof.length,200);
+  assert.equal(h.timer().ms,86400000);
+  const b=harness(h.read());await b.q.flush();assert.equal(b.requests.length,0);
+  b.advance(86400000);b.config.dispatcherReportEnabled=false;await b.q.flush();assert.equal(b.requests.length,0);
+  b.config.dispatcherReportEnabled=true;
+  b.deps.send=async(_,r)=>{b.requests.push(r);return {ok:true,view_request:r.request_id,visible:[r.proof[0],{...r.proof[1],version:0},{...r.proof[2],action:'delete'}]}};
+  await b.q.flush();assert.equal(b.requests[0].proof[0].id,'t200');
+  assert.equal(b.q.delivery('t200').visible,true);
+  for(const id of ['t201','t202'])assert.equal(b.q.delivery(id).visible,false);
+  b.deps.send=async(_,r)=>{b.requests.push(r);throw Error('REPORT_NETWORK_ERROR')};
+  for(let i=0;i<20;i++){b.advance(86400000);await b.q.flush()}
+  assert.ok(b.requests.length<=7);assert.equal(b.q.status().legacyView,604);
+  for(const r of [...h.requests,...b.requests]){assert.equal(r.action,'report_rebuild');assert.ok(r.proof.length<=200);assert.ok(!r.tickets&&!r.deletes)}
+  const x=harness({...seed,receipts:[seed.receipts[0]]});
+  x.deps.send=async(_,r)=>({ok:true,view_request:'stale',visible:r.proof});
+  await x.q.flush();assert.equal(x.q.delivery('t0').visible,false);
+  assert.equal(x.read().receipts[0].version,1);
+  console.log('PASS legacy ACK, proof, old GAS, restart, OFF, bounded errors');
+  const mixed=harness({...seed,receipts:[seed.receipts[0],{id:'new',version:33,viewDue:500},{id:'shown',version:5,visible:true}]});
+  await mixed.q.flush({reason:'auto'});
+  assert.equal(mixed.timer().ms,400);
+  assert.equal(mixed.q.status().waitingView,1);
+  assert.equal(mixed.q.status().legacyView,1);
+  assert.equal(mixed.q.delivery('shown').visible,true);
+  mixed.deps.send=async(_,r)=>{mixed.requests.push(r);return {ok:true,view_request:r.request_id,visible:r.proof}};
+  mixed.advance(400);mixed.timer().fn();await new Promise(setImmediate);
+  assert.equal(mixed.requests.length,2);
+  assert.equal(mixed.requests[1].proof[0].id,'new');
+  assert.equal(mixed.q.delivery('new').visible,true);
+  assert.equal(mixed.q.status().waitingView,0);
+  mixed.advance(mixed.timer().ms);mixed.timer().fn();await new Promise(setImmediate);
+  assert.equal(mixed.q.delivery('t0').visible,true);
+  assert.equal(mixed.q.status().legacyView,0);assert.equal(mixed.requests.length,3);
+  const done=harness(mixed.read());await done.q.flush();
+  assert.equal(done.requests.length,0);assert.ok(!done.timer());
+  console.log('PASS mixed timer priority, exact visibility, terminal restart');
+  const trashSrc=fs.readFileSync('js/tickets-domain.js','utf8');
+  const trashBlock=trashSrc.slice(trashSrc.indexOf('async function deleteTicket('),trashSrc.indexOf('\nfunction renderDeletedTicketsList(){'));
+  const trash=[{id:'deleted',trashId:'basket',deletedAt:Date.now(),photos:['idb:test']}];
+  let disk=[],writes=0;
+  function reopen(box,crash){
+    const c={MTSingleWriterLock:{warn:()=>true},ticketsStorageDegraded:false,loadPendingTicketsFallback:()=>null,tickets:structuredClone(disk),deletedTickets:structuredClone(trash),renderTicketsScreen(){},renderDeletedTicketsList(){},showToast(){},
+      MTSyncEngineRuntime:{uuid:()=> 'fresh'},localStorage:{setItem(){}},currentTicketDate:'',MTDispatcherReport:{...box.q,queueNotice:()=>''},
+      saveTickets:async()=>{writes++;disk=structuredClone(c.tickets);if(crash)throw Error('power loss');return true}};
+    vm.runInNewContext(trashBlock,c);return c;
+  }
+  const box=harness();box.config.dispatcherReportEnabled=false;
+  await assert.rejects(reopen(box,true).restoreDeletedTicket('basket'),/power loss/);
+  assert.equal(box.q.status().unresolved,0);
+  const startup=harness();startup.config.dispatcherReportEnabled=false;
+  const boot=reopen(startup,false);await boot.mtTrashRecover();
+  assert.equal(boot.deletedTickets.length,0);
+  assert.equal(startup.read().operations.length,1);
+  assert.equal(startup.read().operations[0].id,'fresh');
+  const bootAgain=harness(startup.read());await reopen(bootAgain,false).mtTrashRecover();
+  assert.deepEqual(bootAgain.read().operations,startup.read().operations);
+  const noWrite=harness();noWrite.deps.storage.setItem=()=>{throw Error('quota')};
+  const held=reopen(noWrite,false);await held.mtTrashRecover();
+  assert.equal(held.deletedTickets.length,1);
+  console.log('PASS startup recovery, second restart and retained marker on quota');
+  const recovered=reopen(box,false);
+  assert.equal(await recovered.restoreDeletedTicket('basket'),true);
+  assert.equal(recovered.tickets.length,1);assert.equal(recovered.deletedTickets.length,0);
+  assert.equal(writes,1);assert.equal(box.read().operations[0].id,'fresh');
+  await box.q.flush({reason:'auto'});assert.equal(box.requests.length,0);
+  const version=box.read().operations[0].version;
+  await reopen(box,false).restoreDeletedTicket('basket');
+  assert.equal(box.read().operations[0].version,version);
+  const resumed=harness(box.read());let sent=0,request,reply;
+  resumed.deps.send=async(_,r)=>{sent++;request=r;return reply={ok:true,items:require('./helpers/report-ack.cjs')(r),inserted:1,updated:0,unchanged:0,deleted:0,rejected:0,errors:0}};
+  await resumed.q.flush();assert.equal(resumed.q.status().unresolved,0);
+  assert.equal(resumed.q.reconcile(request,reply),false);
+  assert.equal(resumed.read().receipts.length,1);
+  assert.equal(resumed.q.status().waitingView,1);
+  assert.equal(resumed.q.delivery('fresh').visible,false);
+  await reopen(resumed,false).restoreDeletedTicket('basket');
+  await resumed.q.flush();assert.equal(sent,1);assert.equal(resumed.q.status().unresolved,0);
+  const fail=harness();fail.deps.storage.setItem=()=>{throw Error('quota')};
+  const failed=reopen(fail,false);assert.equal(await failed.restoreDeletedTicket('basket'),false);
+  assert.equal(failed.deletedTickets.length,1);
+  console.log('PASS crash after saveTickets, OFF, reload, ACK, cleanup retry, quota');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -143,7 +143,7 @@ function renderGeoBadge(){
     }
     linkEl.href=mapsUrl;
     badge.classList.remove('hidden');
-    btn.textContent='📍 Уточнити';
+    btn.textContent='☑ Уточнити';
     btn.title='Уточнити збережену геолокацію';
     btn.style.background = 'var(--success)';
     btn.style.color = '#fff';

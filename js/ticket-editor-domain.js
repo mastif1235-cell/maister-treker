@@ -1400,6 +1400,13 @@ async function saveTicketFromForm(e){
   if(typeof mtCurrentPhotos==='function'&&(mtCurrentPhotos().pending.size||mtCurrentPhotos().errors)){
     showToast('Перевірте вкладення й повторіть збереження');return;
   }
+  if(globalThis.MTCableMeter&&settings.cableMeterHistory?.length){
+    const sourceIds=new Set(settings.cableMeterHistory.map(r=>r?.id));
+    const ids=new Set(MTCableMeter.records(calcState).map(r=>r.id).filter(id=>sourceIds.has(id)));
+    if(ids.size&&[...tickets,...deletedTickets].some(t=>String(t.id)!==String(editingTicketId)&&MTCableMeter.records(t).some(r=>ids.has(r.id)))){
+      showToast('Замір уже прив’язано. Видаліть повторний замір із форми.');return;
+    }
+  }
   let savedTicketRef = null; // NEW: посилання на щойно збережений об'єкт у tickets — для бекапу в Telegram нижче
   let successMessage = '';
   if(mtHasEditingId()){

@@ -52,3 +52,7 @@ assert.throws(()=>run('mtHomePassportRows([{...row,photoKeys:["idb:a","idb:a"]}]
 assert.equal(run('mtHomePassportLookup(house,mtHomePassportRows([row,{...row,street:"Вуличка"}]),{}).ambiguous'),true);
 assert.equal(run('tickets[0].geoLat'),48.1);
 console.log('map passport: alias-safe unique pin, explicit coordinates, orphan passport, historical tickets, photo refs and validation');
+run(`const villa={...house,house:'91',apartment:'',geoLat:48.51,geoLng:35.02}`);
+assert.equal(run("mtHomeGeoPrefill({...villa,street:'Вуличка'},[villa],[]).geoLat"),48.51);
+assert.equal(run("mtHomeGeoPrefill(villa,[villa,{...villa,geoLng:35.03}],[])"),null);
+assert.equal(run("mtHomeGeoPrefill(villa,[villa,{...villa,apartment:'7'}],[])"),null);

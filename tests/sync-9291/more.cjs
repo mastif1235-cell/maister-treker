@@ -1,7 +1,7 @@
 require('./guard.cjs')
 const load=n=>require(process.cwd()+'/js/'+n),check=(k,ok,data)=>console.log(ok?'PASS':'FAIL',k,JSON.stringify(data))
 async function main(){
-const {createDirectoryStore}=await import(process.cwd()+'/mcp/src/data/directory.js')
+const {createDirectoryStore}=await import(require('node:url').pathToFileURL(process.cwd()+'/mcp/src/data/directory.js').href)
 const book=name=>({v:1,cities:[{id:crypto.randomUUID(),name}],streets:[]})
 for(const scenario of ['read-error','concurrent','dropped','dirty','quota','long']){
  let value=null,failed=false,local=null,A=book('Alpha'),B=book('Beta'),timer=null

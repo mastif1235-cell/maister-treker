@@ -1,6 +1,27 @@
 /* Canonical ticket list/editor/scanner event bindings. */
 
 function bindTicketsScreen(){
+  // Move only the scroller, never the fixed create action. Avoid fighting
+  // touch scrolling or trapping the user when they return to the very top.
+  const scroller=document.querySelector('main.screens');
+  const list=document.getElementById('ticketList');
+  function revealDelete(){
+    if(!list?.offsetWidth||!scroller)return;
+    const fab=document.getElementById('addTicketFab').getBoundingClientRect();
+    if(!fab.width)return;
+    for(const button of list.querySelectorAll('.delete-ticket-btn')){
+      const r=button.getBoundingClientRect();
+      if(r.top>=fab.bottom)break;
+      if(r.right>fab.left&&r.bottom>fab.top&&r.width){
+        scroller.scrollTop+=Math.ceil(r.bottom-fab.top)+4;
+        break;
+      }
+    }
+  }
+  if(list&&scroller&&typeof ResizeObserver==='function'){
+    new ResizeObserver(()=>requestAnimationFrame(revealDelete)).observe(list);
+    scroller.addEventListener('scrollend',()=>{if(scroller.scrollTop>0)revealDelete();});
+  }
   // NEW: черга нарядів від диспетчера — кнопка під датою
   document.getElementById('naryadQueueBtn').addEventListener('click', ()=> showNaryadQueue());
   updateNaryadQueueBtn();
@@ -296,14 +317,22 @@ function maybeSuggestClientFromAddress(){
     document.getElementById('skipAddrClientBtn').addEventListener('click', closeModal);
   }});
 }
+let geoTimer;
 function mtApplyHouseGeoFromFields(){
-  if(editingTicketId||calcState.nodeWorkPointId||globalThis.MTTicketIncident?.is(calcState)||calcState.geoLink||calcState.geoLat!=null)return;
+  clearTimeout(geoTimer);
+  if(editingTicketId||calcState.nodeWorkPointId||globalThis.MTTicketIncident?.is(calcState)||(calcState.geoSource!=='house'&&(calcState.geoLink||calcState.geoLat!=null)))return;
   const address=Object.fromEntries(['city','street','house','apartment'].map(k=>[k,document.getElementById('f_'+k).value.trim()]));
-  const geo=mtHomeGeoPrefill(address);if(geo){Object.assign(calcState,geo);renderGeoBadge();}
+  const geo=mtHomeGeoPrefill(address);
+  if(geo||calcState.geoSource==='house'){
+    Object.assign(calcState,geo||{geoLink:'',geoLat:null,geoLng:null,geoSource:null,geoRecordedAt:null,geoAccuracy:null});
+    renderGeoBadge();
+  }
 }
 for(const key of ['city','street','house','apartment']){
   const field=document.getElementById('f_'+key);
   field.addEventListener('input',()=>{
+    clearTimeout(geoTimer);
+    geoTimer=setTimeout(mtApplyHouseGeoFromFields,220);
     if(!editingTicketId&&calcState.geoSource==='house'){
       Object.assign(calcState,{geoLink:'',geoLat:null,geoLng:null,geoSource:null,geoRecordedAt:null,geoAccuracy:null});
       renderGeoBadge();
@@ -366,7 +395,7 @@ if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocomplete
       ids[kind]=option.dataset.addressId;
       if(q)delete q[kind];
       input.value=value;formTouchedByUser=true;
-      syncFormToState();closeAddressSuggestionMenus();mtRefreshVoiceAddressReview();
+      syncFormToState();closeAddressSuggestionMenus();mtApplyHouseGeoFromFields();mtRefreshVoiceAddressReview();
       if(kind==='street')document.getElementById('f_house')?.focus();
       return;
     }
@@ -378,6 +407,7 @@ if(addressAutocompleteForm&&!addressAutocompleteForm.dataset.addressAutocomplete
       // цін з якоїсь причини не завантажився.
       if(typeof applyCityPricing==='function') applyCityPricing();
     }else{input.value=value;closeAddressSuggestionMenus();const house=document.getElementById('f_house');if(house&&!house.disabled)house.focus();}
+    mtApplyHouseGeoFromFields();
   });
   document.addEventListener('pointerdown',event=>{if(!event.target.closest('.address-suggest-field')&&!event.target.closest('.address-suggestions'))closeAddressSuggestionMenus();});
   window.visualViewport?.addEventListener('resize',repositionAddressSuggestionMenus);
@@ -547,7 +577,7 @@ const photoCameraBtnEl = document.getElementById('photoCameraBtn');
     if(ddmmyyyy) document.getElementById('f_date').value = ddmmyyyy;
   });
   document.getElementById('geoBtn').addEventListener('click', handleGeoBtn);
-  document.getElementById('geoClearBtn').addEventListener('click', ()=>{ setGeoLink(''); showToast('Геолокацію видалено'); });
+  document.getElementById('geoClearBtn').addEventListener('click', ()=>{ clearTimeout(geoTimer);setGeoLink(''); showToast('Геолокацію видалено'); });
 
   document.getElementById('equipmentList').addEventListener('change', e=>{
     const chk = e.target.closest('.eq-check');

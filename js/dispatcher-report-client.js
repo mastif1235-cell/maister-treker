@@ -21,7 +21,7 @@
     // Recover v91.88's per-ticket failures caused by ONE shared connection
     // failure. Keep all operation IDs/versions, never tickets or private DTOs.
     for(const o of state.operations)if(CONNECTION.test(o.error)||CONNECTION.test(state.lastError)){o.attempts=0;o.next=0;if(CONNECTION.test(o.error))o.error='';}
-    state.receipts=(Array.isArray(state.receipts)?state.receipts:[]).filter(r=>r&&typeof r.id==='string'&&Number.isSafeInteger(r.version)).slice(-10000).map(r=>({id:r.id,version:r.version,...(r.action==='delete'?{action:'delete'}:{})}));
+    state.receipts=(Array.isArray(state.receipts)?state.receipts:[]).filter(r=>r&&typeof r.id==='string'&&Number.isSafeInteger(r.version)).slice(-10000).map(r=>({id:r.id,version:r.version,...(r.visible===true?{visible:true}:Number.isFinite(r.viewDue)?{viewDue:r.viewDue,viewAttempts:Number(r.viewAttempts)||0}:r.legacyAttempts?{legacyAttempts:Math.min(2,Math.max(0,Number(r.legacyAttempts)||0))}:{}),...(r.action==='delete'?{action:'delete'}:{})}));
     // In-flight batch metadata only (ids/versions/request_id/rebuild) — never
     // DTOs, tickets or private text. It survives reloads so a lost ACK can be
     // reconciled or retried idempotently instead of blindly duplicated.
@@ -37,20 +37,61 @@
       final_validation:['PASS','FAIL'].includes(savedSync.final_validation)?savedSync.final_validation:'PENDING'
     }:null;
     blocked=CONNECTION.test(state.lastError);
-    function persist(announce=true){try{deps.storage.setItem(KEY,JSON.stringify({endpoint:state.endpoint,operations:state.operations,receipts:state.receipts,diagnostics:state.diagnostics,sync:state.sync,lastError:state.lastError,lastSuccess:state.lastSuccess,inflight:state.inflight}));durable=true;}catch(_){durable=false;state.lastError='LOCAL_QUEUE_UNAVAILABLE';}if(announce)notify();}
+    function persist(announce=true){try{deps.storage.setItem(KEY,JSON.stringify({endpoint:state.endpoint,operations:state.operations,receipts:state.receipts,legacyDue:state.legacyDue,diagnostics:state.diagnostics,sync:state.sync,lastError:state.lastError,lastSuccess:state.lastSuccess,inflight:state.inflight}));durable=true;}catch(_){durable=false;state.lastError='LOCAL_QUEUE_UNAVAILABLE';}if(announce)notify();}
     function notify(){try{deps.changed?.(status());}catch(_){/* UI does not own persistence */}}
     function syncProgress(){if(!state.sync)return null;const expected=state.sync.expected,unresolved=expected.filter(o=>!o.acknowledged);return {expected_count:expected.length,received_ack_count:expected.length-unresolved.length,failed_count:unresolved.filter(o=>state.operations.some(n=>n.id===o.id&&(n.error||n.attempts>=3))).length,unresolved_count:unresolved.length,batch_count:state.sync.batch_count,final_validation:state.sync.final_validation};}
-    function status(){return {pending:state.operations.filter(o=>o.attempts<3&&!o.error).length,failed:state.operations.filter(o=>o.attempts>=3||o.error).length,unresolved:state.operations.length,sync:syncProgress(),lastError:state.lastError,lastSuccess:state.lastSuccess,running,connectionRequired:blocked,deferred:deferred.size,volatile:[...deferred.values()].filter(intent=>!intent.saved).length,journalReady};}
+    // Pre-view receipts attest storage only. Never promote them on a bare ACK.
+    const historical=r=>!r.visible&&!Number.isFinite(r.viewDue);
+    const needsProof=r=>historical(r)&&(r.legacyAttempts||0)<2;
+    const day=86400000;
+    state.legacyDue=Number.isFinite(state.legacyDue)?Math.min(state.legacyDue,now()+day):0;
+    function status(){return {legacyView:state.receipts.filter(historical).length,waitingView:state.receipts.filter(r=>!r.visible&&!historical(r)).length,pending:state.operations.filter(o=>o.attempts<3&&!o.error).length,failed:state.operations.filter(o=>o.attempts>=3||o.error).length,unresolved:state.operations.length,sync:syncProgress(),lastError:state.lastError,lastSuccess:state.lastSuccess,running,connectionRequired:blocked,deferred:deferred.size,volatile:[...deferred.values()].filter(intent=>!intent.saved).length,journalReady};}
     function invalidateExpected(id,action,version){if(!state.sync)return;const o=state.sync.expected.find(o=>o.id===id);if(o)Object.assign(o,{action,version,acknowledged:false});state.sync.final_validation='PENDING';}
     function missingLookup(o){o.error='TICKET_LOOKUP_MISSING';state.lastError=o.error;state.diagnostics=state.diagnostics.filter(d=>d.ticket_id!==o.id);state.diagnostics.push({ticket_id:o.id,operation_type:o.action,timestamp:now(),reason:o.error});state.diagnostics=state.diagnostics.slice(-10000);telemetry('lookup_miss',{code:'TICKET_LOOKUP_MISSING',store_ready:storeReady(),pending:status().pending,failed:status().failed,unresolved:status().unresolved});persist();}
     // ACK completion is shared by the live send path and the late/reconciled
     // path (Android handoff). Only the EXACT acknowledged versions leave the
     // queue: an old ACK can never confirm a newer edit; nothing is ever
     // removed without a server-side confirmation.
+    function scheduleView(){
+      const due=state.receipts.filter(r=>Number.isFinite(r.viewDue)&&!r.visible);
+      if(state.receipts.some(needsProof))due.push({viewDue:state.legacyDue});
+      if(due.length&&!blocked&&durable&&configured()&&deps.online?.()!==false)
+        schedule(Math.max(0,Math.min(...due.map(r=>r.viewDue))-now()));
+    }
+    async function refreshView(url,canSend){
+      const rows=state.receipts.filter(r=>Number.isFinite(r.viewDue)&&r.viewDue<=now()&&!r.visible).slice(0,200);
+      // Reserve a single daily batch before transport, including on old GAS,
+      // failure or reload. First attempts precede retries across the profile.
+      if(!rows.length && state.legacyDue<=now() && deps.settings().dispatcherReportEnabled===true && canSend()){
+        const candidates=state.receipts.filter(needsProof);
+        candidates.sort((a,b)=>(a.legacyAttempts||0)-(b.legacyAttempts||0));
+        rows.push(...candidates.slice(0,200));
+        if(rows.length)state.legacyDue=now()+day;
+      }
+      if(!rows.length||!canSend())return;
+      const request_id=deps.requestId(),proof=rows.map(r=>({id:r.id,version:r.version,action:r.action||'upsert'}));
+      for(const r of rows){
+        if(historical(r)){r.legacyAttempts=(r.legacyAttempts||0)+1;continue;}
+        r.viewAttempts=(r.viewAttempts||0)+1;
+        r.viewDue=now()+Math.min(3600000,60000*2**Math.min(6,r.viewAttempts));
+      }
+      persist();
+      if(!canSend())return;
+      const reply=await deps.send(url,{action:'report_rebuild',request_id,proof});
+      if(!canSend()||reply?.ok!==true||reply.view_request!==request_id||!Array.isArray(reply.visible))return;
+      for(const r of rows){
+        if(!state.receipts.includes(r)||state.operations.some(o=>o.id===r.id))continue;
+        if(reply.visible.some(p=>p?.id===r.id&&p.version===r.version&&p.action===(r.action||'upsert'))){
+          r.visible=true;delete r.legacyAttempts;delete r.viewDue;delete r.viewAttempts;
+        }
+      }
+    }
     function completeSent(sent,response,save=true){
       if(state.sync)for(const o of sent){const expected=state.sync.expected.find(n=>n.id===o.id&&n.action===o.action&&n.version===o.version);if(expected)expected.acknowledged=true;}
       state.operations=state.operations.filter(o=>!sent.some(n=>n.id===o.id&&n.action===o.action&&n.version===o.version));
-      for(const o of sent){state.receipts=state.receipts.filter(r=>r.id!==o.id);if(!state.operations.some(n=>n.id===o.id))state.receipts.push({id:o.id,version:o.version,...(o.action==='delete'?{action:'delete'}:{})});}
+      for(const o of sent){state.receipts=state.receipts.filter(r=>r.id!==o.id);if(!state.operations.some(n=>n.id===o.id))state.receipts.push({id:o.id,version:o.version,
+        ...(state.inflight?.rebuild&&response.view_request===state.inflight.request_id?{visible:true}:{viewDue:now()+60000}),
+        ...(o.action==='delete'?{action:'delete'}:{})});}
       state.receipts=state.receipts.slice(-10000);state.lastError='';state.lastSuccess=new Date(now()).toISOString();
       state.inflight=null;if(save)persist();
     }
@@ -145,7 +186,7 @@
     // local save: connection state, auto-send flag and endpoint health gate
     // only SENDING. A ticket ID is never lost to a silent `return false`.
     function configured(){return !!deps.settings().dispatcherReportEndpoint;}
-    function align(write=true){const c=deps.settings(),url=endpoint(c.dispatcherReportEndpoint);if(url!==state.endpoint){generation++;state.endpoint=url;state.receipts=[];state.sync=null;state.lastError='';state.inflight=null;blocked=false;if(write)persist();}return url;}
+    function align(write=true){const c=deps.settings(),url=endpoint(c.dispatcherReportEndpoint);if(url!==state.endpoint){generation++;state.endpoint=url;state.legacyDue=0;state.receipts=[];state.sync=null;state.lastError='';state.inflight=null;blocked=false;if(write)persist();}return url;}
     function telemetry(event,fields){try{const t=typeof globalThis==='object'&&globalThis&&globalThis.MTDispatcherTelemetry;if(t&&typeof t.record==='function')t.record(event,fields);}catch(_){/* telemetry must never break the outbox */}}
     function storeReady(){try{const d=deps.storeReady;return typeof d==='function'?!!d():true;}catch(_){return true;}}
     function runtimeBlocked(){try{const g=typeof globalThis==='object'&&globalThis&&globalThis.MTDispatcherRuntimeGuard;return !!(g&&typeof g.blocked==='function'&&g.blocked());}catch(_){return false;}}
@@ -220,6 +261,18 @@
     }
     // The ticket is already committed locally. Keep a supersession barrier as
     // soon as the intent reaches the outbox, including during async IDB work.
+    async function ensureRestored(id){
+      id=String(id);
+      await recoverIntents(id);
+      if(!journalReady)return {state:'failed',code:'REPORT_INTENT_READ_PENDING'};
+      const intent=deferred.get(id);
+      if(intent?.action==='upsert'&&intent.saved)return {state:'deferred'};
+      const op=state.operations.find(o=>o.id===id);
+      const ack=state.receipts.find(r=>r.id===id);
+      if(!intent&&durable&&state.endpoint===currentEndpoint()&&
+        (op?op.action==='upsert':ack&&ack.action!=='delete'))return {state:'known'};
+      return submit(id,'upsert');
+    }
     function submit(id,action){
       id=String(id);
       const intent={id,action,version:nextVersion(id),endpoint:currentEndpoint(),saved:false};
@@ -297,7 +350,7 @@
         // One send capability survives every async boundary, but is revoked by
         // OFF/config changes, superseded operations or a mixed runtime.
         const canSend=()=>durable&&permitted(intent)&&g===generation&&url===deps.settings().dispatcherReportEndpoint&&sendSecret===deps.settings().dispatcherHmacSecret&&!runtimeBlocked()&&sent.every(o=>!deferred.has(o.id)&&state.operations.includes(o));
-        if(!batch.length)return;
+        if(!batch.length){await refreshView(url,canSend);return;}
         const dtos=[],deletes=[];
         for(const o of batch){
           if(o.action==='delete'){deletes.push({ticket_id:o.id,source_version:o.version});sent.push(o);continue;}
@@ -362,7 +415,7 @@
         else for(const o of sent.filter(o=>state.operations.includes(o))){o.attempts=Math.min(3,o.attempts+1);if(PERMANENT.test(state.lastError))o.error=state.lastError;o.next=now()+[5000,30000,120000][o.attempts-1];}
         persist();
       }finally{
-        running=false;persist();if(durable&&sent.some(o=>!state.operations.includes(o))&&deferred.size){void recoverIntents().catch(()=>{});}const eligible=state.operations.filter(o=>selected(o,intent)&&!deferred.has(o.id)&&o.attempts<3&&!o.error);if(intent.historicalCorrection!==targetedCorrection&&durable&&!blocked&&configured()&&eligible.length)schedule(Math.max(failed?5000:0,Math.min(...eligible.map(o=>o.next))-now()),intent);
+        running=false;persist();if(durable&&sent.some(o=>!state.operations.includes(o))&&deferred.size){void recoverIntents().catch(()=>{});}const eligible=state.operations.filter(o=>selected(o,intent)&&!deferred.has(o.id)&&o.attempts<3&&!o.error);if(intent.historicalCorrection!==targetedCorrection&&durable&&!blocked&&configured()&&eligible.length)schedule(Math.max(failed?5000:0,Math.min(...eligible.map(o=>o.next))-now()),intent);else if(!eligible.length&&!targetedCorrection)scheduleView();
       }
     }
     function fullSync(){
@@ -417,7 +470,7 @@
       }finally{targetedCorrection='';}
     }
     function connectionReady(){blocked=false;if(CONNECTION.test(state.lastError))state.lastError='';persist();schedule();}
-    function delivery(id){id=String(id);if(deferred.has(id))return{state:deferred.get(id).saved?'pending':'error',code:deferred.get(id).saved?'REPORT_INTENT_DEFERRED':'REPORT_INTENT_NOT_SAVED'};if(!configured())return{state:'not_configured',code:'REPORT_NOT_CONFIGURED'};if(!journalReady)return{state:'pending',code:'REPORT_INTENT_READ_PENDING'};if(state.endpoint&&state.endpoint!==deps.settings().dispatcherReportEndpoint)return{state:'not_configured',code:'GOOGLE_CONNECTION_REQUIRED'};const o=state.operations.find(o=>o.id===id);if(o)return{state:o.error||o.attempts>=3?'error':'pending',code:o.error||(!o.error&&o.attempts>=3?'REPORT_NETWORK_ERROR':''),ticket_id:id,attempts:o.attempts,channel:'dispatcher',server_response:o.error&&/^[A-Z_]{1,64}$/.test(o.error)?o.error:''};if(state.receipts.some(r=>r.id===id&&r.action!=='delete'))return{state:'sent',code:''};return{state:deps.settings().dispatcherReportEnabled?'pending':'disabled',code:''};}
+    function delivery(id){id=String(id);if(deferred.has(id))return{state:deferred.get(id).saved?'pending':'error',code:deferred.get(id).saved?'REPORT_INTENT_DEFERRED':'REPORT_INTENT_NOT_SAVED'};if(!configured())return{state:'not_configured',code:'REPORT_NOT_CONFIGURED'};if(!journalReady)return{state:'pending',code:'REPORT_INTENT_READ_PENDING'};if(state.endpoint&&state.endpoint!==deps.settings().dispatcherReportEndpoint)return{state:'not_configured',code:'GOOGLE_CONNECTION_REQUIRED'};const o=state.operations.find(o=>o.id===id);if(o)return{state:o.error||o.attempts>=3?'error':'pending',code:o.error||(!o.error&&o.attempts>=3?'REPORT_NETWORK_ERROR':''),ticket_id:id,attempts:o.attempts,channel:'dispatcher',server_response:o.error&&/^[A-Z_]{1,64}$/.test(o.error)?o.error:''};const receipt=state.receipts.find(r=>r.id===id&&r.action!=='delete');if(receipt)return{state:'sent',visible:!!receipt.visible,code:receipt.visible?'':historical(receipt)?'REPORT_VIEW_UNKNOWN':'REPORT_VIEW_PENDING'};return{state:deps.settings().dispatcherReportEnabled?'pending':'disabled',code:''};}
     async function syncAll(){
       // flushBatch may no-op while the store is not ready / runtime is mixed;
       // this loop must never spin forever on that, and a manual sync must fail
@@ -457,7 +510,7 @@
       }
       return [...rows.values()];
     }
-    return Object.freeze({pendingForBackup,hasRestoreConflict,submit,recoverIntents,enqueueUpsert:t=>enqueue(t.id,'upsert'),enqueueDelete:id=>enqueue(id,'delete'),flush,fullSync,syncAll,confirmArchive,archiveDiagnostics,retry,status,delivery,connectionReady,reconfigure,reconcile,reconcileStored,correctHistoricalOnu});
+    return Object.freeze({pendingForBackup,hasRestoreConflict,submit,ensureRestored,recoverIntents,enqueueUpsert:t=>enqueue(t.id,'upsert'),enqueueDelete:id=>enqueue(id,'delete'),flush,fullSync,syncAll,confirmArchive,archiveDiagnostics,retry,status,delivery,connectionReady,reconfigure,reconcile,reconcileStored,correctHistoricalOnu});
   }
   // v91.95 direct transport (the normal send path): the request is wrapped in
   // the SAME signed MT-SYNC-HMAC-V3 envelope the legacy ticket/shift sync uses
@@ -614,7 +667,7 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9294',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9297',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
   // Keep the transport on its last confirmed configuration while the vault commits.
   let confirmedDuringSave=null;
@@ -641,12 +694,12 @@
   // being dropped — the queue drains without a duplicate resend.
   bridge.onLateResult((request,result)=>{try{outbox.reconcile(request,result);}catch(_){/* reconciliation is best-effort */}});
   const deliveryLabels={sent:'✅',pending:'⏳',error:'❌',disabled:'',not_configured:''};
-  function badge(id){return 'Таблиця Д '+deliveryLabels[outbox.delivery(id).state];}
-  function refreshUI(){renderSettings();document.querySelectorAll('[data-dispatcher-ticket-status]').forEach(el=>{const d=outbox.delivery(el.dataset.dispatcherTicketStatus);el.hidden=['disabled','not_configured'].includes(d.state);el.textContent=el.hidden?'':badge(el.dataset.dispatcherTicketStatus);el.dataset.deliveryState=d.state;el.title=d.code||'';});document.querySelectorAll('[data-dispatcher-error]').forEach(el=>{
+  function badge(id){const d=outbox.delivery(id);return 'Таблиця Д '+(d.code==='REPORT_VIEW_UNKNOWN'?'записано · видимість невідома':d.state==='sent'&&!d.visible?'записано · звіт ⏳':deliveryLabels[d.state]);}
+  function refreshUI(){renderSettings();document.querySelectorAll('[data-dispatcher-ticket-status]').forEach(el=>{const d=outbox.delivery(el.dataset.dispatcherTicketStatus);el.hidden=['disabled','not_configured'].includes(d.state);el.textContent=el.hidden?'':badge(el.dataset.dispatcherTicketStatus);el.dataset.deliveryState=d.code==='REPORT_VIEW_UNKNOWN'?'unknown':d.code==='REPORT_VIEW_PENDING'?'pending':d.state;el.title=d.code||'';});document.querySelectorAll('[data-dispatcher-error]').forEach(el=>{
     const d=outbox.delivery(el.dataset.dispatcherError);el.hidden=d.state!=='error';
     el.textContent=el.hidden?'':JSON.stringify({ticket_id:el.dataset.dispatcherError,date:el.dataset.dispatcherDate||'',attempts:d.attempts||0,error_code:/^[A-Z_]{1,64}$/.test(d.code||'')?d.code:'REPORT_ERROR',channel:'dispatcher',server_response:d.server_response||''});
   });if(typeof renderSyncQueueBanner==='function')renderSyncQueueBanner();}
-  function renderSettings(){const c=cfg(),u=document.getElementById('dispatcherReportEndpoint'),k=document.getElementById('dispatcherHmacSecret'),enable=document.getElementById('dispatcherReportEnabled'),s=document.getElementById('dispatcherReportStatus');if(u&&document.activeElement!==u)u.value=c.dispatcherReportEndpoint||'';if(k&&document.activeElement!==k)k.value=c.dispatcherHmacSecret||'';if(enable)enable.checked=!!c.dispatcherReportEnabled;const legacy=document.querySelector('[data-dispatcher-action="authorize"]');if(legacy)legacy.hidden=directMode();const x=outbox.status();if(s)s.textContent=`У черзі: ${x.unresolved}. Помилки заявок: ${x.failed}.${x.deferred?' Відкладені зміни: '+x.deferred+'. Після звільнення місця натисніть «Повторити чергу».':''}${x.volatile?' Запис не підтверджено: '+x.volatile+'. Повторіть до закриття застосунку.':''}${!x.journalReady?' Журнал відкладених змін поки недоступний.':''}${x.running?' Надсилання…':''}${x.lastSuccess?' Остання синхронізація: '+x.lastSuccess:''}${x.lastError?' Канал: '+x.lastError:''}`;}
+  function renderSettings(){const c=cfg(),u=document.getElementById('dispatcherReportEndpoint'),k=document.getElementById('dispatcherHmacSecret'),enable=document.getElementById('dispatcherReportEnabled'),s=document.getElementById('dispatcherReportStatus');if(u&&document.activeElement!==u)u.value=c.dispatcherReportEndpoint||'';if(k&&document.activeElement!==k)k.value=c.dispatcherHmacSecret||'';if(enable)enable.checked=!!c.dispatcherReportEnabled;const legacy=document.querySelector('[data-dispatcher-action="authorize"]');if(legacy)legacy.hidden=directMode();const x=outbox.status();if(s)s.textContent=`У черзі: ${x.unresolved}. Помилки заявок: ${x.failed}. Очікують звіту: ${x.waitingView}. Архів без підтвердження: ${x.legacyView}.${x.deferred?' Відкладені зміни: '+x.deferred+'. Після звільнення місця натисніть «Повторити чергу».':''}${x.volatile?' Запис не підтверджено: '+x.volatile+'. Повторіть до закриття застосунку.':''}${!x.journalReady?' Журнал відкладених змін поки недоступний.':''}${x.running?' Надсилання…':''}${x.lastSuccess?' Остання синхронізація: '+x.lastSuccess:''}${x.lastError?' Канал: '+x.lastError:''}`;}
   function message(text){const e=document.getElementById('dispatcherReportResult');if(e)e.textContent=text;}
   // Use the same release pins as the runtime guard, not a second cache name.
   function diagnosticsRuntimeVerified(proof,runtime,loadedModules){
@@ -799,7 +852,7 @@
         message(`Весь архів підтверджено: ${source.length} / ${status.active_count}. Дати: ${status.earliest_date||'—'} — ${status.latest_date||'—'}.`);return;
       }
       if(action==='retry'){await outbox.retry();message('Повтор черги завершено. Перевірте стан каналу.');return;}
-      outbox.connectionReady();message(action==='rebuild'?'Видимий звіт перебудовано.':`Підключено. Активних нарядів: ${Number(response.active_count)||0}; видалених: ${Number(response.deleted_count)||0}.`);
+      outbox.connectionReady();message(action==='rebuild'?(response.view_request?'Видимий звіт перебудовано.':'Сервер не підтвердив видимий звіт.'):`Підключено. Активних нарядів: ${Number(response.active_count)||0}; видалених: ${Number(response.deleted_count)||0}.`);
     }catch(e){message('Звіт не відправлено. '+(/^[A-Z_]+$/.test(e?.message)?e.message:'REPORT_NETWORK_ERROR')+'. Локальні заявки та стара синхронізація не змінені.');}
     finally{activeActions.delete(action);button.disabled=false;button.removeAttribute('aria-busy');refreshUI();}
   });

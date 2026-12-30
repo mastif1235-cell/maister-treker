@@ -989,3 +989,11 @@ body:has(#appUpdateRoot .app-update-card) .fab{bottom:calc(var(--tabbar-h) + 124
 #screen-settings .settings-hub-content input,#screen-settings .settings-hub-content select{scroll-margin-bottom:100px}
 
 .mt-settings-theme-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.mt-settings-theme-grid>.btn{min-width:0;min-height:44px;padding:6px 3px;white-space:normal;font-size:13px}
+
+#largeBackup [hidden]{display:none!important}
+#largeBackup :is(#largeSave,#largePick,#largeDownload){grid-column:1/-1}
+#largeDownload{color:var(--text);background:var(--surface-3);white-space:nowrap}
+
+#yearChart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;overflow:visible}
+#yearChart .ychart-bar-wrap{width:100%;min-width:0;padding:0}
+#yearChart .ychart-lbl{font-size:clamp(9px,2.65vw,10px)}

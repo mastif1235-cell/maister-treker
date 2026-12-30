@@ -308,7 +308,7 @@ test('history filters are equal and full width, presets exist even with empty hi
 test('cable voice language is saved under settings; calculation has no language panel',async({page,appEnv,context})=>{
  await page.addInitScript(()=>{class Rec{constructor(){this.processLocally=false;}static async available(o){return 'available';}start(){window.cableChosenLanguage=this.lang;setTimeout(()=>this.onaudiostart?.(),0);}abort(){}};Object.defineProperties(window,{SpeechRecognition:{value:Rec,configurable:true},webkitSpeechRecognition:{value:Rec,configurable:true}});});
  await gotoApp(page,appEnv.url);await context.setOffline(true);
- await page.locator('.tab-btn[data-tab="settings"]').click();await page.getByRole('button',{name:/Голос офлайн/}).click();await page.locator('#mtVoicePackages summary').click();
+ await page.locator('.tab-btn[data-tab="settings"]').click();await page.locator('[data-settings-hub="maps"]').click();await page.locator('#mtVoicePackages summary').click();
  await expect(page.locator('#mtCableVoiceLanguageSetting')).toHaveValue('ru-RU');await page.locator('#mtCableVoiceLanguageSetting').selectOption('uk-UA');
  expect(await page.evaluate(()=>settings.cableMeterVoiceLanguage)).toBe('uk-UA');
  await page.reload();await page.waitForFunction(()=>window.__mtAppInitDone===true);

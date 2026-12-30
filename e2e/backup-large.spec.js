@@ -6,7 +6,7 @@ const photoA='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC
 const photoB='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 async function toolsData(page){
   await page.locator('.tab-btn[data-tab="settings"]').click();
-  await page.getByRole('button',{name:/Дані та резервні копії/}).click();
+  await page.locator('[data-settings-hub="data"]').click();
   const data=page.locator('details').filter({has:page.locator('#exportJsonBtn')});
   if(!await data.evaluate(el=>el.open))await data.locator('summary').first().click();
 }

@@ -401,6 +401,19 @@ function mtTrashFind(key){
   const matches=deletedTickets.filter(t=>String(t.deletedAt)===String(key));
   return matches.length===1?matches[0]:null;
 }
+// The live ticket's restoredFromTrashId and the retained trash row form
+// a durable intent. Consume it only after the queue has also committed.
+function mtRelinkRestoredOrder(source,restored){
+  if(typeof naryadQueue==='undefined'||!source.id)return true;
+  const matches=naryadQueue.filter(n=>n.done===true&&String(n.ticketId)===String(source.id));
+  if(!matches.length)return true;
+  if(matches.length!==1||matches[0].pendingTicketId)return false;
+  const before=naryadQueue;
+  naryadQueue=before.map(n=>n===matches[0]?{...n,ticketId:restored.id}:n);
+  try{if(saveNaryadQueue())return true;}catch{}
+  naryadQueue=before;
+  return false;
+}
 async function mtTrashRecover(){
   if(!MTSingleWriterLock.warn()||ticketsStorageDegraded||loadPendingTicketsFallback()||!deletedTickets.length)return;
   mtTrashIds();
@@ -409,6 +422,12 @@ async function mtTrashRecover(){
     const restored=tickets.find(x=>x.restoredFromTrashId===t.trashId);
     if(restored){
       if(restored.localJournalMissing){next.push(t);continue;}
+      // Startup runs before a manual retry. Keep the trash marker on any
+      // journal failure, including an unavailable dispatcher during boot.
+      try{
+        const result=await globalThis.MTDispatcherReport?.ensureRestored?.(restored.id);
+        if(!['known','queued','deferred'].includes(result?.state)||!mtRelinkRestoredOrder(t,restored))next.push(t);
+      }catch{next.push(t);}
       continue;
     }
     if(!t.trashPending){next.push(t);continue;}
@@ -534,6 +553,7 @@ function splitExpiredDeletedTickets(now=Date.now()){
 async function cleanupExpiredDeletedTickets(now=Date.now()){return mtTrashSerial(()=>mtExpire(now));}
 async function mtExpire(now){
   const {expired,retained}=splitExpiredDeletedTickets(now);
+  if(expired.some(t=>t.trashId&&tickets.some(x=>x.restoredFromTrashId===t.trashId)))return {ok:false,removed:0,cleanupFailed:false};
   if(!expired.length)return {ok:true,removed:0,cleanupFailed:false};
   // Durable metadata transition is the commit point. No photo deletion before it.
   if(!await saveDeletedTickets(retained)){
@@ -639,7 +659,22 @@ async function mtRestoreOne(deletedAt,restoreKey){
     if(restored.localJournalMissing){
       if(!await saveTickets()||restored.localJournalMissing){showToast('Локальна копія є. Перевірте чергу');return false;}
     }
-    const reportNotice=await recordDispatcherTicketChange(restored,'upsert');
+    // A crash after saveTickets can leave a live UUID without a report intent.
+    // Check the durable outbox before removing the only retry marker.
+    const report=globalThis.MTDispatcherReport;
+    let reportNotice='';
+    if(report?.ensureRestored){
+      const result=await report.ensureRestored(restored.id);
+      reportNotice=report.queueNotice(result);
+      if(!['known','queued','deferred'].includes(result.state)){
+        showToast(reportNotice||'Повторіть відновлення для запису в чергу Таблиці Д.');
+        return false;
+      }
+    }else reportNotice=await recordDispatcherTicketChange(restored,'upsert');
+    if(!mtRelinkRestoredOrder(source,restored)){
+      showToast('Заявку збережено. Повторіть відновлення для прив’язки наряду.');
+      renderTicketsScreen();return false;
+    }
     const next=deletedTickets.filter(t=>t.trashId!==source.trashId);
     if(!await saveDeletedTickets(next)){
       // Жива заявка durably збережена (маркер усередині неї), запис кошика

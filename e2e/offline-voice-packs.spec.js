@@ -10,7 +10,7 @@ test('optional RU/UK packages from settings are verified and load without networ
  const requested=[];await context.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/,r=>r.abort());
  page.on('request',r=>{if(/voice-(?:engine|packs)\/v1\//.test(r.url()))requested.push(r.url());});
  await gotoApp(page,appEnv.url);expect(requested).toHaveLength(0);
- await page.locator('.tab-btn[data-tab="settings"]').click();await page.getByRole('button',{name:/Голос офлайн/}).click();
+ await page.locator('.tab-btn[data-tab="settings"]').click();await page.locator('[data-settings-hub="maps"]').click();
  await page.locator('#mtVoicePackages summary').click();
  for(const lang of ['ru-RU','uk-UA']){
   await expect(page.locator('[data-voice-status="'+lang+'"]')).toHaveText('Не встановлено');
@@ -29,7 +29,7 @@ test('optional RU/UK packages from settings are verified and load without networ
    });
   },lang);
  }
- await page.locator('.tab-btn[data-tab="settings"]').click();await page.getByRole('button',{name:/Голос офлайн/}).click();await page.locator('#mtVoicePackages summary').click();await page.locator('[data-voice-remove="uk-UA"]').click();
+ await page.locator('.tab-btn[data-tab="settings"]').click();await page.locator('[data-settings-hub="maps"]').click();await page.locator('#mtVoicePackages summary').click();await page.locator('[data-voice-remove="uk-UA"]').click();
  await expect(page.locator('[data-voice-status="uk-UA"]')).toHaveText('Не встановлено');
  expect(await page.evaluate(()=>MTLocalSpeech.available('ru-RU'))).toBe('available');
 });

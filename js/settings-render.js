@@ -265,18 +265,29 @@ function renderSettingsBackupStatus(){
   let receipt=null,daily='';
   try{receipt=JSON.parse(localStorage.getItem('mtSettingsBackupReceiptV1')||'null');daily=localStorage.getItem('externalDailyBackupDate')||'';}catch(_){}
   const kinds={daily:'Без фото · JSON',json:'З фото · JSON',large:'З фото · MTB2',verified:'З фото · MTB2 (перевірено)'};
-  const at=Number(receipt?.at),kind=kinds[receipt?.kind];
+  const checked=receipt?.checked,prepared=receipt?.prepared;
+  const matched=receipt?.kind==='large'&&prepared&&checked&&prepared.sha256===checked.sha256&&
+    prepared.size===checked.size&&prepared.exportedAt===checked.exportedAt&&/^[a-f0-9]{64}$/.test(checked.sha256);
+  const at=Number(receipt?.at),kind=kinds[matched?'verified':receipt?.kind==='verified'?'large':receipt?.kind];
   const when=date=>new Date(date).toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'});
-  root.querySelector('[data-copy-local]').textContent=kind&&Number.isFinite(at)&&at>0?((receipt.kind==='verified'?'Файл записано й перевірено: ':'Файл підготовлено: ')+when(at)+' · '+kind):daily?'Без фото: '+daily+' · файл створено':'Файл ще не створено на цьому пристрої';
+  root.querySelector('[data-copy-local]').textContent=kind&&Number.isFinite(at)&&at>0?((matched?'Перевірено: ':'Файл підготовлено: ')+when(matched?checked.at:at)+' · '+kind):daily?'Без фото: '+daily+' · файл створено':'Файл ще не створено на цьому пристрої';
+  if(checked&&!kind)root.querySelector('[data-copy-local]').textContent='Перевірено файл '+when(checked.exportedAt)+' ('+String(checked.sha256).slice(0,8)+')';
+  else if(checked&&!matched)root.querySelector('[data-copy-local]').textContent+=' · Попередня перевірка іншого файла '+when(checked.exportedAt)+' ('+String(checked.sha256).slice(0,8)+')';
   const drive=document.getElementById('monthlyDriveBackupStatus'),driveAt=Number(drive?.dataset?.mtConfirmedAt);
   const driveLabel=drive?.dataset?.mtConnected==='1'?(Number.isFinite(driveAt)&&driveAt>0?when(driveAt):'ще немає підтвердження'):'не підключено';
   root.querySelector('[data-copy-drive]').textContent='Диск: '+driveLabel;
   const saved=document.getElementById('backupPasswordChangeBtn');
   root.querySelector('[data-copy-password]').textContent=saved&&!saved.classList.contains('hidden')?'🔐 Пароль є':'🔐 Пароль не задано';
 }
-function mtRecordSettingsBackupReceipt(kind){
+function mtRecordSettingsBackupReceipt(kind,file){
   if(!['daily','json','large','verified'].includes(kind))return;
-  try{localStorage.setItem('mtSettingsBackupReceiptV1',JSON.stringify({kind,at:Date.now()}));}catch(_){}
+  const key='mtSettingsBackupReceiptV1';
+  let prev={};
+  try{prev=JSON.parse(localStorage.getItem(key))||{};}catch{}
+  const record=kind==='verified'?{...prev,checked:{...file,at:Date.now()}}:
+    {kind,at:Date.now(),prepared:kind==='large'?file:undefined,checked:prev.checked};
+  try{localStorage.setItem(key,JSON.stringify(record));}catch(_){try{localStorage.removeItem(key);}catch{}}
+
   renderSettingsBackupStatus();
 }
 function mtRevealSettingsControl(id,key='data',invoke=false){

@@ -8,7 +8,7 @@ test.beforeEach(async({context})=>{
 test('mobile backup settings distinguish daily photos and separate offline maps',async({page,appEnv})=>{
   await gotoApp(page,appEnv.url);
   await page.locator('.tab-btn[data-tab="settings"]').click();
-  await page.getByRole('button',{name:/Дані та резервні копії/}).click();
+  await page.locator('[data-settings-hub="data"]').click();
   const full=page.locator('details').filter({has:page.locator('#exportJsonBtn')});
   if(!await full.evaluate(node=>node.open))await full.locator('summary').first().click();
   await expect(full.getByText(/Офлайн-карта до архіву не входить/)).toBeVisible();

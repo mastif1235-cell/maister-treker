@@ -68,7 +68,7 @@ vm.createContext(backupContext);vm.runInContext(read('js/backup-system.js'),back
   editorContext.setGeoLink('https://maps.app.goo.gl/example');
   assert.equal(editorContext.calcState.geoLat,null);assert.equal(editorContext.calcState.geoLng,null);
   assert.match(html,/geoCoordinates[\s\S]*Відкрити в Google Maps/,'GEO-UI-2 saved-state exposes coordinates and Maps action');
-  assert.match(calculator,/btn\.textContent='📍 Уточнити'/,'GEO-UI-2 saved-state changes the primary action');
+  assert.match(calculator,/btn\.textContent='☑ Уточнити'/,'GEO-UI-2 saved-state changes the primary action');
   assert.match(editor,/explicitCoordinates\(calcState\)\)\{openTicketGeoPointPicker\(\);return;\}/,'saved-state Clarify opens the existing picker directly');
   assert.match(calculator,/btn\.textContent='☐ Додати геолокацію'/,'GEO-UI-1 empty state retains Add action');
   assert.match(calculator,/MTToolsCore\.googleMapsUrl\(calcState\)/,'canonical geo renderer preserves coordinate-priority URL');

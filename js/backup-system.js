@@ -721,6 +721,15 @@ if(typeof window!=='undefined'){
     return {write:bytes=>call({bytes}),abort:()=>worker.terminate(),
       close:async()=>{await call({close:true});worker.terminate();}};
   }
+  const archiveDates=new WeakMap();
+  async function fileReceipt(file,exportedAt){
+    const hash=new MTOfflineSHA256();
+    const chunk=4*1024*1024;
+    for(let i=0;i<file.size;i+=chunk){
+      hash.update(new Uint8Array(await file.slice(i,i+chunk).arrayBuffer()));
+    }
+    return {sha256:hash.digest(),size:file.size,exportedAt:new Date(exportedAt).toISOString()};
+  }
   async function makeLarge(handle,password){
     await syncEngine?.write;
     if(await MTSyncJournalStorage.recovery())throw Error('RECOVERY_PENDING');
@@ -742,6 +751,7 @@ if(typeof window!=='undefined'){
     const file=await handle.getFile();
     statusLarge('Перевіряю всі блоки…');
     await MTBackupBlocks.read(file,password,validLarge);
+    archiveDates.set(file,when);
     return file;
   }
   async function spool(name,password){
@@ -787,6 +797,7 @@ if(typeof window!=='undefined'){
       document.getElementById('largeDownload').hidden=true;
       document.getElementById('largePick').hidden=true;
       const file=await spool('local.mtbackup',password);
+      const prepared=await fileReceipt(file,archiveDates.get(file));
       const name='MT-'+new Date().toISOString().replace(/[:.]/g,'-')+'.mtbackup';
       const link=document.getElementById('largeDownload');
       if(url)URL.revokeObjectURL(url);
@@ -797,22 +808,29 @@ if(typeof window!=='undefined'){
         const dest=await window.showSaveFilePicker({suggestedName:name});
         if((await dest.getFile()).size)throw Error('EXISTS');
         await file.stream().pipeTo(await dest.createWritable());
-        await MTBackupBlocks.read(await dest.getFile(),password,validLarge);
-        globalThis.mtRecordSettingsBackupReceipt?.('verified');
+        const written=await dest.getFile();
+        const data=await MTBackupBlocks.read(written,password,validLarge);
+        const checked=await fileReceipt(written,data.exportedAt);
+        if(checked.sha256!==prepared.sha256)throw Error('CHANGED');
+        globalThis.mtRecordSettingsBackupReceipt?.('verified',checked);
         statusLarge('Файл записано й перевірено.');
       });
-      globalThis.mtRecordSettingsBackupReceipt?.('large');
+      globalThis.mtRecordSettingsBackupReceipt?.('large',prepared);
       statusLarge('Копію підготовлено. Збережіть файл і перевірте його через «Перевірити файл».');
     });
     for(const [id,restore] of [['largeVerify',false],['largeRestore',true]]){
       document.getElementById(id).onclick=()=>{
         open.value='';
+        open.oncancel=()=>statusLarge('Скасовано.');
         open.onchange=()=>largeTask(async()=>{
           const file=open.files[0];if(!file)return;
           const unlocked=await unlockLarge(file);if(!unlocked)return statusLarge('Скасовано.');
           const {password,data}=unlocked;
-          const summary=data.exportedAt.slice(0,10)+' · заявок '+data.tickets.length+', фото '+MTBackupBlocks.refs(data).length+', змін '+data.shifts.length+', точок '+data.networkPoints.length;
-          if(!restore)return statusLarge('Перевірено: '+summary);
+          const summary=new Date(data.exportedAt).toLocaleString('uk-UA',{dateStyle:'medium',timeStyle:'short'})+' · заявок '+data.tickets.length+', фото '+MTBackupBlocks.refs(data).length+', змін '+data.shifts.length+', точок '+data.networkPoints.length;
+          if(!restore){
+            globalThis.mtRecordSettingsBackupReceipt?.('verified',await fileReceipt(file,data.exportedAt));
+            return statusLarge('Перевірено: '+summary);
+          }
           if(!await openConfirmModal({title:'Замінити локальні дані?',message:summary+'. Новіші зміни, кошик, наряди й чернетки буде замінено. Збережіть поточну копію перед відновленням.',confirmLabel:'Продовжити',danger:true}))return statusLarge('Скасовано.');
           await space(Math.ceil(file.size*1.4));
           const ok=await mtBackupRestore(safeLarge(data),{file,password});

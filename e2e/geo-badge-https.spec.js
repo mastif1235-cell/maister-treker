@@ -3,11 +3,17 @@ const {test,expect,gotoApp}=require('./app-test');
 const {execFileSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),https=require('node:https');
 // The app is deployed over HTTPS. A local HTTP fixture hid a URL-resolution bug.
 // Generate a disposable cert for this isolated localhost fixture only.
-test.use({ignoreHTTPSErrors:true,launchOptions:{args:['--ignore-certificate-errors']}});
+test.use({ignoreHTTPSErrors:true,launchOptions:{...(process.env.MT_CHROME ? {executablePath:process.env.MT_CHROME} : {}),args:['--ignore-certificate-errors','--proxy-server=http://127.0.0.1:1','--disable-background-networking']}});
 test('HTTPS calculator shows no saved location until a real point or link is added and clears immediately',async({page,context,appEnv})=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mt-geo-tls-'));
   const key=path.join(tmp,'key.pem'),cert=path.join(tmp,'cert.pem');
-  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
+  // Optional, disposable localhost fixture for hosts without OpenSSL.
+  if(process.env.MT_TEST_TLS_DIR){
+    fs.copyFileSync(path.join(process.env.MT_TEST_TLS_DIR,'key'),key);
+    fs.copyFileSync(path.join(process.env.MT_TEST_TLS_DIR,'cert'),cert);
+  }else{
+    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
+  }
   const server=https.createServer({key:fs.readFileSync(key),cert:fs.readFileSync(cert)},(req,res)=>{
     const upstream=http.request(appEnv.url+req.url,{method:req.method,headers:{...req.headers,host:new URL(appEnv.url).host}},source=>{res.writeHead(source.statusCode,source.headers);source.pipe(res);});
     upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});req.pipe(upstream);

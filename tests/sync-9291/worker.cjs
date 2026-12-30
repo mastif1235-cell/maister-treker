@@ -4,7 +4,7 @@ async function main(){
 const f=path.resolve('tests/monthly-drive-backup.test.js'),m=new Module(f)
 m.filename=f;m.paths=Module._nodeModulePaths(path.dirname(f))
 m._compile(fs.readFileSync(f,'utf8').split("\ntest('full encrypted")[0].replace('return{make,request,handle,files','return{remote,make,request,handle,files')+'\nmodule.exports={harness,origin,key,env}',f)
-const {harness,origin,key,env}=m.exports,h=await harness(),{createHandler}=await import(path.resolve('drive-backup-worker/index.mjs'))
+const {harness,origin,key,env}=m.exports,h=await harness(),{createHandler}=await import(require('node:url').pathToFileURL(path.resolve('drive-backup-worker/index.mjs')).href)
 for(const status of [400,401,403,404,409,429,500,503,'bad','valid']){
  let downstream=0
  const handler=createHandler(async(u,opt)=>{if(String(u).includes('oauth2.googleapis.com')&&status!=='valid')return status==='bad'?new Response('{'):Response.json({error:'invalid_grant'},{status});downstream++;return h.remote(u,opt)})

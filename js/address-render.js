@@ -203,11 +203,26 @@ function mtHomePassportEligible(address){
 function mtHomeGeoPrefill(address,source=tickets,passports=settings.homePassports,book=settings.addressBook){
   const apt=addrHistoryKey(address?.apartment);
   const resolve=mtStreetResolver(book),key=mtHomeIdentity(address,book,resolve);
-  if(!key||!apt||apt==='(без кв.)'||!globalThis.MTToolsCore)return null;
+  if(!key||!globalThis.MTToolsCore||/AMBIGUOUS/.test(resolve(address)?.status||''))return null;
   const core=globalThis.MTToolsCore,coords=t=>core.explicitCoordinates(t)||core.parseCoordinates(t?.geoLink);
   const related=(source||[]).filter(t=>!t.nodeWorkPointId&&!globalThis.MTTicketIncident?.is(t)&&mtHomeIdentity(t,book,resolve)===key);
   const own=core.latestPosition(related.filter(t=>addrHistoryKey(t.apartment)===apt&&t.geoSource!=='house'));
   const make=(point,origin)=>({geoLat:point.lat,geoLng:point.lng,geoLink:core.googleMapsUrl(point),geoSource:origin,geoRecordedAt:null,geoAccuracy:null});
+  if(!apt||apt==='(без кв.)'){
+    // A passport or even one apartment rules out a private-house inference.
+    try{
+      const passport=mtHomePassportLookup(address,mtHomePassportRows(passports),book);
+      if(passport.row||passport.ambiguous)return null;
+    }catch{return null;}
+    const positions=new Map();
+    for(const t of related){
+      const apartment=addrHistoryKey(t.apartment);
+      if(apartment&&apartment!=='(без кв.)')return null;
+      const point=coords(t);
+      if(point)positions.set(point.lat+','+point.lng,point);
+    }
+    return positions.size===1?make(positions.values().next().value,'house'):null;
+  }
   if(own)return make(coords(own),'house');
   try{
     const row=mtHomePassportLookup(address,mtHomePassportRows(passports),book).row;

@@ -620,6 +620,18 @@ function mtCableMeterVoice(body,callbacks){
   document.addEventListener('visibilitychange',hidden);globalThis.addEventListener('pagehide',pageEnd);
   controls();return {stop,stopIfRunning:()=>{if(running)stop();},dispose};
 }
+// Ownership is derived from the ticket. Keep the standalone source intact
+// until and after commit so cancellation or a failed save cannot lose it.
+function mtFreeCableRows(){
+  const all=settings.cableMeterHistory||[];
+  const used=new Set(),seen=new Set();
+  for(const t of [...tickets,...deletedTickets,calcState]){
+    for(const row of [...MTCableMeter.records(t),...MTCableMeter.pendingRecords(t)])used.add(row.id);
+  }
+  const records=MTCableMeter.records({cableMeasurements:all});
+  for(const row of records){if(seen.has(row.id))used.add(row.id);seen.add(row.id);}
+  return records.filter(row=>!used.has(row.id)).reverse();
+}
 function mtOpenCableMeter(fromEditor=false,pendingId=null){
   if(fromEditor){syncFormToState();if(!mtCableEditorEligible(calcState)){showToast('Цей замір можна додати до підключення або ремонту.');return;}}
   const pending=pendingId?MTCableMeter.pendingRecords(calcState).find(row=>row.id===pendingId):null;
@@ -629,6 +641,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
   openModal('📏 Лічильник кабелю',`
     ${!fromEditor?'<nav class="cable-meter-tabs" aria-label="Розділи лічильника"><button class="btn btn-accent" type="button" id="cableMeterTabCalc" aria-pressed="true">Розрахунок</button><button class="btn" type="button" id="cableMeterTabHistory" aria-pressed="false">Історія</button></nav>':''}
     <section id="cableMeterCalcScreen">
+    ${fromEditor&&!pending?'<select id="cableFromHistory" aria-label="З історії кабелю" style="width:100%;min-width:0"><option value="">З історії кабелю</option></select>':''}
     <section class="cable-meter-block"><h4>Розрахунок</h4>
     <div class="cable-meter-mode-buttons" role="group" aria-label="Режим розрахунку"><button type="button" class="btn btn-accent" id="cableMeterModeActual" aria-pressed="true"><strong>Дві мітки</strong><span>Фактичні метри</span></button><button type="button" class="btn" id="cableMeterModePlan" aria-pressed="false"><strong>План</strong><span>Скільки залишилось</span></button></div>
     <div id="cableMeterMarks">
@@ -769,7 +782,36 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
     for(const id of ['cableMeterStart','cableMeterEnd','cableMeterPlan','cableMeterDirection','cableMeterBilling','cableMeterBillingAmount','cableMeterBillingStrategy','cableMeterKind','cableMeterFibers','cableMeterFiberOther']){
       $(id).addEventListener('input',update);$(id).addEventListener('change',update);
     }
+    let selectedRow=null;
+    const history=$('cableFromHistory');
+    if(history){
+      const rows=mtFreeCableRows();
+      for(const r of rows)history.add(new Option(MTCableMeter.historyDate(r)+' · '+r.start+' → '+r.end+' · '+r.meters+' м · '+r.kind,r.id));
+      if(!rows.length){const empty=new Option('Немає вільних замірів','');empty.disabled=true;history.add(empty);}
+      history.onchange=()=>{
+        voice.stopIfRunning();
+        const r=selectedRow=rows.find(row=>row.id===history.value);
+        meterMode='actual';progressOpen=false;
+        $('cableMeterStart').value=r?.start??'';
+        $('cableMeterEnd').value=r?.end??'';
+        $('cableMeterBilling').value='none';
+        const kind=$('cableMeterKind');
+        if(r){
+          if(!Array.from(kind.options).some(o=>o.value===r.kind))kind.add(new Option(r.kind,r.kind));
+          kind.value=r.kind;
+        }
+        const f=String(r?.fiberCount??'');
+        $('cableMeterFibers').value=['','1','2','4','8','12'].includes(f)?f:'other';
+        $('cableMeterFiberOther').value=f;
+        for(const id of ['Start','End','Kind','Fibers','FiberOther','ModePlan'])$('cableMeter'+id).disabled=!!r;
+        for(const mic of body.querySelectorAll('[data-cable-voice-field]'))mic.disabled=!!r;
+        update();measurement=r?{id:r.id,recordedAt:r.recordedAt,sig:signature()}:null;
+      };
+    }
     function attach(target){
+      if(selectedRow&&(!mtFreeCableRows().some(r=>r.id===selectedRow.id)||measurement?.sig!==signature())){
+        showToast('Замір уже використано або змінено.');return;
+      }
       update();if($('cableMeterAttach').disabled)return;
       if(canSavePending()){
         const id=pending?.id||MTSyncEngineRuntime.uuid();

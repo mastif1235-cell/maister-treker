@@ -4,7 +4,7 @@ const {test,expect,gotoApp,waitAppReady}=require('./app-test');
 const pw='synthetic-cable-backup';
 async function openData(page){
   await page.locator('.tab-btn[data-tab="settings"]').click();
-  await page.getByRole('button',{name:/Дані та резервні копії/}).click();
+  await page.locator('[data-settings-hub="data"]').click();
   const data=page.locator('details').filter({has:page.locator('#exportJsonBtn')});
   if(!await data.evaluate(el=>el.open))await data.locator('summary').first().click();
   await page.locator('#largeBackup summary').click();

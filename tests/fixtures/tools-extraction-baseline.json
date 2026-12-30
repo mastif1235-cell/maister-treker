@@ -1,6 +1,6 @@
 {
-  "generatedFor": "v92.60",
-  "note": "v92.60: deliberate node editor/details and return-navigation changes; exact unchanged function hashes retained.",
+  "generatedFor": "v92.75",
+  "note": "Cable meter: select unassigned measurements, preserving originals. Other function hashes retained.",
   "hashes": {
     "toolsLoadOfflineAreas": "47a9ec3a8e92e5db2fdb1ac9fc5cc84eda882fa84abd93ef1ec92547e29c6b7f",
     "toolsSaveOfflineAreas": "8d3f611bf1ccd230e021cf9b35aeec6d308f38a5e016a8751f4a62a864488cb6",
@@ -70,7 +70,7 @@
     "mtCableEditorEligible": "547419d00ddc34ff7b32b86364729d438db5fd3a1e11ef45f42a29099790b2c9",
     "mtCableAddToEditor": "a2449fe7d7fe4f7a7bffdea3d335763ec9a545a4c027a1f8adaf71793933fa4b",
     "mtCableMeterVoice": "a8b7fc261092979756ce9d2a72d17d2a8dc44705030d919f8efe08532571a23f",
-    "mtOpenCableMeter": "4b5977de65625800a6ce7a666373c765ac989d49024d02d47ff78c9a9deb8d96",
+    "mtOpenCableMeter": "abca4238c4b8f7a0e58d99de5a2fa1a4785460eea46dc037e839c56c86035001",
     "toolsNetworkPointPhotoSignature": "c9a4f5568a18ba2f55e116c2685ff27c0c286ee1c21487e45504052f0d503129",
     "toolsNetworkPointTelegramText": "1c131f9428aea366133108a1e9e5b3b9821600f65691c6110509e7c3cb07f3bd",
     "toolsOpenNetworkPointEditor": "5069d1e8abab9be280c4894e6a3d975258931466c2f4aeae671e9d0085dd3f36",
@@ -103,7 +103,8 @@
     "toolsSaveCurrentDiagnostic": "d2dacbd0e692521989c5a6de872eb9310cf5ecc4c9cb2ba383b81d33ad26cd2f",
     "toolsCopyDiagnostic": "803ad143a0bcb80a6dc45c658d462d023d830b3bd8f821643ca61b0a95cf770e",
     "toolsTicketEditorReserved": "2d6a10cf7a26f268a2c657f56288a11c77d50f19e22c23d4d5048654acfbb9cf",
-    "toolsOpenLocalPhotoViewer": "74bfd9dde6fc66532a9e6b53efff41b2d8782c2b3acac934d5a17d69560d449c"
+    "toolsOpenLocalPhotoViewer": "74bfd9dde6fc66532a9e6b53efff41b2d8782c2b3acac934d5a17d69560d449c",
+    "mtFreeCableRows": "eefab8b2ee738e7eab7e868503e9372efb250a62856ddf469c1088bf84b7cf88"
   },
   "state": [
     "const MT_TOOLS_DIAGNOSTICS_KEY='mtSavedDiagnosticsV1';",

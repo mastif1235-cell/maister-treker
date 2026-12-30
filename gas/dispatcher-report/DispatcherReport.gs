@@ -224,7 +224,7 @@ function reportExecute_(c,request,envelopeNonce){
         // Only exact durable evidence can promote a PREPARED receipt to ACK.
         reportRecoverPrepared_(store,request,evidence);
         journal.commit(receipt);
-        if(request.rebuild!==false)reportBestEffort_(c,'REPORT_RENDER_FAILED',function(){reportRender_(store.ss,store.rows);});
+        if(request.rebuild!==false)reportBestEffort_(c,'REPORT_RENDER_FAILED',function(){reportRender_(store.ss,store.rows);SpreadsheetApp.flush();});
       }
       return saved;
     }
@@ -238,7 +238,13 @@ function reportExecute_(c,request,envelopeNonce){
   });
   var minute=Math.floor(Date.now()/60000),rateKey='REPORT_RATE_'+minute,count=Number(cache.get(rateKey)||0);if(count>=40)throw new Error('RATE_LIMITED');cache.put(rateKey,String(count+1),120);
   var result={ok:true,code:'OK',inserted:0,updated:0,unchanged:0,deleted:0,rejected:0,privacy_violations:0,errors:0},now=new Date().toISOString();
-  if(request.action!=='report_receipt'&&request.proof!==undefined)throw new Error('INVALID_ACTION');
+  if(request.action!=='report_receipt'&&request.action!=='report_rebuild'&&request.proof!==undefined)throw new Error('INVALID_ACTION');
+  if(request.action==='report_rebuild'&&request.proof!==undefined){
+    if(!Array.isArray(request.proof)||request.proof.length>200||request.proof.some(function(p){
+      return !p||Object.keys(p).sort().join(',')!=='action,id,version'||!['upsert','delete'].includes(p.action)||
+        typeof p.id!=='string'||p.id.length>128||!Number.isSafeInteger(p.version);
+    }))throw new Error('INVALID_PROOF');
+  }
   if(request.action==='report_receipt'){
     var proof=request.proof;
     if(request.ticket||request.tickets||request.deletes||request.rebuild!==undefined||!proof||Object.keys(proof).sort().join(',')!=='source_hash,source_version,ticket_id'||typeof proof.ticket_id!=='string'||!/^[\p{L}\p{N}_:.@-]{1,128}$/u.test(proof.ticket_id)||!Number.isSafeInteger(proof.source_version)||!/^[a-f0-9]{64}$/.test(proof.source_hash))throw new Error('INVALID_PROOF');
@@ -306,7 +312,18 @@ function reportExecute_(c,request,envelopeNonce){
       else c.p.deleteProperty('REPORT_LAST_ERROR');
     });
     if(request.action==='report_rebuild'||request.rebuild!==false){
-      var rendered=reportBestEffort_(c,'REPORT_RENDER_FAILED',function(){reportRender_(store.ss,store.rows);});
+      var rendered=reportBestEffort_(c,'REPORT_RENDER_FAILED',function(){reportRender_(store.ss,store.rows);SpreadsheetApp.flush();});
+      // This transient proof is deliberately absent from the durable write ACK.
+      // A replay after response loss can safely request a view-only refresh.
+      if(rendered){
+        result.view_request=request.request_id;
+        if(request.action==='report_rebuild'&&request.proof){
+          result.visible=request.proof.filter(function(p){
+            var r=store.rows.find(function(row){return row.ticket_id===p.id;});
+            return r&&r.source_version===p.version&&(p.action==='delete'?!!r.deleted_at:!r.deleted_at&&r.sync_status==='SYNCED');
+          });
+        }
+      }
       if(rendered)reportBestEffort_(c,'REPORT_METADATA_FAILED',function(){c.p.setProperty('REPORT_LAST_REBUILD',now);});
       else if(request.action==='report_rebuild')return {ok:false,code:'REPORT_RENDER_FAILED'};
     }

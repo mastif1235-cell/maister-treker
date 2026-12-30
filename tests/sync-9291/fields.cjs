@@ -2,7 +2,7 @@ require('./guard.cjs')
 const fs=require('fs'),vm=require('vm'),root=process.cwd(),load=n=>require(root+'/js/'+n),check=(k,ok,data)=>console.log(ok?'PASS':'FAIL',k,JSON.stringify(data))
 const {createDevice,createServer}=require(root+'/tests/helpers/sync-gas-harness')
 async function main(){
-const m=load('ticket-form-domain'),core=load('dispatcher-report-core'),{buildDTO}=await import(root+'/js/dispatcher-report-projection.mjs')
+const m=load('ticket-form-domain'),core=load('dispatcher-report-core'),{buildDTO}=await import(require('node:url').pathToFileURL(root+'/js/dispatcher-report-projection.mjs').href)
 const a={MTTicketIncident:m},s=fs.readFileSync('app.js','utf8');vm.runInNewContext(s.slice(s.indexOf('function ticketToSyncPayload('),s.indexOf('async function loadFromCloud(')),a)
 let mass=m.empty();mass.city='Alpha';mass=m.add(mass,{street:'Beta',house:'9'},'link1').value
 const server=createServer(),d=await createDevice({server,modules:['backup']});d.engine.payload=(e,t)=>a.ticketToSyncPayload(t)
