@@ -417,7 +417,7 @@ if(typeof window!=='undefined'){
     const nextSettings=hasSettings?(typeof securityMergeImportedSettings==='function'?securityMergeImportedSettings(JSON.parse(JSON.stringify(data.settings)),settings):settings):null;
     if(data.networkPoints&&typeof MTToolsCore!=='undefined')mtRejectLoss(data.networkPoints,MTToolsCore.sanitizeNetworkPoints(data.networkPoints));
     if(data.diagnostics&&typeof MTToolsCore!=='undefined')mtRejectLoss(data.diagnostics,MTToolsCore.sanitizeDiagnostics(data.diagnostics));
-    if(data.settings&&nextSettings)for(const k of ['homePassports','addressNodeLinks','addressBook','cableMeterHistory']){
+    if(data.settings&&nextSettings)for(const k of ['homePassports','addressNodeLinks','addressBook','cableMeterHistory','cableMeterPendingHistory']){
       if(data.settings[k])mtRejectLoss(data.settings[k],nextSettings[k]);
     }
     const nextTools=hasTools?{diagnostics:Array.isArray(data.diagnostics)?JSON.parse(JSON.stringify(data.diagnostics)):undefined,networkPoints:Array.isArray(data.networkPoints)?JSON.parse(JSON.stringify(data.networkPoints)):undefined}:null;

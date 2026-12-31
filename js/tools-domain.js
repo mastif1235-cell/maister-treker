@@ -646,9 +646,12 @@ function mtFreeCableRows(){
   for(const row of records){if(seen.has(row.id))used.add(row.id);seen.add(row.id);}
   return records.filter(row=>!used.has(row.id)).reverse();
 }
-function mtOpenCableMeter(fromEditor=false,pendingId=null){
+function mtStandaloneCablePendingRows(){
+  return MTCableMeter.pendingRecords({cableMeasurements:settings.cableMeterHistory,cablePendingMeasurements:settings.cableMeterPendingHistory});
+}
+function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
   if(fromEditor){syncFormToState();if(!mtCableEditorEligible(calcState)){showToast('Цей замір можна додати до підключення або ремонту.');return;}}
-  const pending=pendingId?MTCableMeter.pendingRecords(calcState).find(row=>row.id===pendingId):null;
+  const pending=pendingId?(fromEditor?MTCableMeter.pendingRecords(calcState):mtStandaloneCablePendingRows()).find(row=>row.id===pendingId):null;
   if(pendingId&&!pending){showToast('Початкову мітку вже завершено або видалено.');return;}
   const kinds=[...new Set((typeof getCableTypesConfig==='function'?getCableTypesConfig():[]).map(v=>String(v.label||'').trim()).filter(Boolean))];
   if(pending?.kind&&!kinds.includes(pending.kind))kinds.push(pending.kind);
@@ -699,6 +702,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
     ${!fromEditor?`
       <section id="cableMeterPick" class="cable-meter-block hidden"><h4>Прив’язка до заявки</h4><button type="button" id="cableMeterPickBack" class="btn btn-block">Повернутися до розрахунку</button><label for="cableMeterTicketQuery">Пошук заявки за адресою</label><input id="cableMeterTicketQuery" type="search" autocomplete="off"><div id="cableMeterTicketChoices"></div></section>
       <section id="cableMeterHistoryScreen" class="hidden">
+      <section id="cableMeterPendingList" class="cable-meter-block hidden"></section>
       <section class="cable-meter-block"><h4>Історія замірів</h4>
         <div class="field cable-history-search"><label for="cableMeterHistoryQuery">Пошук адреси, дати, мітки або кабелю</label><input id="cableMeterHistoryQuery" type="search" autocomplete="off" placeholder="Наприклад, Центральна 83"></div>
         <div class="cable-meter-data-grid cable-history-filters"><div class="field"><label for="cableMeterHistorySort">Сортування</label><select id="cableMeterHistorySort"><option value="newest">Найновіші</option><option value="oldest">Найстаріші</option><option value="address">За адресою</option><option value="fibers">За волокнами</option><option value="meters">За метражем</option></select></div><div class="field"><label for="cableMeterHistoryFiberFilter">Волокон</label><select id="cableMeterHistoryFiberFilter"><option value="">Усі</option><option value="unknown">Не вказано</option></select></div></div>
@@ -720,7 +724,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
       if(['','1','2','4','8','12'].includes(savedFibers))$('cableMeterFibers').value=savedFibers;
       else {$('cableMeterFibers').value='other';$('cableMeterFiberOther').value=savedFibers;}
     }
-    const canSavePending=()=>fromEditor&&meterMode==='actual'&&result.ok&&result.end===null&&!Number.isNaN(fibers());
+    const canSavePending=()=>meterMode==='actual'&&result.ok&&result.end===null&&!Number.isNaN(fibers());
 
     const fibers=()=>{const value=$('cableMeterFibers').value;return value==='other'?(MTCableMeter.fiberCount($('cableMeterFiberOther').value)??NaN):MTCableMeter.fiberCount(value);};
     const signature=()=>JSON.stringify([result.start,result.end,result.direction,$('cableMeterKind').value,fibers()]);
@@ -754,7 +758,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
         if(result.plan!==null&&result.target===null)line('','Оберіть ↑ або ↓ для планування.');
         if(result.actual!==null){line('Розмотано: ',MTCableMeter.format(result.actual)+' м',!planning);line('Напрямок: ',result.direction==='up'?'Збільшення':result.direction==='down'?'Зменшення':'—');}
         if(result.remaining!==null)line(result.over>0?'Перевищено: ':'Залишилось: ',MTCableMeter.format(result.over||result.remaining)+' м');
-        if(result.plan===null&&result.actual===null)line('',!planning&&fromEditor?'Збережіть початкову мітку, кінцеву додайте після прокладання.':'Введіть потрібну довжину або кінцеву мітку.');
+        if(result.plan===null&&result.actual===null)line('',!planning?'Збережіть початкову мітку, кінцеву додайте після прокладання.':'Введіть потрібну довжину або кінцеву мітку.');
       }
       const actualValid=result.ok&&result.actual>0,mode=$('cableMeterBilling').value,kind=$('cableMeterKind').value;
       $('cableMeterBillingWrap').classList.toggle('hidden',!actualValid);
@@ -767,9 +771,17 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
       const valid=fiberValid&&!!billing?.ok&&(strategy==='record'||!!kind);
       const btn=$('cableMeterAttach');
       const partial=canSavePending();
-      btn.disabled=!valid&&!partial;
-      if(!fromEditor){const save=$('cableMeterSaveHistory');const saved=actualValid&&measurement?.sig===signature()&&MTCableMeter.records({cableMeasurements:settings.cableMeterHistory}).some(r=>r.id===measurement.id);save.disabled=!actualValid||!fiberValid||saved;save.textContent=saved?'✓ Збережено в історії':'Зберегти в історію без заявки';}
-      btn.textContent=partial?(pending?'Оновити початкову мітку':'Зберегти початкову мітку'):(fromEditor?(pending?'Завершити замір':'Додати до заявки'):'Обрати заявку')+(valid&&billing.paid>0?' · '+(strategy==='append'?'+':'')+MTCableMeter.format(billing.paid)+' платних м':'');
+      btn.disabled=fromEditor?(!valid&&!partial):(!valid||!!pending);
+      if(!fromEditor){
+        const save=$('cableMeterSaveHistory');
+        const saved=actualValid&&measurement?.sig===signature()&&MTCableMeter.records({cableMeasurements:settings.cableMeterHistory}).some(r=>r.id===measurement.id);
+        save.disabled=(!actualValid&&!partial)||!fiberValid||saved;
+        save.textContent=partial?(pending?'Оновити початкову мітку':'Зберегти початкову мітку'):saved?'✓ Збережено в історії':pending?'Завершити замір':'Зберегти в історію без заявки';
+        btn.classList.toggle('hidden',!!pending||partial);
+        save.classList.toggle('btn-accent',partial||!!pending);
+        $('cableMeterTabHistory').textContent='Історія'+(mtStandaloneCablePendingRows().length?' · '+mtStandaloneCablePendingRows().length:'');
+      }
+      btn.textContent=fromEditor&&partial?(pending?'Оновити початкову мітку':'Зберегти початкову мітку'):(fromEditor?(pending?'Завершити замір':'Додати до заявки'):'Обрати заявку')+(valid&&billing.paid>0?' · '+(strategy==='append'?'+':'')+MTCableMeter.format(billing.paid)+' платних м':'');
       let info=billing?.ok?'Фактично '+MTCableMeter.format(result.actual)+' м · до оплати '+MTCableMeter.format(billing.paid)+' м · без оплати '+MTCableMeter.format(billing.free)+' м':actualValid?'Вкажіть коректну кількість метрів.':'';
       if(billing?.ok&&strategy!=='record'&&!kind)info+=' · Оберіть тип кабелю.';
       if(fromEditor&&billing?.ok&&strategy!=='record'&&kind){
@@ -948,6 +960,28 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
       const root=$('cableMeterHistory');if(!root)return;root.replaceChildren();
       const q=$('cableMeterHistoryQuery').value.trim().toLocaleLowerCase('uk');
       const all=historyIndex();
+      const pendingList=$('cableMeterPendingList'),pendingRows=mtStandaloneCablePendingRows().slice().reverse();
+      pendingList.replaceChildren();pendingList.classList.toggle('hidden',!pendingRows.length);
+      if(pendingRows.length){
+        const heading=document.createElement('h4');heading.textContent='Незавершені заміри · '+pendingRows.length;pendingList.append(heading);
+        for(const row of pendingRows){
+          const card=document.createElement('div');card.className='cable-meter-pending';card.dataset.freePendingId=row.id;
+          const caption=document.createElement('strong');caption.textContent=MTCableMeter.format(row.start)+' м → …';
+          const desc=document.createElement('div');desc.textContent=[row.kind,row.fiberCount?row.fiberCount+' вол.':'',MTCableMeter.historyDate(row)].filter(Boolean).join(' · ');
+          const actions=document.createElement('div');actions.className='cable-meter-pending-actions';
+          const resume=document.createElement('button');resume.type='button';resume.className='btn btn-sm';resume.textContent='Продовжити';resume.onclick=()=>{voice.dispose();mtOpenCableMeter(false,row.id);};
+          const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm';remove.textContent='Видалити';remove.onclick=async()=>{
+            voice.dispose();
+            if(!await openConfirmModal({title:'Видалити початкову мітку?',message:'Незавершений замір буде видалено. Оплата не зміниться.',confirmLabel:'Видалити'})){mtOpenCableMeter(false,null,true);return;}
+            const old=settings.cableMeterPendingHistory;
+            settings.cableMeterPendingHistory=mtStandaloneCablePendingRows().filter(r=>r.id!==row.id);
+            try{if(saveSettings()===false)throw Error('storage');}
+            catch{settings.cableMeterPendingHistory=old;showToast('Не вдалося видалити мітку. Повторіть.');}
+            mtOpenCableMeter(false,null,true);
+          };
+          actions.append(resume,remove);card.append(caption,desc,actions);pendingList.append(card);
+        }
+      }
       const filter=$('cableMeterHistoryFiberFilter'),previous=filter.value;
       const presets=[1,2,4,8,12],counts=[...new Set([...presets,...all.map(r=>r.fiberCount).filter(Number.isInteger)])].sort((a,b)=>a-b);
       filter.replaceChildren(new Option('Усі',''));
@@ -979,14 +1013,25 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
     if(!fromEditor){
       $('cableMeterSaveHistory').onclick=()=>{
         if(voice.hasPending()){showToast('Спочатку підтвердьте або відхиліть почуту мітку.');return;}voice.stopIfRunning();update();if($('cableMeterSaveHistory').disabled)return;
-        const old=settings.cableMeterHistory,list=MTCableMeter.records({cableMeasurements:old});
-        if(list.length>=MTCableMeter.HISTORY_MAX){showToast('Історія заповнена. Збережіть замір у заявці.');return;}
-        const m=currentMeasurement();
-        const row={id:m.id,start:result.start,end:result.end,direction:result.direction,kind:$('cableMeterKind').value,fiberCount:fibers(),billableMeters:0,recordedAt:m.recordedAt};
-        const normalized=MTCableMeter.records({cableMeasurements:[row]});
-        if(!normalized.length)return;
-        settings.cableMeterHistory=list.concat(normalized);
-        try{if(saveSettings()===false)throw Error('storage');}catch{settings.cableMeterHistory=old;showToast('Не вдалося зберегти замір. Повторіть.');return;}
+        const old=settings.cableMeterHistory,oldPending=settings.cableMeterPendingHistory;
+        const list=MTCableMeter.records({cableMeasurements:old}),pendingRows=mtStandaloneCablePendingRows(),partial=canSavePending();
+        if(pending&&!pendingRows.some(r=>r.id===pending.id)){showToast('Початкову мітку вже завершено або видалено.');return;}
+        if(partial&&!pending&&pendingRows.length>=MTCableMeter.MAX){showToast('Максимум 50 незавершених замірів.');return;}
+        if(!partial&&list.length>=MTCableMeter.HISTORY_MAX){showToast(pending?'Історія заповнена. Початкова мітка збережена.':'Історія заповнена. Збережіть замір у заявці.');return;}
+        const m=pending||currentMeasurement();
+        const row={id:m.id,start:result.start,kind:$('cableMeterKind').value,fiberCount:fibers(),recordedAt:m.recordedAt};
+        if(partial){
+          const next=MTCableMeter.pendingRecords({cablePendingMeasurements:[row]});
+          if(next.length!==1)return;
+          settings.cableMeterPendingHistory=pendingRows.filter(r=>r.id!==m.id).concat(next);
+        }else{
+          const normalized=MTCableMeter.records({cableMeasurements:[{...row,end:result.end,direction:result.direction,billableMeters:0}]});
+          if(normalized.length!==1||list.some(r=>r.id===m.id))return;
+          settings.cableMeterHistory=list.concat(normalized);
+          if(pending)settings.cableMeterPendingHistory=pendingRows.filter(r=>r.id!==m.id);
+        }
+        try{if(saveSettings()===false)throw Error('storage');}catch{settings.cableMeterHistory=old;settings.cableMeterPendingHistory=oldPending;showToast('Не вдалося зберегти замір. Повторіть.');return;}
+        if(partial||pending){voice.dispose();mtOpenCableMeter(false,null,true);showToast(partial?'Початкову мітку збережено.':'Замір завершено без заявки.');return;}
         historyCache=null;showToast('Замір збережено без заявки. Оплату не змінено.');update();
       };
       $('cableMeterTabCalc').onclick=()=>{historyBindIds=null;showCableScreen('calc');};
@@ -1014,5 +1059,6 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null){
       };
     }
     update();
+    if(!fromEditor&&openHistory)showCableScreen('history');
   }});
 }
