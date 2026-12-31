@@ -709,7 +709,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
         <div id="cableMeterHistoryCount" role="status"></div>
         <div class="cable-history-actions"><button type="button" class="btn btn-sm" id="cableMeterHistoryAll">Вибрати всі знайдені</button><button type="button" class="btn btn-sm" id="cableMeterHistoryNone">Скинути</button></div>
         <div class="cable-history-actions"><button type="button" class="btn btn-accent" id="cableMeterHistoryShare" disabled>Поділитися</button><button type="button" class="btn" id="cableMeterHistoryCopy" disabled>Копіювати</button></div>
-        <button type="button" class="btn btn-block" id="cableHistoryBind" disabled>Прив’язати до заявки</button>
+        <div class="cable-history-actions"><button type="button" class="btn" id="cableHistoryBind" disabled>Прив’язати до заявки</button><button type="button" class="btn btn-danger" id="cableHistoryDelete" disabled>Видалити</button></div>
         <details class="hidden" id="cableMeterHistoryPreviewWrap"><summary>Попередній перегляд тексту</summary><textarea id="cableMeterHistoryPreview" readonly rows="4" aria-label="Текст вибраних замірів"></textarea></details>
       </section>
       <section class="cable-meter-block"><div id="cableMeterHistory"></div>
@@ -952,6 +952,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
       $('cableMeterHistoryCount').textContent='Записів: '+visibleRows.length+' · Вибрано: '+selectedRows.length;
       $('cableMeterHistoryShare').disabled=$('cableMeterHistoryCopy').disabled=!selectedRows.length;
       $('cableHistoryBind').disabled=!selectedRows.length||selectedRows.some(r=>!r.attachable);
+      $('cableHistoryDelete').disabled=deletingHistory||!selectedRows.length;
       const preview=$('cableMeterHistoryPreview');preview.value=selectedRows.length?MTCableMeter.historyText(selectedRows):'';
       $('cableMeterHistoryPreviewWrap').classList.toggle('hidden',!selectedRows.length);
       for(const checkbox of $('cableMeterHistory').querySelectorAll('input[type=checkbox]'))checkbox.checked=selected.has(checkbox.dataset.historyKey);
@@ -1006,6 +1007,93 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
       $('cableMeterHistoryPrev').disabled=historyPage===0;$('cableMeterHistoryMore').disabled=historyPage+1>=pages;$('cableMeterHistoryPage').textContent=(historyPage+1)+' / '+pages;
       refreshHistorySelection();
     }
+    // Delete the exact selected measurements, not a ticket or its paid cable rows.
+    // A linked standalone source must also be removed; otherwise it would
+    // immediately reappear as a free measurement when the ticket is updated.
+    let deletingHistory=false;
+    async function deleteHistory(){
+      if(deletingHistory)return;
+      const chosen=visibleRows.filter(row=>selected.has(row.key));
+      if(!chosen.length)return;
+      deletingHistory=true;
+      $('cableHistoryDelete').disabled=true;
+      try{
+      const ids=new Set(chosen.map(row=>row.id));
+      const ticketIds=new Set(chosen.filter(row=>row.linked).map(row=>JSON.parse(row.key)[1]));
+      const blocked='Спочатку збережіть або закрийте чернетку цієї заявки.';
+      const touchesDraft=draft=>!!draft?.state&&(ticketIds.has(String(draft.editingTicketId))||
+        [...MTCableMeter.records(draft.state),...MTCableMeter.pendingRecords(draft.state)].some(row=>ids.has(row.id)));
+      async function checkDrafts(){
+        if(touchesDraft({state:calcState,editingTicketId}))return false;
+        const storedTools=JSON.parse(localStorage.getItem(MT_TOOLS_DRAFT_KEY)||'null');
+        return !touchesDraft(toolsCalculatorDraft)&&!touchesDraft(storedTools)&&!touchesDraft(await readTicketDraft());
+      }
+      function validate(){
+        const current=MTCableMeter.historyRows(settings.cableMeterHistory,tickets,address);
+        if(ids.size!==chosen.length)return false;
+        for(const row of chosen){
+          const matches=current.filter(r=>r.key===row.key);
+          if(matches.length!==1||JSON.stringify(matches[0])!==JSON.stringify(
+            Object.fromEntries(Object.entries(row).filter(([key])=>key!=='attachable'&&key!=='searchText'))))return false;
+          const owners=tickets.filter(t=>MTCableMeter.records(t).some(r=>r.id===row.id));
+          if(row.linked){
+            const id=JSON.parse(row.key)[1];
+            if(owners.length!==1||String(owners[0].id)!==id||
+              tickets.filter(t=>String(t.id)===id).length!==1||
+              owners[0].cableMeasurements.filter(r=>r?.id===row.id).length!==1)return false;
+          }else if(owners.length||!mtFreeCableRows().some(r=>r.id===row.id))return false;
+          if(tickets.some(t=>MTCableMeter.pendingRecords(t).some(r=>r.id===row.id))||deletedTickets.some(t=>[...MTCableMeter.records(t),...MTCableMeter.pendingRecords(t)].some(r=>r.id===row.id)))return false;
+        }
+        return true;
+      }
+      try{if(!await checkDrafts()){showToast(blocked);return;}}catch(_){showToast('Не вдалося перевірити чернетку. Замір не видалено.');return;}
+      if(!validate()){showToast('Замір змінено або належить іншій заявці. Оновіть історію.');return;}
+      voice.dispose();
+      const linked=chosen.filter(r=>r.linked).length;
+      const confirmed=await openConfirmModal({title:'Видалити заміри кабелю?',message:
+        'Вибрано: '+chosen.length+'. '+(linked?'Із відповідних заявок також зникнуть мітки ('+linked+'). ':'')+
+        'Самі заявки, платні метри та суми не зміняться.',confirmLabel:'Видалити',danger:true});
+      if(!confirmed){mtOpenCableMeter(false,null,true);return;}
+      let notice='';
+      try{
+        if(!await checkDrafts())throw Error('DRAFT');
+        if(!validate()||globalThis.MTSingleWriterLock?.warn()===false)throw Error('STALE');
+        const previous=settings.cableMeterHistory;
+        const next=(Array.isArray(previous)?previous:[]).filter(row=>!ids.has(row?.id));
+        const sourceChanged=next.length!==(previous||[]).length;
+        // Persist source removal first: interruption cannot resurrect the
+        // standalone source after successful removal from the linked ticket.
+        if(sourceChanged){
+          settings.cableMeterHistory=next;
+          try{if(saveSettings()===false)throw Error('STORAGE');}
+          catch(err){settings.cableMeterHistory=previous;throw err;}
+        }
+        const changed=tickets.filter(t=>ticketIds.has(String(t.id)));
+        const before=changed.map(t=>({t,rows:t.cableMeasurements}));
+        for(const t of changed)t.cableMeasurements=t.cableMeasurements.filter(row=>!chosen.some(r=>r.linked&&JSON.parse(r.key)[1]===String(t.id)&&r.id===row?.id));
+        if(changed.length&&!await saveTickets()){
+          // The ticket write may have made a journal entry. Restore the
+          // original rows through the same durable path; do not claim success.
+          before.forEach(({t,rows})=>{t.cableMeasurements=rows;});
+          const rolledBack=await saveTickets();
+          if(rolledBack&&sourceChanged){
+            settings.cableMeterHistory=previous;
+            try{if(saveSettings()===false)throw Error('STORAGE');}
+            catch(_){settings.cableMeterHistory=next;throw Error('ROLLBACK');}
+          }
+          throw Error(rolledBack?'STORAGE':'ROLLBACK');
+        }
+        if(changed.length){
+          renderTicketsScreen();
+          for(const t of changed)if(await recordDispatcherTicketChange(t,'upsert'))notice=' Зміну в Таблиці Д потрібно перевірити.';
+        }
+        mtOpenCableMeter(false,null,true);showToast('Замірів видалено: '+chosen.length+'.'+notice);return;
+      }catch(err){
+        mtOpenCableMeter(false,null,true);
+        showToast(err.message==='DRAFT'?blocked:err.message==='STALE'?'Дані змінилися. Оновіть історію.':err.message==='ROLLBACK'?'Запис не підтверджено. Не закривайте застосунок, перевірте історію.':'Не вдалося зберегти видалення. Перевірте історію й повторіть.');
+      }
+      }finally{deletingHistory=false;if(body.isConnected)refreshHistorySelection();}
+    }
     async function copyHistory(){
       const preview=$('cableMeterHistoryPreview');if(!preview.value)return;
       try{await navigator.clipboard.writeText(preview.value);showToast('Текст скопійовано.');}catch{$('cableMeterHistoryPreviewWrap').open=true;preview.focus();preview.select();showToast('Виділіть і скопіюйте текст.');}
@@ -1052,6 +1140,7 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
       $('cableMeterHistoryMore').onclick=()=>{historyPage++;renderHistory();};
       $('cableMeterHistoryPrev').onclick=()=>{historyPage=Math.max(0,historyPage-1);renderHistory();};
       $('cableMeterHistoryCopy').onclick=copyHistory;
+      $('cableHistoryDelete').onclick=deleteHistory;
       $('cableMeterHistoryShare').onclick=async()=>{
         voice.stopIfRunning();const text=$('cableMeterHistoryPreview').value;if(!text)return;
         try{if(typeof navigator.share==='function'){await navigator.share({title:'Заміри кабелю',text});return;}}catch(e){if(e?.name==='AbortError')return;}

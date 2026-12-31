@@ -237,3 +237,36 @@ test('dispatcher save waits for durable key, reloads immediately and rejects fai
   }
   expect(requests).toBe(0);expect(errors).toEqual([]);
 });
+
+test('a committed New Year ticket with lost view-only confirmation autonomously becomes green without resending',async({page,context,appEnv})=>{
+  let mutations=0,proofs=0,stored;
+  await context.route(ENDPOINT,async route=>{
+    const env=JSON.parse(route.request().postData()),request=JSON.parse(env.body);
+    if(request.action==='report_sync_all'){
+      mutations++;stored=request.tickets[0];
+      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,items:require('../tests/helpers/report-ack.cjs')(request)})});
+    }
+    if(request.action==='report_rebuild'){
+      proofs++;
+      if(proofs===1)return route.abort('connectionreset');
+      const visible=request.proof.filter(p=>p.id===stored?.ticket_id&&p.version===stored.source_version&&p.action==='upsert');
+      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,view_request:request.request_id,visible})});
+    }
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,active_count:stored?1:0,deleted_count:0})});
+  });
+  await gotoApp(page,appEnv.url);await setupDirectChannel(page);
+  await page.clock.install({time:new Date('2026-12-31T22:20:00Z')});
+  await createTicketViaUi(page,'New Year');
+  await page.waitForFunction(()=>{const t=tickets.find(x=>x.clientName==='New Year');return t&&MTDispatcherReport.delivery(t.id).code==='REPORT_VIEW_PENDING';});
+  const id=await page.evaluate(()=>tickets.find(x=>x.clientName==='New Year').id);
+  expect(mutations).toBe(1);
+  await page.clock.fastForward(61000);
+  await expect.poll(()=>proofs).toBe(1);
+  await page.waitForFunction(()=>MTDispatcherReport.status().lastError==='REPORT_VIEW_RECHECK');
+  expect(await page.evaluate(()=>MTDispatcherReport.status().connectionRequired)).toBe(false);
+  await page.clock.fastForward(121000);
+  await expect.poll(()=>proofs).toBe(2);
+  await page.waitForFunction(id=>MTDispatcherReport.delivery(id).visible===true,id);
+  expect(mutations).toBe(1);
+  expect(await page.evaluate(id=>MTDispatcherReport.delivery(id).code,id)).toBe('');
+});

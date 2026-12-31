@@ -12,8 +12,8 @@ const SECRET='dispatcher-test-secret-0123456789abcdef';
 const ENDPOINT='https://script.google.com/macros/s/TEST-DEPLOY/exec';
 let count=0;
 
-function loadClient(){
-  const ctx={globalThis:{},URL,setTimeout,clearTimeout,AbortController,crypto,TextEncoder,btoa};
+function loadClient(timers={}){
+  const ctx={globalThis:{},URL,setTimeout,clearTimeout,AbortController,crypto,TextEncoder,btoa,...timers};
   vm.createContext(ctx);
   vm.runInContext(read('js/sync-contract.js'),ctx,{filename:'js/sync-contract.js'});
   vm.runInContext(read('js/sync-transport.js'),ctx,{filename:'js/sync-transport.js'});
@@ -87,5 +87,33 @@ function loadClient(){
     count++;
   }
 
+  // A 50-second server render must not be aborted at 20 seconds after the
+  // underlying write completed. Fast status and write-only requests stay short.
+  {
+    let delay,abort,finish;
+    const virtual=loadClient({setTimeout:(fn,ms)=>{abort=fn;delay=ms;return 1;},clearTimeout:()=>{}});
+    const send=virtual.globalThis.MTDispatcherReportClient.createDirectSend({
+      settings:()=>({dispatcherHmacSecret:SECRET}),postTimeoutMs:20000,
+      fetch:async(_url,opts)=>new Promise((resolve,reject)=>{
+        finish=()=>resolve({ok:true,json:async()=>({ok:true,view_request:'synthetic-proof'})});
+        opts.signal.addEventListener('abort',()=>reject(new Error('aborted')));
+      })
+    });
+    for(const request of [
+      {action:'report_sync_all',rebuild:true},
+      {action:'report_rebuild',proof:[{id:'t1',version:1,action:'upsert'}]},
+      {action:'report_status'},
+      {action:'report_sync_all',rebuild:false}
+    ]){
+      delay=undefined;finish=null;
+      const promise=send(ENDPOINT,{...request,request_id:'synthetic-proof'});
+      while(!finish)await new Promise(setImmediate);
+      const rendering=request.action==='report_rebuild'||request.rebuild===true;
+      assert.equal(delay,rendering?90000:20000);
+      if(rendering){assert.ok(delay>50000);finish();assert.equal((await promise).view_request,'synthetic-proof');}
+      else{abort();await assert.rejects(promise,/REPORT_CONNECTION_RESET/);}
+    }
+    count++;
+  }
   console.log('dispatcher direct transport: '+count+' PASS');
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -54,6 +54,23 @@ const seed={endpoint:harness().config.dispatcherReportEndpoint,operations:[],rec
   const done=harness(mixed.read());await done.q.flush();
   assert.equal(done.requests.length,0);assert.ok(!done.timer());
   console.log('PASS mixed timer priority, exact visibility, terminal restart');
+  const transient=harness({...seed,receipts:[{id:'newyear',version:10,viewDue:100}]});
+  transient.deps.authorizedDirect=()=>true;
+  transient.deps.send=async(_,r)=>{transient.requests.push(r);throw Error('REPORT_CONNECTION_RESET')};
+  await transient.q.flush({reason:'auto'});
+  assert.equal(transient.q.delivery('newyear').code,'REPORT_VIEW_PENDING');
+  assert.equal(transient.q.status().connectionRequired,false);
+  assert.equal(transient.timer().ms,120000);
+  assert.equal(transient.q.status().unresolved,0);
+  transient.advance(120000);
+  transient.deps.send=async(_,r)=>{transient.requests.push(r);return {ok:true,view_request:r.request_id,visible:r.proof}};
+  transient.timer().fn();await new Promise(setImmediate);
+  assert.equal(transient.q.delivery('newyear').visible,true);
+  assert.equal(transient.q.status().lastError,'');
+  assert.equal(transient.requests.length,2);
+  assert.ok(transient.requests.every(r=>r.action==='report_rebuild'&&!r.tickets&&!r.deletes));
+  console.log('PASS direct proof timeout, automatic backoff, exact confirmation, no ticket resend');
+
   const trashSrc=fs.readFileSync('js/tickets-domain.js','utf8');
   const trashBlock=trashSrc.slice(trashSrc.indexOf('async function deleteTicket('),trashSrc.indexOf('\nfunction renderDeletedTicketsList(){'));
   const trash=[{id:'deleted',trashId:'basket',deletedAt:Date.now(),photos:['idb:test']}];

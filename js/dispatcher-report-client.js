@@ -77,8 +77,20 @@
       }
       persist();
       if(!canSend())return;
-      const reply=await deps.send(url,{action:'report_rebuild',request_id,proof});
+      let reply;
+      try{reply=await deps.send(url,{action:'report_rebuild',request_id,proof},canSend);}
+      catch(error){
+        // A view-only verification can outlive a mobile connection even after
+        // the ticket is committed. Do not latch the whole direct queue or
+        // resend the ticket: the persisted viewDue owns the bounded retry.
+        if(deps.authorizedDirect?.()===true&&error?.message==='REPORT_CONNECTION_RESET'){
+          if(canSend())state.lastError='REPORT_VIEW_RECHECK';
+          return;
+        }
+        throw error;
+      }
       if(!canSend()||reply?.ok!==true||reply.view_request!==request_id||!Array.isArray(reply.visible))return;
+      if(state.lastError==='REPORT_VIEW_RECHECK')state.lastError='';
       for(const r of rows){
         if(!state.receipts.includes(r)||state.operations.some(o=>o.id===r.id))continue;
         if(reply.visible.some(p=>p?.id===r.id&&p.version===r.version&&p.action===(r.action||'upsert'))){
@@ -530,7 +542,12 @@
         {action:String(request.action||''),entity:'system',id:'',requestId:String(request.request_id||''),body:request},
         secret,()=>nonce,()=>deps.now?.()??Date.now());
       if(!canSend())throw new Error('REPORT_SEND_CANCELLED');
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),deps.postTimeoutMs||20000);
+      // Rebuilding the complete report can take 40–60 seconds with a large
+      // archive. Use the bridge's existing 90 s bound for rendering requests,
+      // keeping fast status/receipt and write-only requests at 20 s.
+      const renders=request.action==='report_rebuild'||(request.action==='report_sync_all'&&request.rebuild!==false);
+      const timeout=renders?(deps.rebuildTimeoutMs||90000):(deps.postTimeoutMs||20000);
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
       try{
         const response=await (deps.fetch||fetch)(url,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(envelope),signal:controller.signal});
         if(!response.ok)throw Error('REPORT_CONNECTION_RESET');
@@ -667,7 +684,7 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9300',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9302',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
   // Keep the transport on its last confirmed configuration while the vault commits.
   let confirmedDuringSave=null;
