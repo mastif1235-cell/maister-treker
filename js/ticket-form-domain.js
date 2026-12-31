@@ -246,6 +246,19 @@ function mergePresetWorksWithCatalog(saved, catalog){
     const next=records({cableMeasurements:[row]});if(next.length!==1)return false;
     ticket.cableMeasurements=list.concat(next);return true;
   }
+  // Validate the entire selection before exposing any change to the editor.
+  // Saved standalone measurements are physical accounting only.
+  function prepareFreeBatch(ticket,freeRows,ids){
+    if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)return null;
+    const rows=new Map((freeRows||[]).map(row=>[row.id,row]));
+    const draft={cableMeasurements:records(ticket),cablePendingMeasurements:pendingRecords(ticket)};
+    if(draft.cableMeasurements.length+draft.cablePendingMeasurements.length+ids.length>MAX)return null;
+    for(const id of ids){
+      const row=rows.get(id);
+      if(!row||draft.cablePendingMeasurements.some(r=>r.id===id)||!addWithBilling(draft,{...row,billableMeters:0},'record').ok)return null;
+    }
+    return draft.cableMeasurements;
+  }
   function paidTotal(ticket,kind){return Math.round(records(ticket).filter(r=>r.kind===kind).reduce((n,r)=>n+r.billableMeters,0)*1000)/1000;}
   function billingTarget(ticket,kind,paid,strategy='measured'){
     const matches=(Array.isArray(ticket.cables)?ticket.cables:[]).filter(c=>c.label===kind);
@@ -354,5 +367,22 @@ function mergePresetWorksWithCatalog(saved, catalog){
     if(result.remaining===0)return prefix+(ru?'Готово. Нужная длина достигнута.':'Готово. Потрібну довжину досягнуто.');
     return prefix+(ru?'Осталось ':'Залишилось ')+n(result.remaining)+(ru?' метров.':' метрів.');
   }
-  root.MTCableMeter=Object.freeze({calculate,billing,records,pendingRecords,savePending,completePending,add,addWithBilling,paidTotal,billingTarget,format,description,voiceCommand,voiceReply,historyRows,historyDate,historyText,fiberCount,HISTORY_MAX,MAX});
+  // TinyASR sometimes transcribes a complete spoken integer as
+  // «тринадцять, 515». Permit only a word prefix + three-digit group.
+  // Never join time, decimals, two short numeric groups or arbitrary text.
+  function tinyVoiceCommand(raw){
+    const t=String(raw??'').normalize('NFC').toLowerCase().trim().replace(/[.!?…]+$/,'').trim();
+    const m=/^([а-яіїєґё'’ʼ\s]+),\s*(\d{3})$/u.exec(t);
+    if(m){
+      const head=voiceCommand(m[1]);
+      if(head?.type==='mark'&&Number.isInteger(head.mark)&&head.mark>=1&&head.mark<=999)return {type:'mark',mark:head.mark*1000+Number(m[2])};
+      return null;
+    }
+    if(/[,.:]/.test(t))return null;
+    const r=voiceCommand(t);
+    if(!r)return null;
+    if(r.type!=='mark')return r;
+    return Number.isInteger(r.mark)&&r.mark>=0&&r.mark<=999999?r:null;
+  }
+  root.MTCableMeter=Object.freeze({calculate,billing,records,pendingRecords,savePending,completePending,add,addWithBilling,prepareFreeBatch,paidTotal,billingTarget,format,description,voiceCommand,tinyVoiceCommand,voiceReply,historyRows,historyDate,historyText,fiberCount,HISTORY_MAX,MAX});
 })(typeof window!=='undefined'?window:globalThis);

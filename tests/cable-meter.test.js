@@ -124,3 +124,25 @@ test('pending first mark survives serialization and completes once without charg
  assert.equal(m.completePending(restored,complete,'append').ok,false);assert.equal(restored.cables[0].meters,15);
  assert.deepEqual(JSON.parse(ctx.ticketToSyncPayload(restored).fullDataJson).cablePendingMeasurements,[]);
 });
+
+test('batch attach validates every free measurement, preserves original ids and payment, no partial writes',()=>{
+  const a={id:'free-A',start:3120,end:3040,direction:'down',kind:'Оптика',fiberCount:1,billableMeters:0,recordedAt:'2026-12-29T11:25:00Z'};
+  const b={id:'free-B',start:540,end:350,direction:'down',kind:'Оптика',fiberCount:2,billableMeters:0,recordedAt:'2026-12-24T21:44:00Z'};
+  const t={cables:[{label:'Оптика',meters:25}],sum:250,cableMeasurements:[],cablePendingMeasurements:[]};
+  const before=JSON.stringify(t);
+  const result=m.prepareFreeBatch(t,[a,b],[a.id,b.id]);
+  assert.deepEqual(result.map(r=>[r.id,r.meters,r.billableMeters,r.fiberCount,r.recordedAt]),[['free-A',80,0,1,a.recordedAt],['free-B',190,0,2,b.recordedAt]]);
+  for(const ids of [[a.id,'missing'],[a.id,a.id],[]])assert.equal(m.prepareFreeBatch(t,[a,b],ids),null);
+  assert.equal(JSON.stringify(t),before);
+  assert.equal(m.prepareFreeBatch({...t,cableMeasurements:result},[a,b],[a.id]),null);
+  assert.equal(m.prepareFreeBatch({...t,cablePendingMeasurements:[a]},[a,b],[a.id]),null);
+  const full={...t,cableMeasurements:Array.from({length:49},(_,i)=>({...a,id:'existing-'+i}))};
+  assert.equal(m.prepareFreeBatch(full,[a,b],[a.id,b.id]),null);
+  assert.equal(full.cableMeasurements.length,49);
+});
+
+test('TinyASR accepts explicit grouped word + three digits, rejects decimal/time and correction',()=>{
+  for(const [raw,n] of [['Тринадцять, 515.',13515],['тринадцать, 472.',13472],['13786.',13786],['сто сорок два.',142]])assert.deepEqual(m.tinyVoiceCommand(raw),{type:'mark',mark:n},raw);
+  for(const raw of ['15:25.','15, 25.','15,515','не сто, а двісті','142. 142.','13.5','оплати сто','9999999'])assert.equal(m.tinyVoiceCommand(raw),null,raw);
+  assert.equal(m.tinyVoiceCommand('стоп').type,'stop');
+});

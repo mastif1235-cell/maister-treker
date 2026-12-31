@@ -997,3 +997,10 @@ body:has(#appUpdateRoot .app-update-card) .fab{bottom:calc(var(--tabbar-h) + 124
 #yearChart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;overflow:visible}
 #yearChart .ychart-bar-wrap{width:100%;min-width:0;padding:0}
 #yearChart .ychart-lbl{font-size:clamp(9px,2.65vw,10px)}
+
+/* Compact standalone cable selection; same gap and card geometry as the meter. */
+.cable-free-picker{margin:0 0 10px;padding:8px}
+.cable-free-picker #cableFreePanel{margin-top:8px}
+.cable-free-picker .cable-history-row{margin:6px 0}
+.cable-free-picker #cableFreeCount{font-size:13px;color:var(--text-dim)}
+#cableHistoryBind{margin:7px 0}

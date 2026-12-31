@@ -46,8 +46,8 @@ let count=0,hits=0;function worker(root,active,fault,mode){
  }
  const next=worker(candidate,true);
  await next.run('install');assert(!next.skipped());assert.equal(store.size,2);
- await next.run('activate');assert.deepEqual([...store.keys()],[cache+9297]);
- assert((await (await next.run('fetch','app.js')).text()).includes('runtime-9297'));
+ await next.run('activate');assert.deepEqual([...store.keys()],[cache+9299]);
+ assert((await (await next.run('fetch','app.js')).text()).includes('runtime-9299'));
  assert((await (await next.run('fetch',bundle)).text()).includes('MTSubscriberVault'));
- console.log('PASS simulated SW 9294 -> 9297, integrity, incomplete installs retain 9294, wait, activate, offline shell');
+ console.log('PASS simulated SW 9294 -> 9299, integrity, incomplete installs retain 9294, wait, activate, offline shell');
 })().catch(e=>{console.error(e);process.exitCode=1});

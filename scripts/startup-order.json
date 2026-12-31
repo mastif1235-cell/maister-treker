@@ -30,6 +30,7 @@
   "js/ticket-state-storage.js",
   "js/apps-script-reference.js",
   "js/offline-voice.js",
+  "js/tiny-offline-voice.js",
   "js/settings-render.js",
   "js/calculator-render.js",
   "js/tickets-render.js",
