@@ -277,10 +277,23 @@ function bindDraftSaveIntent(intent){
   draftSaveIntent=intent.id;
   saveDraftToLocalStorage();
 }
-async function clearRecoveredDraft(id){
+function mtDraftWasSaved(draft,rows,intent){
+  if(!draft?.saveIntent||draft.saveIntent!==intent||draft.editingTicketId==null||
+     draft.invalidNumbers?.length||String(draft.state?.id)!==String(draft.editingTicketId))return false;
+  const saved=rows?.find(t=>String(t.id)===String(draft.editingTicketId));
+  if(!saved)return false;
+  // Only transport bookkeeping can legitimately change after local commit.
+  function content(t){
+    const copy={...t};
+    for(const k of ['_voiceDirectoryOnly','_voiceReview','_voiceAddressSelection','_voiceStreetNeedsPick','_voiceAddressQueries','localJournalMissing','tgBackupPending'])delete copy[k];
+    return JSON.stringify(copy);
+  }
+  return content(saved)===content(draft.state);
+}
+async function clearRecoveredDraft(id,rows=tickets){
   try{
     const draft=await readTicketDraft();
-    if(id&&draft?.saveIntent===id)await writeTicketDraft(null);
+    if(mtDraftWasSaved(draft,rows,id))await writeTicketDraft(null);
   }catch(_){ /* Never discard an unreadable or unrelated draft. */ draftWarning(); }
 }
 function stopDraftTimer(){
@@ -368,6 +381,10 @@ async function restoreDraftIfAny(){
   try{draft=await readTicketDraft();}catch{draftWarning();return;}
   if(!draft){try{if(localStorage.getItem(DRAFT_KEY))await clearDraft();}catch{draftWarning();}return;}
   if(!draft.state||typeof draft.state!=='object'||Array.isArray(draft.state)){draftWarning();return;}
+  if(draft.saveIntent&&mtDraftWasSaved(draft,tickets,await mtLastCommittedDraft())){
+    if(!await writeTicketDraft(null))draftWarning();
+    return;
+  }
   if(draft.orderId!=null){
     const n=mtOrder(draft.orderId),id=n?.pendingTicketId||n?.ticketId;
     if(id&&tickets.some(t=>t.id===id)){
@@ -1444,11 +1461,14 @@ async function saveTicketFromForm(e){
     editingTicketId = newTicket.id;
     successMessage = 'Заявку збережено';
   }
+  const delivery={};
+  if(savedTicketRef&&typeof settings!=='undefined'&&settings.tgBotToken?.trim()&&settings.tgBackupChatId?.trim()&&!savedTicketRef.tgBackupAmbiguous)
+    savedTicketRef.tgBackupPending=true;
   let localSaved = false;
   try{
     // Чекаємо лише durable local path: sync-journal + IndexedDB або аварійний
     // localStorage fallback. Google flush запускається recordDiff у фоні.
-    localSaved = await saveTickets(savedTicketRef?.id);
+    localSaved = await saveTickets(savedTicketRef?.id,delivery);
   }catch(e){
     console.error('Local ticket persistence failed');
   }
@@ -1466,6 +1486,11 @@ async function saveTicketFromForm(e){
   }
 
   // Clear both drafts after durable save, before waiting on the report queue.
+  if(delivery.bound&&formTouchedByUser&&draftSaveIntent===null){
+    saveDraftToLocalStorage();
+    showToast('Заявку записано. Нові правки залишилися у формі.');
+    return;
+  }
   const cleared=await clearDraft();
   if(cleared===false)showToast('Заявку записано, але чернетку не видалено. Не зберігайте її повторно.');
   if(typeof toolsClearCalculatorDraft==='function')toolsClearCalculatorDraft();
@@ -1483,7 +1508,9 @@ async function saveTicketFromForm(e){
     try{
       globalThis.MTDispatcherTelemetry?.record?.('ticket_saved',{module_present:!!globalThis.MTDispatcherReport});
       globalThis.MTDispatcherTelemetry?.record?.('enqueue_attempt',{module_present:!!globalThis.MTDispatcherReport,connected:false,verified:false});
-      if(!globalThis.MTDispatcherReport){
+      if(delivery.notice!==undefined){
+        if(delivery.notice)showToast('Заявка збережена локально. '+delivery.notice);
+      }else if(!globalThis.MTDispatcherReport){
         globalThis.MTDispatcherTelemetry?.record?.('enqueue_result',{code:'REPORT_MODULE_UNAVAILABLE',module_present:false});
       }else if(typeof globalThis.MTDispatcherReport.submit==='function'){
         const report=globalThis.MTDispatcherReport;
@@ -1508,7 +1535,7 @@ async function saveTicketFromForm(e){
     // restores the Таблиця Д channel and sends — no Settings visit required.
     try{const ensure=globalThis.MTDispatcherReport&&globalThis.MTDispatcherReport.ensureChannel;if(typeof ensure==='function'){const p=ensure();if(p&&typeof p.catch==='function')p.catch(()=>{});}}catch(_){/* auto-resume must never break a save */}
   }
-  if(savedTicketRef) backupTicketToTelegram(savedTicketRef); // NEW: фонова резервна копія тексту/фото в Telegram (не блокує збереження)
+  if(savedTicketRef) backupTicketToTelegram(savedTicketRef,{pendingOnly:savedTicketRef.tgBackupPending===true}); // NEW: фонова резервна копія тексту/фото в Telegram (не блокує збереження)
 
   currentTicketDate = calcState.date;
   resetCalcForm();

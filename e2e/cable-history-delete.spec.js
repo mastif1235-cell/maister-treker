@@ -94,3 +94,23 @@ test('closing during mixed deletion leaves the linked mark retryable with bill i
   const result=await fresh.evaluate(()=>({source:settings.cableMeterHistory.map(r=>r.id),ticket:tickets.find(t=>t.id==='crash-ticket')}));
   expect(result.source).toEqual(['crash-keep']);expect(result.ticket.cableMeasurements).toEqual([]);expect(result.ticket).toMatchObject(bill);
 });
+
+test('linked delete survives broken list render with one durable report',async({page,context,appEnv})=>{
+  await gotoApp(page,appEnv.url);await context.setOffline(true);
+  const fixture=await page.evaluate(async()=>{
+    const mk=(id,start,end,paid=0)=>({id,start,end,direction:'up',kind:'Оптика',billableMeters:paid,fiberCount:1,recordedAt:'2026-12-31T12:00:00Z'});
+    const linked=mk('linked',3120,3200,20),free=mk('free',5400,5510),keep=mk('keep',6000,6050);
+    settings.cableMeterHistory=[{...linked,billableMeters:0},free,keep];saveSettings();
+    const t={...calcState,id:'ticket-cable',type:'Ремонт',city:'Тест',street:'Тестова',house:'7',address:'Тестова 7',date:'31.12.2026',time:'13:52',payment:'Готівка',sum:200,content:'Тестова заявка',cables:[{id:'opt',label:'Оптика',meters:20,pricePerMeter:10}],cableMeasurements:[linked, mk('keep-linked',7000,7030)]};
+    tickets.push(t);if(!await saveTickets())throw Error('seed');
+    return {sum:t.sum,cables:t.cables,content:t.content};
+  });
+  await history(page);
+
+  await page.evaluate(()=>{window.notices=[];window.showToast=t=>notices.push(t);renderTicketsScreen=()=>{throw Error('synthetic render')};});
+  await select(page,'3120 → 3200');await confirm(page);
+  await expect.poll(()=>page.evaluate(()=>notices.join(' '))).toContain('Замірів видалено');
+  expect(await page.evaluate(()=>notices.join(' '))).not.toContain('Не вдалося зберегти');
+  await page.reload();await waitAppReady(page);
+  expect(await page.evaluate(()=>[tickets[0].cableMeasurements.length,JSON.parse(localStorage.mtDispatcherReportOutboxV1).operations.map(x=>x.id)])).toEqual([1,['ticket-cable']]);
+});

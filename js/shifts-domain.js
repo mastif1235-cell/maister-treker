@@ -105,15 +105,27 @@ function buildShiftMonthReport(){
 // 1-го числа нового місяця автоматично починається НОВЕ повідомлення. По
 // суті це живий бекап "Змін" прямо в переписці з ботом — на випадок втрати
 // телефону видно все за місяць одним поглядом, без імпорту файлів.
-function buildCurrentMonthShiftsTelegramText(){
-  const now = new Date();
+function buildCurrentMonthShiftsTelegramText(now=new Date()){
   const monthShifts = shifts.filter(s=>isSameMonth(s.date, now))
     .sort((a,b)=> parseDateStrict(a.date)-parseDateStrict(b.date)||String(a.id).localeCompare(String(b.id)));
   return formatShiftMonthText(monthShifts, now, MONTH_NAMES, `оновлено: ${formatDate(new Date())} ${formatTime(new Date())}`); // NEW: видно, що повідомлення живе й актуальне, а не застигле
 }
 let shiftsTelegramSyncBusy = false;
 let shiftsTelegramSyncQueued = false;
-async function syncShiftsMonthlyTelegramMessage(){
+// Only a job that never entered fetch may be retried automatically.
+async function mtResumeOfflineShifts(){
+  if(!navigator.onLine||globalThis.MTSingleWriterLock?.canWrite?.()===false)return;
+  const chat=(settings.tgMyChatId||'').trim();
+  if(!chat||!settings.tgBotToken)return;
+  try{
+    for(const k of Object.keys(localStorage)){
+      const match=/^mtShiftUnsent:(\d{4})-(\d{2}):(.+)$/.exec(k);
+      if(match&&match[3]===chat&&localStorage.getItem(k)==='1')
+        await syncShiftsMonthlyTelegramMessage(new Date(+match[1],+match[2]-1,1));
+    }
+  }catch{showToast('Не вдалося перевірити чергу змін Telegram.');}
+}
+async function syncShiftsMonthlyTelegramMessage(month=new Date()){
   const token = (settings.tgBotToken||'').trim();
   const chatId = (settings.tgMyChatId||'').trim();
   if(!token || !chatId) return; // не налаштовано — тихо виходимо, це не обов'язкова функція
@@ -124,17 +136,24 @@ async function syncShiftsMonthlyTelegramMessage(){
   // одного. Якщо синк уже йде, не запускаємо другий паралельно: позначаємо
   // один повтор після завершення поточного. Так останній текст включить усі
   // швидкі зміни, незалежно від фактичної затримки Telegram.
+  const monthKey=localMonthKey(month);
+  const unsent='mtShiftUnsent:'+monthKey+':'+chatId;
+  if(globalThis.navigator?.onLine===false){
+    try{localStorage.setItem(unsent,'1');}
+    catch{globalThis.showToast?.('Зміна збережена. Звіт Telegram надішліть вручну.');}
+    return;
+  }
   if(shiftsTelegramSyncBusy){
     shiftsTelegramSyncQueued = true;
     return;
   }
   shiftsTelegramSyncBusy = true;
   try{
-    const monthKey = localMonthKey(new Date());
-    const text = buildCurrentMonthShiftsTelegramText();
+    const text = buildCurrentMonthShiftsTelegramText(month);
     if(text.length>4096){globalThis.showToast?.('Звіт змін завеликий для Telegram. Скопіюйте повний текст.');return;}
     const key='mtShiftTelegram:'+monthKey+':'+chatId,store=globalThis.localStorage;
     const marker=store?.getItem(key)||settings.tgShiftIntent?.[key];
+    store?.removeItem(unsent);
     if(marker==='pending'){globalThis.showToast?.('Доставка змін невідома. Перевірте Telegram.');return;}
     const previous=Number(marker)||(settings.tgShiftsMsgMonth===monthKey&&(!settings.tgShiftsMsgChat||settings.tgShiftsMsgChat===chatId)?settings.tgShiftsMsgId:0);
     const mark=value=>{
@@ -156,7 +175,11 @@ async function syncShiftsMonthlyTelegramMessage(){
     mark('pending');
     const res=await send('sendMessage',{});
     const data=await res.json();
-    if(data.ok===false&&res.status<500){mark('');return;}
+    if(data.ok===false&&res.status<500){
+      mark('');
+      globalThis.showToast?.(res.status===429?'Telegram обмежив запити. Зміна збережена, надішліть звіт пізніше.':'Зміна збережена. Telegram відхилив звіт. Перевірте доступ бота до чату.');
+      return;
+    }
     const id=data.result?.message_id;
     if(!res.ok||data.ok!==true||!Number.isSafeInteger(id)||id<1||String(data.result?.chat?.id)!==chatId)throw Error('TELEGRAM_UNKNOWN');
     mark(String(id));
@@ -188,6 +211,13 @@ async function shareMonthShifts(){
 async function sendShiftsReportToTelegram(){
   const chatId = (settings.tgMyChatId||'').trim();
   if(!settings.tgBotToken || !chatId){ showToast('Спочатку заповніть токен і ваш особистий Chat ID в Налаштуваннях'); return; }
+  const key='mtShiftTelegram:'+localMonthKey(statsViewDate)+':'+chatId;
+  if(localStorage.getItem(key)==='pending'){
+    if(!await openConfirmModal({title:'Перевірили чат Telegram?',message:'Доставку не підтверджено. Повторіть лише якщо звіту в чаті немає.',confirmLabel:'Звіту немає, повторити',cancelLabel:'Не надсилати'}))return;
+    if(shiftsTelegramSyncBusy||localStorage.getItem(key)!=='pending'||chatId!==settings.tgMyChatId.trim())return;
+    localStorage.removeItem(key);
+    return syncShiftsMonthlyTelegramMessage(statsViewDate);
+  }
   const text = buildShiftMonthReport();
   showToast('Надсилаю звіт по змінах…');
   const res = await sendToTelegramChat(chatId, text, null, null);

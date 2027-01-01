@@ -54,9 +54,9 @@ function createStorageContext({dbPut,setItem,recordDiff}={}){
 
   const saveStart=editorSource.indexOf('async function saveTicketFromForm');
   const saveBody=editorSource.slice(saveStart);
-  const awaitPosition=saveBody.indexOf('localSaved = await saveTickets(savedTicketRef?.id)');
+  const awaitPosition=saveBody.indexOf('localSaved = await saveTickets(savedTicketRef?.id,delivery)');
   const successPosition=saveBody.indexOf('showToast(successMessage)');
-  const backupPosition=saveBody.indexOf('backupTicketToTelegram(savedTicketRef)');
+  const backupPosition=saveBody.indexOf('backupTicketToTelegram(savedTicketRef,{pendingOnly:savedTicketRef.tgBackupPending===true})');
   const clearDraftPosition=saveBody.indexOf('clearDraft()');
   assert.ok(awaitPosition>=0 && successPosition>awaitPosition && clearDraftPosition>successPosition,'success and draft clearing happen only after local durability');
   assert.ok(saveBody.indexOf('if(!localSaved)')<clearDraftPosition && saveBody.indexOf('return;',saveBody.indexOf('if(!localSaved)'))<clearDraftPosition,'failed local persistence keeps the draft and form open');

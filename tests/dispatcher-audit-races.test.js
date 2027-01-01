@@ -11,6 +11,26 @@ function harness(){
   return {ctx,config,calls,deps,timers,q:ctx.MTDispatcherReportClient.createOutbox(deps),raw:()=>JSON.parse(raw),seed:x=>raw=JSON.stringify(x)};
 }
 (async()=>{
+  {
+    const h=harness(),row=h.q.prepareUpsert('boundary');
+    assert.equal((await h.q.replayCommitted(row)).state,'queued');
+    const reload=()=>h.ctx.MTDispatcherReportClient.createOutbox(h.deps);
+    const q=reload();
+    assert.equal((await q.replayCommitted(row)).state,'known');
+    await q.flush({reason:'auto'});
+    assert.equal(h.calls.length,1);
+    const after=reload();
+    assert.equal((await after.replayCommitted(row)).state,'known');
+    assert.equal((await after.replayCommitted({...row,action:'delete'})).state,'failed');
+    await after.flush({reason:'auto'});
+    assert.equal(h.calls.length,1);
+    const edit=after.prepareUpsert(row.id);
+    assert(edit.version>row.version);
+    await after.replayCommitted(edit);
+    await after.replayCommitted(row);
+    assert.equal(h.raw().operations[0].version,edit.version);
+    console.log('PASS committed replay across queue, ACK, action conflict and newer edit');
+  }
   // Exercise the REAL signing adapter, not a replacement for its async path.
   for(const change of ['off','endpoint','secret','supersede','rapid-toggle']){
     const h=harness(),entered=deferred(),release=deferred();let posts=0;

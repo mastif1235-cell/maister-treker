@@ -322,16 +322,17 @@ if(typeof window!=='undefined'){
       const current=JSON.stringify(read.value||[]);
       if(current!==JSON.stringify(entry.after)){
         if(current!==JSON.stringify(entry.before))throw new Error('RECOVERY_CONFLICT');
-        if(!await ticketsDbPut(entry.after))throw new Error('RECOVERY_WRITE_FAILED');
+        if(!await ticketsDbPut(entry.after,entry.reports,entry.id))throw new Error('RECOVERY_WRITE_FAILED');
       }
-      if(typeof clearRecoveredDraft==='function')await clearRecoveredDraft(entry.id);
+      if(typeof clearRecoveredDraft==='function')await clearRecoveredDraft(entry.id,entry.after);
       // An already committed snapshot may have been delivered before the crash.
-      if(current!==JSON.stringify(entry.after)&&entry.reportId!=null){
+      if(!entry.reports?.length&&entry.reportId!=null){
         const ticket=entry.after.find(t=>String(t.id)===String(entry.reportId));
         try{
           const report=globalThis.MTDispatcherReport;
-          if(ticket&&report?.submit)reportNotice=report.queueNotice(await report.submit(ticket.id,'upsert'));
-          else if(!ticket||!report?.enqueueUpsert?.(ticket))reportNotice='Чергу Таблиці Д не підтверджено.';
+          if(ticket&&report?.ensureRestored)reportNotice=report.queueNotice(await report.ensureRestored(ticket.id));
+          else if(current!==JSON.stringify(entry.after)&&ticket&&report?.submit)reportNotice=report.queueNotice(await report.submit(ticket.id,'upsert'));
+          else if(current===JSON.stringify(entry.after)||!ticket||!report?.enqueueUpsert?.(ticket))reportNotice='Чергу Таблиці Д не підтверджено.';
         }catch(_error){reportNotice='Чергу Таблиці Д не підтверджено.';}
       }
     }else if(entry.kind==='restore'){

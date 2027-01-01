@@ -707,9 +707,11 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
         <div class="field cable-history-search"><label for="cableMeterHistoryQuery">Пошук адреси, дати, мітки або кабелю</label><input id="cableMeterHistoryQuery" type="search" autocomplete="off" placeholder="Наприклад, Центральна 83"></div>
         <div class="cable-meter-data-grid cable-history-filters"><div class="field"><label for="cableMeterHistorySort">Сортування</label><select id="cableMeterHistorySort"><option value="newest">Найновіші</option><option value="oldest">Найстаріші</option><option value="address">За адресою</option><option value="fibers">За волокнами</option><option value="meters">За метражем</option></select></div><div class="field"><label for="cableMeterHistoryFiberFilter">Волокон</label><select id="cableMeterHistoryFiberFilter"><option value="">Усі</option><option value="unknown">Не вказано</option></select></div></div>
         <div id="cableMeterHistoryCount" role="status"></div>
-        <div class="cable-history-actions"><button type="button" class="btn btn-sm" id="cableMeterHistoryAll">Вибрати всі знайдені</button><button type="button" class="btn btn-sm" id="cableMeterHistoryNone">Скинути</button></div>
-        <div class="cable-history-actions"><button type="button" class="btn btn-accent" id="cableMeterHistoryShare" disabled>Поділитися</button><button type="button" class="btn" id="cableMeterHistoryCopy" disabled>Копіювати</button></div>
-        <div class="cable-history-actions"><button type="button" class="btn" id="cableHistoryBind" disabled>Прив’язати до заявки</button><button type="button" class="btn btn-danger" id="cableHistoryDelete" disabled>Видалити</button></div>
+        <div class="cable-history-actions cable-history-main-actions">
+          <button type="button" class="btn" id="cableMeterHistoryAll">Вибрати всі знайдені</button><button type="button" class="btn" id="cableMeterHistoryNone">Скинути</button>
+          <button type="button" class="btn btn-accent" id="cableMeterHistoryShare" disabled>Поділитися</button><button type="button" class="btn" id="cableMeterHistoryCopy" disabled>Копіювати</button>
+          <button type="button" class="btn" id="cableHistoryBind" disabled>Прив’язати до заявки</button><button type="button" class="btn btn-danger" id="cableHistoryDelete" disabled>Видалити</button>
+        </div>
         <details class="hidden" id="cableMeterHistoryPreviewWrap"><summary>Попередній перегляд тексту</summary><textarea id="cableMeterHistoryPreview" readonly rows="4" aria-label="Текст вибраних замірів"></textarea></details>
       </section>
       <section class="cable-meter-block"><div id="cableMeterHistory"></div>
@@ -1071,7 +1073,8 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
         const changed=tickets.filter(t=>ticketIds.has(String(t.id)));
         const before=changed.map(t=>({t,rows:t.cableMeasurements}));
         for(const t of changed)t.cableMeasurements=t.cableMeasurements.filter(row=>!chosen.some(r=>r.linked&&JSON.parse(r.key)[1]===String(t.id)&&r.id===row?.id));
-        if(changed.length&&!await saveTickets()){
+        const delivery={ids:changed.map(t=>t.id)};
+        if(changed.length&&!await saveTickets(undefined,delivery)){
           // The ticket write may have made a journal entry. Restore the
           // original rows through the same durable path; do not claim success.
           before.forEach(({t,rows})=>{t.cableMeasurements=rows;});
@@ -1083,11 +1086,17 @@ function mtOpenCableMeter(fromEditor=false,pendingId=null,openHistory=false){
           }
           throw Error(rolledBack?'STORAGE':'ROLLBACK');
         }
+        // The deletion is committed. Independent failures cannot roll it back.
         if(changed.length){
-          renderTicketsScreen();
-          for(const t of changed)if(await recordDispatcherTicketChange(t,'upsert'))notice=' Зміну в Таблиці Д потрібно перевірити.';
+          if(delivery.notice!==undefined)notice=delivery.notice?' '+delivery.notice:'';
+          else for(const t of changed){
+            try{if(await recordDispatcherTicketChange(t,'upsert'))notice=' Перевірте Таблицю Д.';}
+            catch{notice=' Перевірте Таблицю Д.';}
+          }
+          try{renderTicketsScreen();}catch{notice+=' Оновіть список заявок.';}
         }
-        mtOpenCableMeter(false,null,true);showToast('Замірів видалено: '+chosen.length+'.'+notice);return;
+        try{mtOpenCableMeter(false,null,true);}catch{notice+=' Відкрийте історію знову.';}
+        showToast('Замірів видалено: '+chosen.length+'.'+notice);return;
       }catch(err){
         mtOpenCableMeter(false,null,true);
         showToast(err.message==='DRAFT'?blocked:err.message==='STALE'?'Дані змінилися. Оновіть історію.':err.message==='ROLLBACK'?'Запис не підтверджено. Не закривайте застосунок, перевірте історію.':'Не вдалося зберегти видалення. Перевірте історію й повторіть.');

@@ -94,22 +94,74 @@ function ticketsDbGet(){
   return ticketsDbRead().then((result)=> result && result.status==='ok' ? result.value : undefined);
 }
 let mtTicketWriteTail=Promise.resolve();
-function ticketsDbPut(value){
-  if(!globalThis.MTSubscriberVault)return mtTicketRawPut(value);
+function ticketsDbPut(value,reports,intentId){
+  if(!globalThis.MTSubscriberVault)return mtTicketRawPut(value,reports,intentId);
   const snapshot=structuredClone(value);
-  mtTicketWriteTail=mtTicketWriteTail.then(async()=>mtTicketRawPut(await MTSubscriberVault.seal(snapshot,'tickets'))).catch(()=>false);
+  mtTicketWriteTail=mtTicketWriteTail.then(async()=>mtTicketRawPut(await MTSubscriberVault.seal(snapshot,'tickets'),reports,intentId)).catch(()=>false);
   return mtTicketWriteTail;
 }
-function mtTicketRawPut(value){
+function mtTicketRawPut(value,reports,intentId){
   return new Promise((resolve)=>{
     if(!ticketsDb){ resolve(false); return; }
     try{
       if(globalThis.MTSingleWriterLock?.warn?.()===false){resolve(false);return;}
       const tx = ticketsDb.transaction(TICKETS_STORE, 'readwrite');
-      tx.objectStore(TICKETS_STORE).put(value, TICKETS_KEY);
+      const store=tx.objectStore(TICKETS_STORE);
+      store.put(value, TICKETS_KEY);
+      if(intentId)store.put(intentId,'__committedDraftV1');
+      // Same transaction as the ticket. No subscriber content in this record.
+      if(reports?.length)mtTicketReportMerge(store,reports,false);
       tx.oncomplete = ()=> resolve(true);
       tx.onabort = ()=> resolve(false);
       tx.onerror = ()=>{ console.error('IndexedDB заявок: помилка запису', tx.error); resolve(false); };
     }catch(e){ console.error(e); resolve(false); }
   });
+}
+
+async function mtLastCommittedDraft(){
+  try{
+    return await new Promise((resolve,reject)=>{
+      const req=ticketsDb.transaction(TICKETS_STORE).objectStore(TICKETS_STORE).get('__committedDraftV1');
+      req.onerror=()=>reject(req.error);req.onsuccess=()=>resolve(req.result);
+    });
+  }catch{return null;}
+}
+const MT_TICKET_REPORTS='__committedReportsV1';
+function mtTicketReportMerge(store,rows,remove){
+  const req=store.get(MT_TICKET_REPORTS);
+  req.onsuccess=()=>{
+    const map=new Map((req.result||[]).map(r=>[r.id,r]));
+    for(const row of rows){
+      const old=map.get(row.id);
+      if(remove){
+        if(old?.version===row.version&&old.action===row.action&&old.endpoint===row.endpoint)map.delete(row.id);
+      }else if(!old||old.version<=row.version)map.set(row.id,row);
+    }
+    if(map.size)store.put([...map.values()],MT_TICKET_REPORTS);
+    else store.delete(MT_TICKET_REPORTS);
+  };
+}
+async function mtDeliverCommittedReports(rows,remove=true){
+  if(!ticketsDb||globalThis.MTSingleWriterLock?.canWrite?.()===false)return '';
+  const report=globalThis.MTDispatcherReport;
+  const warning='Локально збережено. Перевірте чергу Таблиці Д.';
+  try{
+    if(!rows)rows=await new Promise((resolve,reject)=>{
+      const req=ticketsDb.transaction(TICKETS_STORE).objectStore(TICKETS_STORE).get(MT_TICKET_REPORTS);
+      req.onerror=()=>reject(req.error);req.onsuccess=()=>resolve(req.result||[]);
+    });
+    const done=[];let notice='';
+    for(const row of rows){
+      if(!tickets.some(t=>String(t.id)===row.id))continue;
+      const result=await report.replayCommitted(row);
+      if(result.state!=='failed')done.push(row);
+      notice=report.queueNotice(result)||notice;
+    }
+    if(remove&&done.length)await new Promise((resolve,reject)=>{
+      const tx=ticketsDb.transaction(TICKETS_STORE,'readwrite');
+      mtTicketReportMerge(tx.objectStore(TICKETS_STORE),done,true);
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+    });
+    return notice;
+  }catch{return warning;}
 }

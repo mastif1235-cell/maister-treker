@@ -9,10 +9,10 @@
 // NEW: показується в Налаштуваннях — щоб одразу бачити, чи підвантажилась
 // свіжа версія після деплою, чи браузер ще показує старий кеш. Піднімати
 // разом із CACHE_NAME у sw.js при кожному суттєвому оновленні.
-const APP_VERSION = 'v92.78 · 2027-01-01';
+const APP_VERSION = 'v92.79 · 2027-01-01';
 // Runtime revision of the app shell, checked with module/SW revisions by the
 // mixed-runtime guard (js/runtime-guard.js). Bump together with sw.js CACHE_NAME.
-globalThis.MTAppRuntimeRevision = 'runtime-9302';
+globalThis.MTAppRuntimeRevision = 'runtime-9305';
 let settings = loadSettings();
 if(ensureCatalogTags()) saveSettings(); // NEW: додає теги для всіх матеріалів/робіт з переліку, якщо їх ще нема
 // NEW: раніше тут одразу синхронно читалось з localStorage — тепер справжні
@@ -424,6 +424,10 @@ async function init(){
   // after loadTicketsFromIdb() resolves. Until this flag is set an empty
   // `tickets` array must never be read as "ticket is missing" (v91.88 wipe race).
   window.__mtTicketsStoreReady = true;
+  if(fullTicketsRead&&typeof mtDeliverCommittedReports==='function'){
+    const notice=await mtDeliverCommittedReports();
+    if(notice)showToast(notice);
+  }
   syncTicketsSnapshot = JSON.parse(JSON.stringify(tickets));
   syncShiftsSnapshot = JSON.parse(JSON.stringify(shifts));
   if(typeof mtRequestPersistentStorage==='function') mtRequestPersistentStorage(); // фон запит persist(): захист від витіснення сховища ОС
@@ -501,6 +505,12 @@ async function init(){
   bindDraftAutosave();
   setInterval(saveDraftToLocalStorage, 30000);
 
+  if(fullTicketsRead&&MTSingleWriterLock.canWrite()&&navigator.onLine&&typeof retryPendingTelegramBackups==='function')
+    void retryPendingTelegramBackups().catch(()=>{});
+  if(typeof mtResumeOfflineShifts==='function'){
+    window.addEventListener('online',mtResumeOfflineShifts);
+    void mtResumeOfflineShifts();
+  }
   maybeShowMonthlyCleanupReminder(); // NEW: 1-го числа кожного місяця — нагадування почистити файли бекапів
   maybeSendMonthlyTelegramReport(); // NEW: перший доступний запуск місяця, без повтору після невідомої відповіді
 

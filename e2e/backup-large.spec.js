@@ -24,7 +24,7 @@ test('v2 offline export, isolation and verification',async({page,context,browser
     toolsRestoreData({networkPoints:[{id:'backup-demo-point',type:'Інше',name:'Тестова точка',lat:1.125,lng:2.25,photoKeys:['idb:backup-b']}]});
     tickets=[t];shifts=[shift];
     if(!await saveTicketsLocalOnly()||!await saveShiftsLocalOnly())throw Error('record fixture');
-    settings.hourlyRate=154;settings.tgBotToken='synthetic-system-secret';saveSettings();
+    settings.tgShiftsMsgChat='synthetic-chat-binding';settings.hourlyRate=154;settings.tgBotToken='synthetic-system-secret';saveSettings();
     const queued=syncEngine.core.enqueue(syncEngine.state,{entity:'ticket',id:t.id,payload:{content:'pending synthetic change'}},()=>crypto.randomUUID());
     await syncEngine.replaceState(queued,syncEngine.state);
     await MTDispatcherReport.submit(t.id,'upsert');
@@ -46,6 +46,7 @@ test('v2 offline export, isolation and verification',async({page,context,browser
   const file={name:'archive.mtbackup',mimeType:'application/octet-stream',buffer:encrypted};
   const B=require('../js/backup-blocks');
   const data=await B.read(new Blob([encrypted]),pw,()=>true);
+  expect(JSON.stringify(data)).not.toContain('synthetic-chat-binding');
   expect(JSON.stringify(data)).not.toContain('synthetic-system-secret');
   expect(data.extras.deletedTickets[0].id).toBe('trash');
   expect(data.extras.naryadQueue[0].id).toBe('job');

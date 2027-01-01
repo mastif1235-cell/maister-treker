@@ -1,11 +1,13 @@
 'use strict';
+const target=require('../scripts/verified-runtime.cjs');
 const {test,expect,gotoApp,waitAppReady,waitServiceWorkerCacheReady}=require('./app-test');
 const {startStaticServer}=require('./helpers/env');
 const https=require('node:https'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
 test.use({ignoreHTTPSErrors:true,launchOptions:{args:['--ignore-certificate-errors','--disable-background-networking']}});
-test.skip(!process.env.MT_9300,'Set MT_9300 to the clean production v92.77 checkout');
-test('9300 to 9302: preserved Vosk, pending mark and linked cable deletion through offline restart',async({context})=>{
- const old=await startStaticServer(process.env.MT_9300),next=await startStaticServer(path.resolve(__dirname,'..'));
+for(const source of ['9300','9302']){
+test(source+' to candidate: preserved Vosk, pending mark and linked cable deletion through offline restart',async({context})=>{
+ test.skip(!process.env['MT_'+source],'Set MT_'+source);
+ const old=await startStaticServer(process.env['MT_'+source]),next=await startStaticServer(path.resolve(__dirname,'..'));
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mt-pending-cable-tls-')),key=path.join(tmp,'key.pem'),cert=path.join(tmp,'cert.pem');
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
  let current=old.url,offline=false;
@@ -21,7 +23,7 @@ test('9300 to 9302: preserved Vosk, pending mark and linked cable deletion throu
   const origin='https://127.0.0.1:'+server.address().port,url=origin+'/mt';
   const observer=await context.newPage();await observer.goto(origin+'/observer');
   const p=await context.newPage();await gotoApp(p,url);await waitServiceWorkerCacheReady(p);
-  expect(await p.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9300');
+  expect(await p.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-'+source);
   expect(await p.evaluate(()=>MTLocalSpeech.install('ru-RU'))).toBe(true);
   const before=await p.evaluate(()=>{
    settings.cableMeterHistory=[{id:'free-a',start:3120,end:3040,direction:'down',kind:'Оптика',fiberCount:1,billableMeters:0,recordedAt:'2026-12-29T11:25:00Z'},{id:'free-b',start:540,end:350,direction:'down',kind:'Оптика',fiberCount:2,billableMeters:0,recordedAt:'2026-12-24T21:44:00Z'}];saveSettings();
@@ -34,10 +36,10 @@ test('9300 to 9302: preserved Vosk, pending mark and linked cable deletion throu
   current=next.url;await p.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
   await expect.poll(()=>p.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting),{timeout:30000}).toBe(true);
   await p.goto('about:blank');
-  await expect.poll(()=>observer.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration('/mt/');const keys=await caches.keys();return [r?.active?.state,r?.waiting?.state||'-',keys.includes('maister-treker-v9128-runtime-9302'),keys.includes('maister-treker-v9128-runtime-9300'),keys.includes('mt-offline-voice-v1')]}),{timeout:45000}).toEqual(['activated','-',true,false,true]);
+  await expect.poll(()=>observer.evaluate(async({target,source})=>{const r=await navigator.serviceWorker.getRegistration('/mt/');const keys=await caches.keys();return [r?.active?.state,r?.waiting?.state||'-',keys.includes(target.cacheName),keys.includes('maister-treker-v9128-runtime-'+source),keys.includes('mt-offline-voice-v1')]},{target,source:source}),{timeout:45000}).toEqual(['activated','-',true,false,true]);
   offline=true;await context.setOffline(true);
   const fresh=await context.newPage();await fresh.goto(url+'/index.html');await waitAppReady(fresh);
-  expect(await fresh.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9302');
+  expect(await fresh.evaluate(()=>MTAppRuntimeRevision)).toBe(target.runtime);
   expect(await fresh.evaluate(()=>MTLocalSpeech.available('ru-RU'))).toBe('available');
   expect(await fresh.evaluate(()=>MTTinySpeech.available())).toBe('downloadable');
   expect(await fresh.evaluate(()=>settings.cableMeterPendingHistory)).toEqual([]);
@@ -62,3 +64,4 @@ test('9300 to 9302: preserved Vosk, pending mark and linked cable deletion throu
 
  }finally{server.closeAllConnections();await new Promise(res=>server.close(res));await old.close();await next.close();fs.rmSync(tmp,{recursive:true,force:true});}
 });
+}

@@ -1,6 +1,7 @@
 /* Optional, verified TinyASR pack. Only the cable meter opts in. No audio leaves the device. */
 (function(root){
 'use strict';
+const spaceHint='Бракує місця для голосового пакета. Звільніть місце на пристрої та повторіть завантаження.';
 const ASSETS=[{"path":"voice-engine/tiny-v1/worker.js","size":2193,"sha256":"ab87b509c3292065a5025cfafbd8a30565c3f4dcd753d3336db1909b9c3f1365"},{"path":"voice-packs/tiny-v1/tinyasr.wasm","size":885977,"sha256":"feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7"},{"path":"voice-packs/tiny-v1/model-00.part","size":4194304,"sha256":"17868f3f68a3f1474ac953bebf8dce45a32bd10f70a44a21bc25d76f2baba2a7"},{"path":"voice-packs/tiny-v1/model-01.part","size":4194304,"sha256":"72ce595f40173d5de47acd371fb2124153b29588482b3b7837ab951c77138251"},{"path":"voice-packs/tiny-v1/model-02.part","size":4194304,"sha256":"c7eb804c884117ede5639603716f8fac44a6962a55c3823f0ea421c66464ea55"},{"path":"voice-packs/tiny-v1/model-03.part","size":4194304,"sha256":"63b655324ea6de811982ac449f67808182b95fe1d98ba56a4ed6a929e9293424"},{"path":"voice-packs/tiny-v1/model-04.part","size":4194304,"sha256":"03c83a963c6bf10c023b3282674fca3d610fbfc171c9fdb50bff6583b73b0a48"},{"path":"voice-packs/tiny-v1/model-05.part","size":4194304,"sha256":"2044f73ab7e6ec1011f742363d250f9e5b9e898aef086bfa090660766c525532"},{"path":"voice-packs/tiny-v1/model-06.part","size":4194304,"sha256":"0f5dafcb56eca015202b57030eb0b94934532856f1db4f1691260ec93a5f72c2"},{"path":"voice-packs/tiny-v1/model-07.part","size":4040807,"sha256":"8acd952ed2ef82b08c964436db6acd6e89d94735ac65baff645ad655735f595f"},{"path":"voice-packs/tiny-v1/silero-vad.gz","size":1936861,"sha256":"4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}];
 const CACHE='mt-tiny-voice-v1',BASE=new URL('./',location.href);
 const absolute=p=>new URL(p,BASE).href,marker=absolute('voice-packs/tiny-v1/ready');
@@ -23,13 +24,18 @@ async function install(progress=()=>{}){
  if(!supported()||operation||active||navigator.onLine===false)return false;
  const ctrl=new AbortController();operation=ctrl;unload();let c;
  try{
-  c=await caches.open(CACHE);await c.delete(marker);let done=0;
+  c=await caches.open(CACHE);let done=0;
   const estimate=await navigator.storage?.estimate?.().catch(()=>null);let missing=0;
   for(const a of ASSETS)if(!await c.match(absolute(a.path)))missing+=a.size;
-  if(estimate?.quota&&estimate.quota-(estimate.usage||0)<missing+4*1024*1024)throw Error('Бракує місця');
+  const lowSpace=estimate?.quota!=null&&estimate.quota-(estimate.usage||0)<missing+4*1024*1024;
+  let ready=!!await c.match(marker);
+  if(lowSpace&&!ready)throw Error(spaceHint);
   for(const a of ASSETS){
    if(ctrl.signal.aborted)throw Error('Скасовано');
    if(!await verified(c,a)){
+    // Revoke stale readiness before any failure or interruption of repair.
+    if(ready){await c.delete(marker);ready=false;}
+    if(lowSpace)throw Error(spaceHint);
     const r=await fetch(absolute(a.path)+'?mt-voice-download=1',{cache:'no-store',signal:ctrl.signal,redirect:'error'});
     if(!r.ok)throw Error('Не вдалося завантажити частину ('+r.status+')');
     const b=await r.arrayBuffer();if(b.byteLength!==a.size)throw Error('Невірний розмір пакета');
@@ -42,8 +48,9 @@ async function install(progress=()=>{}){
    done+=a.size;progress(done,bytes());
   }
   if(ctrl.signal.aborted)throw Error('Скасовано');
-  await c.put(marker,new Response('verified-tiny-v1'));try{await navigator.storage?.persist?.();}catch{}return true;
- }catch(e){if(c)await c.delete(marker).catch(()=>{});progress(0,0,String(e?.message||'Не вдалося завантажити'));return false;}
+  if(!ready)await c.put(marker,new Response('verified-tiny-v1'));
+  try{await navigator.storage?.persist?.();}catch{}return true;
+ }catch(e){progress(0,0,e?.name==='QuotaExceededError'?spaceHint:String(e?.message||'Не вдалося завантажити'));return false;}
  finally{if(operation===ctrl)operation=null;}
 }
 function unload(){
@@ -149,7 +156,7 @@ class Recognition{
  abort(){if(this.live){if(this.status!=='listening')unload();this.finish();}}
  finish(){
   if(!this.live)return;this.live=false;this.status='idle';this.closeAudio();this.chunks=[];
-  if(active===this){active=null;clearTimeout(eviction);eviction=setTimeout(()=>{if(!active)unload();},30000);}
+  if(active===this){active=null;clearTimeout(eviction);eviction=setTimeout(()=>{if(!active)unload();},90000);}
   this.emit('end');
  }
 }

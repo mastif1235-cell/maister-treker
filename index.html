@@ -646,7 +646,7 @@
           <div class="field"><label for="dispatcherHmacSecret">HMAC-ключ прямого каналу (dispatcher secret)</label><input type="password" id="dispatcherHmacSecret" autocomplete="new-password" placeholder="Окремий секрет, мінімум 32 символи"></div>
           <label><input type="checkbox" id="dispatcherReportEnabled"> Автоматично відправляти наряди після локального збереження</label>
           <p>Прямий підписаний канал (як у старої синхронізації): заявки йдуть автоматично без Google-підключення. Секрет окремий від legacy HMAC. Не замінює стару синхронізацію.</p>
-          <div class="btn-row" style="flex-wrap:wrap;">
+          <div class="mt-action-grid mt-sync-actions">
             <button type="button" class="btn" data-dispatcher-action="save">Зберегти</button>
             <button type="button" class="btn" data-dispatcher-action="authorize">Google-підключення лише для діагностики</button>
             <button type="button" class="btn" data-dispatcher-action="check">Перевірити підключення</button>
@@ -675,10 +675,10 @@
           <input type="password" id="syncHmacSecretInput" autocomplete="new-password" placeholder="HMAC-ключ, мінімум 32 символи">
         </div>
         <div style="font-size:11px; color:var(--text-faint); margin:-4px 0 10px;">Ключ не додається до URL або body: ним локально підписується HMAC-SHA256 envelope. У GAS має бути встановлена та сама Script Property <code>MT_SYNC_HMAC_SECRET</code>.</div>
-        <div class="row wrap">
+        <div class="mt-action-grid mt-sync-actions">
           <button class="btn" id="loadCloudBtn" hidden>☁️ Завантажити з хмари</button>
           <button class="btn" id="sendAllBtn">⬆️ Надіслати зміни до хмари</button>
-          <button class="btn btn-accent btn-block" id="restoreCloudBtn" style="margin-top:8px;">Відновити заявки</button>
+          <button class="btn btn-accent btn-block" id="restoreCloudBtn">Відновити заявки</button>
         </div>
         <p id="syncLastConfirmation" style="font-size:12px; color:var(--text-dim);"></p>
         <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
@@ -805,16 +805,16 @@
           <label>Legacy URL Apps Script для змін (не використовується)</label>
           <input type="text" id="shiftsScriptUrlInput" disabled>
         </div></details>
-        <div class="row wrap">
+        <div class="mt-action-grid mt-sync-actions">
           <button class="btn" id="loadShiftsCloudBtn" hidden>☁️ Завантажити зміни з хмари</button>
           <button class="btn" id="sendShiftsAllBtn">⬆️ Надіслати всі зміни</button>
-          <button class="btn btn-accent btn-block" id="restoreShiftsCloudBtn" style="margin-top:8px;">Відновити зміни</button>
+          <button class="btn btn-accent btn-block" id="restoreShiftsCloudBtn">Відновити зміни</button>
         </div>
         </div>
       </details>
 
-      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="1"><summary>📦 Експорт та імпорт <span class="acc-chevron">▾</span></summary><div class="mt-action-grid"><button class="btn btn-block" id="exportBtn" style="margin-bottom:10px;">📦 Експорт для NotebookLM</button><button class="btn btn-block" id="importBtn" style="margin-bottom:10px;">📥 Масовий імпорт заявок</button></div></details>
-      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="2"><summary>🛠️ Обслуговування бази <span class="acc-chevron">▾</span></summary><div class="mt-action-grid"><button class="btn btn-block" id="repairTicketsBtn" style="margin-bottom:10px;">🩹 Полагодити зіпсовані записи</button><button class="btn btn-block" id="dedupTicketsBtn" style="margin-bottom:10px;">🧹 Видалити дублікати заявок</button></div><details class="mt-settings-danger"><summary>Небезпечні дії</summary><button class="btn btn-danger btn-block" id="clearAllBtn">🗑️ Очистити всю базу</button></details></details>
+      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="1"><summary>📦 Експорт та імпорт <span class="acc-chevron">▾</span></summary><div class="mt-action-grid"><button class="btn btn-block" id="exportBtn">📦 Експорт для NotebookLM</button><button class="btn btn-block" id="importBtn">📥 Масовий імпорт заявок</button></div></details>
+      <details class="card acc-card" data-settings-section="maintenance" data-settings-order="2"><summary>🛠️ Обслуговування бази <span class="acc-chevron">▾</span></summary><div class="mt-action-grid"><button class="btn btn-block" id="repairTicketsBtn">🩹 Полагодити зіпсовані записи</button><button class="btn btn-block" id="dedupTicketsBtn">🧹 Видалити дублікати заявок</button></div><details class="mt-settings-danger"><summary>Небезпечні дії</summary><button class="btn btn-danger btn-block" id="clearAllBtn">🗑️ Очистити всю базу</button></details></details>
       <details class="card acc-card" data-settings-section="maintenance" data-settings-order="0">
         <summary>🗑️ Кошик (останні видалені) <span class="acc-chevron">▾</span></summary>
         <div style="margin-top:10px;">
@@ -955,25 +955,25 @@
 <script src="js/early-biometric.js" integrity="sha256-T7C8kcBCSu4lTgcnZbCOcfiCIuL1tyvabbOd1Ga43+A="></script>
 <script src="js/dispatcher-telemetry.js" integrity="sha256-YC0q4gU/Fp6PGSpMuulXUGT0Fi82tIichldRls6L/mY="></script>
 <script src="js/dispatcher-report-core.js" integrity="sha256-jTXaLdiU1VJYl+TTbGYVJLkNKgWD34SbkanFR87xlvI="></script>
-<script src="js/dispatcher-report-client.js" integrity="sha256-27PE+TQ8T0mGJh6Tos4aWen28uVPsIRwSE+wWd57zQg="></script>
-<script src="js/boot-111c4ca61e5b4808.js" integrity="sha256-ERxMph5bSAgPI1BsgRRGU+lZm5j2imsroNJs4ptmFI4="></script>
-<script src="js/boot-454aeffcb28e1aba.js" integrity="sha256-RUrv/LKOGro15npiiikua0MyhN7dmt3c8rnLTiMGTMw="></script>
-<script src="js/tickets-render.js" integrity="sha256-TKFOzMUwVSRInGSrrxqpWZHkzv8lmllBwUPiJcMYu3w="></script>
-<script src="js/tickets-compact-view.js" integrity="sha256-Ezrxsc35Lh77rMiTndFDeal1CzZ+qe0totJPkKYWyAk="></script>
-<script src="js/boot-00eb82725a04f1f9.js" integrity="sha256-AOuCcloE8fnIocfThthDqN7gHC+Vi9CdA4PNZ/fte9w="></script>
+<script src="js/dispatcher-report-client.js" integrity="sha256-qDhaSBOQU1chyxcBGYtmKgk6d40giHW+o8qeZKcVpA4="></script>
+<script src="js/boot-4141c7c9588278a5.js" integrity="sha256-QUHHyViCeKUTFispd7yaZSj+//VRkLKGm1fbamN0xhs="></script>
+<script src="js/boot-14532adaa9e6a1bb.js" integrity="sha256-FFMq2qnmobsyGtv9dnZzmjBzOff8ZTHfbKZ64jsOOEI="></script>
+<script src="js/tickets-render.js" integrity="sha256-KlPuNbi4K5KPp8D4ufoEgcCIlw3PXibRQ82iA8LTf40="></script>
+<script src="js/tickets-compact-view.js" integrity="sha256-4o6pfGdSTDC3j+rUYZmAhVNWjkJGeKkB8jDO/9PoHhg="></script>
+<script src="js/boot-dafb721c19802167.js" integrity="sha256-2vtyHBmAIWdFL9XZMtJOq/EEjiPnLFiNYDek3bZpV/A="></script>
 <script src="js/app-lock-core.js" integrity="sha256-BBArH1JddPQigLldZopqH/GVggEEZsN+duF1ceqNvuM="></script>
 <script src="js/single-writer-lock.js" integrity="sha256-QvAU/x9GIYYZv3cgxX8qRl5zQKMN/Zd8ojulncaluIA="></script>
-<script src="app.js" integrity="sha256-74WXJ/aDCMzOh+mAn72NuS3NObDFNbIBZzoNs6qIBhs="></script>
-<script src="js/runtime-guard.js" integrity="sha256-CmmW2fKWDiluBGcRyTvf0rC7lSkFcydOoxkbCzlTTYI="></script>
+<script src="app.js" integrity="sha256-qmi7tTD27kbn2Nes12+yOpxxfo1wXgFqO0LOdzsFEEw="></script>
+<script src="js/runtime-guard.js" integrity="sha256-/Ymz+H6lD/9DmQNmc6r657CJUbFh4n5gNRahoEhh5cw="></script>
 <script src="js/ui-orchestration.js" integrity="sha256-nr4p6LSSGegCZr4vyFYfkrt6i/nr49F23/9/+q+khoA="></script>
 <script src="js/storage-orchestration.js" integrity="sha256-jAEM58KzFtymXBRgWBM46boyjxBOHkKHqVDCORY4bIk="></script>
 <script src="js/boot-dece7a3ec77bea0c.js" integrity="sha256-3s56Psd76gydWUwc1N88ZwjCEkmAUqmTYBLpzNI8GgY="></script>
 <script src="js/share-domain.js" integrity="sha256-ueiTWt8h23K8Mz+4vnhhmtHNBbIhF/03wlwi/Qdkk0c="></script>
-<script src="js/boot-88ef4bed8ab61a9f.js" integrity="sha256-iO9L7Yq2Gp8FFyaLa2p0Qo5SNv2Iw2fNu7xWoM7IdJQ="></script>
+<script src="js/boot-fa6a3ffff88a7bfd.js" integrity="sha256-+mo///iKe/216Atkrfpexe4EoCET2Qhe61ow1Oo0OG8="></script>
 <script src="js/ticket-address-domain.js" integrity="sha256-nTsDLoWkvqifOGEHptSwf76rKt2jAr1rqX9hmpaGAjk="></script>
 <script src="js/ticket-profile-editor.js" integrity="sha256-VEYAJHhLbCt7nUCJBbw53wUOnJg9lvqOUFu5kakNXSc="></script>
-<script src="js/boot-340de6a5ad92eebb.js" integrity="sha256-NA3mpa2S7rs5w6XO3JhjwIWDpkeC3e6DUkMZ3kM6gHg="></script>
-<script src="js/security-hardening.js" integrity="sha256-Z0F5fsJsHWd0w/uiiLHbRpNDPUeZI33Ug2cfrI1hCyg="></script>
+<script src="js/boot-f115cfd61fecc93f.js" integrity="sha256-8RXP1h/syT8v7YX70EH0xQEMeE9rUL8iD6MrlJhG/Bg="></script>
+<script src="js/security-hardening.js" integrity="sha256-SAsA9DxGKZztzsjjyduJykbH5/nvkrtP1AnhrSMDUfk="></script>
 <script src="js/security-lock.js" integrity="sha256-T49jFhDFtXedmPGEaDu5Nd0HF513yNPXH/zRs9hwwEw="></script>
 <script src="js/security-qr.js" integrity="sha256-q8IEVeS3mAVCXOGE2Vt03JsdcvHaE8XM6xgR+nq0Glo="></script>
 <script src="js/security-telegram.js" integrity="sha256-xr1PuhBMmqqUfW2CHuPPDYWnTluOCpQRhbBxNuPXGug="></script>
@@ -982,7 +982,7 @@
 <script src="js/security-dom-final-v65-18.js" integrity="sha256-eyTgNMUcFrM7385ajzxstP83cLTUNshp+AV3O6sdRiA="></script>
 <script src="js/offline-map-sha256.js" integrity="sha256-/9KAW3T2BaL05hSRLh2Q3uav8+mFuypMFKcuqbgsAC0="></script>
 <script src="js/backup-blocks.js" integrity="sha256-aydvgm7+Lg5u3pXiNyRHq1gqK94ZEQrUXWYFSfn7BlY="></script>
-<script src="js/backup-system.js" integrity="sha256-YaM62nu39BppiFF8KXBOQI5EX5IySxoUCK/17NpG4sA="></script>
+<script src="js/backup-system.js" integrity="sha256-Ge6v3i+2PimYBOdjuWJEtJ0vE9GIygiHq0ccjK9aUYg="></script>
 <script src="js/monthly-drive-backup.js" integrity="sha256-V5GWfw7iAVlyKKkBn8BhYxHppa82D1/6vJNy9aRsBxE="></script>
 <script src="js/restore-from-sheets.js" integrity="sha256-+Ud53T2ii5fnYLSGqBM31cSKn0XZ+GHvqvQ8zms9uE0="></script>
 <script src="js/security-audit-fixes-v65-18-9.js" integrity="sha256-Hb/mhjYxOIjU5wPr3zd7QKSNOxERjIaahWpERMM4wwE="></script>

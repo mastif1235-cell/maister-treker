@@ -285,6 +285,36 @@
         (op?op.action==='upsert':ack&&ack.action!=='delete'))return {state:'known'};
       return submit(id,'upsert');
     }
+    // Reserve one version for both the local commit and its crash replay.
+    let reserved=0;
+    function prepareUpsert(key){
+      const id=String(key);
+      reserved=Math.max(reserved+1,nextVersion(id));
+      return {id,action:'upsert',version:reserved,endpoint:currentEndpoint()};
+    }
+    function replayCommitted(row){
+      return journalWork(async()=>{
+        const {id,action,version,endpoint:url}=row;
+        if(!await readIntents()||url&&url!==currentEndpoint())return {state:'failed',code:'REPORT_INTENT_READ_PENDING'};
+        const prior=[...state.operations,...state.receipts].find(o=>o.id===id);
+        if(prior&&state.endpoint!==currentEndpoint()&&state.endpoint)return {state:'failed',code:'GOOGLE_CONNECTION_REQUIRED'};
+        if(prior&&prior.version>=version&&durable){
+          if(prior.version===version&&(prior.action||'upsert')!==action)return {state:'failed',code:'REPORT_ACTION_CONFLICT'};
+          return {state:'known'};
+        }
+        const pending=deferred.get(id);
+        if(pending&&pending.version===version&&pending.action!==action)return {state:'failed',code:'REPORT_ACTION_CONFLICT'};
+        if(pending&&pending.version>version)return {state:'superseded'};
+        if(enqueue(id,action,version)){
+          await finishIntent(row);
+          return {state:'queued'};
+        }
+        const code=state.lastError;
+        const saved=await deps.intentStorage?.change(metadata(row),false);
+        deferred.set(id,{...row,saved:!!saved});
+        return {state:saved?'deferred':'failed',code};
+      });
+    }
     function submit(id,action){
       id=String(id);
       const intent={id,action,version:nextVersion(id),endpoint:currentEndpoint(),saved:false};
@@ -317,8 +347,9 @@
           if(latestSubmission.has(intent.id)||id!==undefined&&intent.id!==String(id))continue;
           const url=currentEndpoint();
           if(url===null || intent.endpoint && intent.endpoint!==url)continue;
-          const known=state.endpoint===url && [...state.operations,...state.receipts].some(o=>o.id===intent.id&&o.version>=intent.version);
+          const known=state.endpoint===url && [...state.operations,...state.receipts].some(o=>o.id===intent.id&&(o.version>intent.version||o.version===intent.version&&(o.action||'upsert')===intent.action));
           if(known){await finishIntent(intent);continue;}
+          if([...state.operations,...state.receipts].some(o=>o.id===intent.id&&o.version===intent.version))continue;
           // An absent upsert or a delete with a live ticket requires a new
           // explicit local action. Never turn a lookup miss into a tombstone.
           if(Boolean(deps.ticket(intent.id))!==(intent.action==='upsert'))continue;
@@ -522,7 +553,7 @@
       }
       return [...rows.values()];
     }
-    return Object.freeze({pendingForBackup,hasRestoreConflict,submit,ensureRestored,recoverIntents,enqueueUpsert:t=>enqueue(t.id,'upsert'),enqueueDelete:id=>enqueue(id,'delete'),flush,fullSync,syncAll,confirmArchive,archiveDiagnostics,retry,status,delivery,connectionReady,reconfigure,reconcile,reconcileStored,correctHistoricalOnu});
+    return Object.freeze({pendingForBackup,hasRestoreConflict,submit,prepareUpsert,replayCommitted,ensureRestored,recoverIntents,enqueueUpsert:t=>enqueue(t.id,'upsert'),enqueueDelete:id=>enqueue(id,'delete'),flush,fullSync,syncAll,confirmArchive,archiveDiagnostics,retry,status,delivery,connectionReady,reconfigure,reconcile,reconcileStored,correctHistoricalOnu});
   }
   // v91.95 direct transport (the normal send path): the request is wrapped in
   // the SAME signed MT-SYNC-HMAC-V3 envelope the legacy ticket/shift sync uses
@@ -684,7 +715,7 @@
     }
     return {send,close,authorize:async value=>{await connect(value,true);await verify();},resume,onReady:fn=>{readyHandler=fn;},onLateResult:fn=>{lateHandler=fn;},diagnostics:()=>({connected:connected&&verified,peer_present:!!peer,status_ack:lastStatusAck,reason:lastReason,pending_rpc:pending.size,timed_out_rpc:timedOut.size})};
   }
-  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9302',createOutbox,createDirectSend,endpoint});
+  root.MTDispatcherReportClient=Object.freeze({runtimeRevision:'runtime-9305',createOutbox,createDirectSend,endpoint});
   if(typeof document==='undefined')return;
   // Keep the transport on its last confirmed configuration while the vault commits.
   let confirmedDuringSave=null;
@@ -741,7 +772,7 @@
       endpoint_configured:!!c.dispatcherReportEndpoint,
       transport:directMode()?'direct-hmac':'google-bridge',
       connection:{connected:directMode()?true:!!b.connected,verified:directMode()?true:!!b.verified,reason:directMode()?'':(b.reason||'')},
-      queue:{pending:x.pending,failed:x.failed,unresolved:x.unresolved,last_error:x.lastError||''},
+      queue:{waiting_view:x.waitingView,legacy_view:x.legacyView,pending:x.pending,failed:x.failed,unresolved:x.unresolved,last_error:x.lastError||''},
       telemetry:(root.MTDispatcherTelemetry?.dump?.()||[]).slice(-20)
     };
     if(navigator.serviceWorker?.controller){

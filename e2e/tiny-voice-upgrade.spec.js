@@ -1,10 +1,11 @@
 'use strict';
+const target=require('../scripts/verified-runtime.cjs');
 const {test,expect,gotoApp,waitAppReady,waitServiceWorkerCacheReady}=require('./app-test');
 const {startStaticServer}=require('./helpers/env');
 const https=require('node:https'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
 test.use({ignoreHTTPSErrors:true,launchOptions:{args:['--ignore-certificate-errors','--disable-background-networking']}});
 test.skip(!process.env.MT_9297,'Set MT_9297 to the clean production v92.75 checkout');
-test('9297 to 9299: preserved Vosk, standalone cable history and ticket through offline restart',async({context})=>{
+test('9297 to candidate: preserved Vosk, standalone cable history and ticket through offline restart',async({context})=>{
  const old=await startStaticServer(process.env.MT_9297),next=await startStaticServer(path.resolve(__dirname,'..'));
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mt-tiny-tls-')),key=path.join(tmp,'key.pem'),cert=path.join(tmp,'cert.pem');
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
@@ -34,10 +35,10 @@ test('9297 to 9299: preserved Vosk, standalone cable history and ticket through 
   current=next.url;await p.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
   await expect.poll(()=>p.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting),{timeout:30000}).toBe(true);
   await p.goto('about:blank');
-  await expect.poll(()=>observer.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration('/mt/');const keys=await caches.keys();return [r?.active?.state,r?.waiting?.state||'-',keys.includes('maister-treker-v9128-runtime-9299'),keys.includes('maister-treker-v9128-runtime-9297'),keys.includes('mt-offline-voice-v1')]}),{timeout:45000}).toEqual(['activated','-',true,false,true]);
+  await expect.poll(()=>observer.evaluate(async({target,source})=>{const r=await navigator.serviceWorker.getRegistration('/mt/');const keys=await caches.keys();return [r?.active?.state,r?.waiting?.state||'-',keys.includes(target.cacheName),keys.includes('maister-treker-v9128-runtime-9297'),keys.includes('mt-offline-voice-v1')]},{target,source:null}),{timeout:45000}).toEqual(['activated','-',true,false,true]);
   offline=true;await context.setOffline(true);
   const fresh=await context.newPage();await fresh.goto(url+'/index.html');await waitAppReady(fresh);
-  expect(await fresh.evaluate(()=>MTAppRuntimeRevision)).toBe('runtime-9299');
+  expect(await fresh.evaluate(()=>MTAppRuntimeRevision)).toBe(target.runtime);
   expect(await fresh.evaluate(()=>MTLocalSpeech.available('ru-RU'))).toBe('available');
   expect(await fresh.evaluate(()=>MTTinySpeech.available())).toBe('downloadable');
   expect(await fresh.evaluate(()=>MTCableMeter.records({cableMeasurements:settings.cableMeterHistory}))).toEqual(before);

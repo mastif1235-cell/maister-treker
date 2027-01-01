@@ -24,7 +24,7 @@ test('encrypted export restores two kinds of photos, point links, shifts, settin
     toolsRestoreData({networkPoints:[{id:'backup-demo-point',type:'Інше',name:'Тестова точка',lat:1.125,lng:2.25,photoKeys:['idb:backup-b']}]});
     tickets=[t];shifts=[shift];
     if(!await saveTicketsLocalOnly()||!await saveShiftsLocalOnly())throw Error('record fixture');
-    settings.hourlyRate=154;settings.tgBotToken='synthetic-system-secret';saveSettings();
+    settings.tgShiftsMsgChat='synthetic-chat-binding';settings.hourlyRate=154;settings.tgBotToken='synthetic-system-secret';saveSettings();
     const queued=syncEngine.core.enqueue(syncEngine.state,{entity:'ticket',id:t.id,payload:{content:'pending synthetic change'}},()=>crypto.randomUUID());
     await syncEngine.replaceState(queued,syncEngine.state);
     await MTDispatcherReport.submit(t.id,'upsert');
@@ -41,6 +41,7 @@ test('encrypted export restores two kinds of photos, point links, shifts, settin
   const encrypted=await fs.readFile(await (await downloadEvent).path());
   expect(JSON.parse(encrypted).format).toBe('master-tracker-encrypted-backup');
   expect(encrypted.toString()).not.toContain('synthetic-local-subscriber');
+  expect(await page.evaluate(async({envelope,pw})=>JSON.stringify(await MTBackupSystem.decrypt(envelope,pw)).includes('synthetic-chat-binding'),{envelope:JSON.parse(encrypted),pw})).toBe(false);
   const clean=await browser.newContext({acceptDownloads:true});
   try{
     await clean.route(external,filter);

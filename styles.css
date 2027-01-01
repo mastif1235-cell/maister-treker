@@ -695,6 +695,9 @@ body.mt-background{background:var(--bg)}
 .cable-meter-data-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px;min-width:0}
 .cable-meter-data-grid .field{min-width:0}.cable-meter-data-grid input,.cable-meter-data-grid select{width:100%;min-width:0}
 .cable-history-actions{margin:7px 0}
+/* History: all six actions share one grid, including destructive action. */
+.cable-history-main-actions{--mt-action-padding:4px 5px}
+.cable-history-main-actions>.btn{margin:0}
 .cable-history-pages{display:grid;gap:10px;align-items:center;margin-top:10px;text-align:center}
 
 .cable-history-row strong{font-size:14px;margin-bottom:3px}
@@ -997,6 +1000,8 @@ body:has(#appUpdateRoot .app-update-card) .fab{bottom:calc(var(--tabbar-h) + 124
 
 #yearChart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;overflow:visible}
 #yearChart .ychart-bar-wrap{width:100%;min-width:0;padding:0}
+#yearChart .ychart-wide{white-space:nowrap;transform:scaleX(.78)}
+@media(max-width:370px){#yearChart .ychart-wide{transform:scaleX(.58)}}
 #yearChart .ychart-lbl{font-size:clamp(9px,2.65vw,10px)}
 
 /* Compact standalone cable selection; same gap and card geometry as the meter. */
@@ -1004,4 +1009,9 @@ body:has(#appUpdateRoot .app-update-card) .fab{bottom:calc(var(--tabbar-h) + 124
 .cable-free-picker #cableFreePanel{margin-top:8px}
 .cable-free-picker .cable-history-row{margin:6px 0}
 .cable-free-picker #cableFreeCount{font-size:13px;color:var(--text-dim)}
-#cableHistoryBind{margin:7px 0}
+
+/* Keep the ruler in the left corner above the attribution row. */
+.tools-map .maplibregl-ctrl-bottom-left .tools-map-ruler-control{margin-bottom:40px}
+#screen-settings .mt-sync-actions{--mt-action-padding:4px 5px;grid-auto-rows:auto}
+#screen-settings .mt-sync-actions>.btn{margin:0;overflow-wrap:anywhere}
+#screen-settings .mt-sync-actions>[hidden]{display:none}

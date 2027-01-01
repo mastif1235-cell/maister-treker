@@ -1,4 +1,5 @@
 // Local simulation of release caches. No network; browser lifecycle is tested separately.
+const target=require('../scripts/verified-runtime.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
 const base=path.resolve(process.env.MT_72),candidate=path.resolve(__dirname,'..');
 const store=new Map(),origin=new URL('https://example.invalid/');
@@ -43,8 +44,8 @@ function worker(root,active,fault){
  }
  const next=worker(candidate,true);
  await next.run('install');assert(!next.skipped());assert.equal(store.size,2);
- await next.run('activate');assert.deepEqual([...store.keys()],[cache+9293]);
- assert((await (await next.run('fetch','app.js')).text()).includes('runtime-9293'));
+ await next.run('activate');assert.deepEqual([...store.keys()],[target.cacheName]);
+ assert((await (await next.run('fetch','app.js')).text()).includes(target.runtime));
  assert((await (await next.run('fetch',bundle)).text()).includes('MTSubscriberVault'));
- console.log('PASS simulated SW 9292 -> 9293, integrity, two incomplete installs retain 9292, wait, activate, offline shell');
+ console.log('PASS simulated SW 9292 -> '+target.runtime+', integrity, two incomplete installs retain 9292, wait, activate, offline shell');
 })().catch(e=>{console.error(e);process.exitCode=1});

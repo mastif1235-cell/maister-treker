@@ -1,6 +1,7 @@
 /* Optional, locally downloaded Vosk packs. No audio leaves the device. */
 (function(root){
 'use strict';
+const spaceHint='Бракує місця для голосового пакета. Звільніть місце на пристрої та повторіть завантаження.';
 const ASSETS={"engine":[{"path":"voice-engine/v1/vosk.wasm","size":2992690,"sha256":"e2a33196eacd6cd7d863392f877b9360664d7614ce97cddf9de5b5e637e2ccf9"},{"path":"voice-engine/v1/vosk.wasm.js","size":10290,"sha256":"aed4ff5ffd57d5c8ecf46104abbaf878e17df015723b14bd5c75832ae0b64a19"},{"path":"voice-engine/v1/vosk.worker.js","size":197103,"sha256":"24c215a4e2ab2288541596f43c8fd789b4c23c9a1ebe8e09e16da871176a82eb"}],"models":{"ru-RU":[{"path":"voice-packs/v1/ru/part-00","size":8388608,"sha256":"2177f88d9d744485208b1b601ed02be73df105a816aee605d77d911ce581dae3"},{"path":"voice-packs/v1/ru/part-01","size":8388608,"sha256":"0e675609005c68967fb4c07213cdee5822d8668e0630a29d8baf0d0552e777ee"},{"path":"voice-packs/v1/ru/part-02","size":8388608,"sha256":"c181b456674b74bb52df3283d1c11e03052470f79a10a3a2a567b479578ee29b"},{"path":"voice-packs/v1/ru/part-03","size":8388608,"sha256":"7603194f64faea8b79033bdbb2d9cf9fccca9711ad3fdb753723881c66c6d641"},{"path":"voice-packs/v1/ru/part-04","size":8388608,"sha256":"ad216aa33252f73fd4bb641dc02b02163fa4e89aefc881ab04242e9988f0528d"},{"path":"voice-packs/v1/ru/part-05","size":4293538,"sha256":"9fa47b9df884f1a5a9cf60a799030d589bd7a84d3b955281789a814243b3eb0c"}],"uk-UA":[{"path":"voice-packs/v1/uk/part-00","size":8388608,"sha256":"de64e6e29ada5f3115fbddc1ebe1a3b48e5434c35da7a7f3f98adc3032e88818"},{"path":"voice-packs/v1/uk/part-01","size":8388608,"sha256":"c36b53d1f209d1c97b1a627013e0bc1958b717bc73b9f255b9dfbe5a877723d2"},{"path":"voice-packs/v1/uk/part-02","size":8388608,"sha256":"645ab6c8fee3f40bdd852913bd68c721d3aa2ec6c83c1e3ecabf26fb50a914d8"},{"path":"voice-packs/v1/uk/part-03","size":8388608,"sha256":"7db1baa9beec9a59d4b80197af80337cf3d04b7fb67f28d5737d7cbdbd9b35c2"},{"path":"voice-packs/v1/uk/part-04","size":8388608,"sha256":"6bf1ea73ecb6208ca70ba6d09020384644cc24bd1260354c76e1d5b8ee49bf36"},{"path":"voice-packs/v1/uk/part-05","size":8388608,"sha256":"601c283f7975bdbc1310842cae8e3de8e81f4a01a3434ec604f19e62722ecd1b"},{"path":"voice-packs/v1/uk/part-06","size":8388608,"sha256":"2b310bc098215e087efcc2a8c0fee2e187d84b250ace85166269d1de3e97a7a5"},{"path":"voice-packs/v1/uk/part-07","size":8388608,"sha256":"5ba9635bf701da8d31a3bad137691d111b3dd5abe98b4277b2187a16bc400474"},{"path":"voice-packs/v1/uk/part-08","size":8388608,"sha256":"301eb1208a6806cfa737e2d57f7a051a08d2c585380b2563ddbf3a657320f287"},{"path":"voice-packs/v1/uk/part-09","size":2128368,"sha256":"bfe09995e7ad1e56b8cf9281537fb7c56a0ee2be2a8f82de82051c65a89861b2"}]}};
 const CACHE='mt-offline-voice-v1',BASE=new URL('./',location.href),engine=ASSETS.engine,models=ASSETS.models;
 const absolute=path=>new URL(path,BASE).href;
@@ -26,17 +27,24 @@ async function available(lang){
 async function install(lang,progress=()=>{}){
  if(!supported()||!models[lang]||navigator.onLine===false||operation||current)return false;
  const controller=new AbortController();operation={lang,controller};
- const c=await caches.open(CACHE).catch(()=>null);
  try{
-  if(!c)return false;
-  await c.delete(marker(lang));const items=[...engine,...models[lang]],total=items.reduce((n,x)=>n+x.size,0);let done=0;
+  const c=await caches.open(CACHE);
+  const items=[...engine,...models[lang]],total=items.reduce((n,x)=>n+x.size,0);let done=0;
   const estimated=await navigator.storage?.estimate?.().catch(()=>null);
   let missing=0;for(const item of items)if(!await c.match(absolute(item.path)))missing+=item.size;
-  if(estimated?.quota&&estimated.quota-(estimated.usage||0)<missing+4*1024*1024)throw Error('Бракує місця');
+  const lowSpace=estimated?.quota!=null&&estimated.quota-(estimated.usage||0)<missing+4*1024*1024;
+  let ready=!!await c.match(marker(lang));
+  if(lowSpace&&!ready)throw Error(spaceHint);
   for(const item of items){
    if(controller.signal.aborted)throw Error('Скасовано');
    let verified=await cachedAsset(c,item,true);
    if(!verified){
+    // Revoke stale readiness before any failure or interruption of repair.
+    if(ready){await c.delete(marker(lang));ready=false;}
+    // Both languages share the engine. Drop only the proven bad part so
+    // neither language can use it and a successful retry restores both.
+    if(engine.includes(item))await c.delete(absolute(item.path));
+    if(lowSpace)throw Error(spaceHint);
     const r=await fetch(absolute(item.path)+'?mt-voice-download=1',{cache:'no-store',signal:controller.signal,redirect:'error'});
     if(!r.ok)throw Error('Не вдалося завантажити частину ('+r.status+')');
     const b=await r.arrayBuffer();
@@ -50,10 +58,10 @@ async function install(lang,progress=()=>{}){
    }
    done+=item.size;progress(done,total);
   }
-  await c.put(marker(lang),new Response('verified-v1'));
+  if(!ready)await c.put(marker(lang),new Response('verified-v1'));
   try{await navigator.storage?.persist?.();}catch{}
   return true;
- }catch(e){progress(0,0,String(e?.message||'Не вдалося завантажити'));return false;}
+ }catch(e){progress(0,0,e?.name==='QuotaExceededError'?spaceHint:String(e?.message||'Не вдалося завантажити'));return false;}
  finally{operation=null;}
 }
 function unload(){

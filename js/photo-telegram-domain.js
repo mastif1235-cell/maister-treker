@@ -1017,7 +1017,7 @@ async function buildMonthlyTelegramReport(refDate){
   const lines = [];
   lines.push(`📊 ЗВІТ ЗА ${MONTH_NAMES[refDate.getMonth()].toUpperCase()} ${refDate.getFullYear()}`);
   lines.push('──────────');
-  lines.push(`🕒 Змін: ${monthShifts.length}, годин: ${totalHours.toFixed(1)}`);
+  lines.push(`🕒 Змін: ${monthShifts.length}, годин: ${String(totalHours).replace('.',',')}`);
   lines.push(`🧾 Заявок: ${monthTickets.length}, сума: ${fmtMoney(totalSum)}`);
   Object.entries(byType).forEach(([ty,count])=> lines.push(`   • ${ty}: ${count}`));
   lines.push('──────────');
